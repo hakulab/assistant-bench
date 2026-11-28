@@ -73,6 +73,7 @@
           src = ./.;
           hooks = {
             lychee.enable = true;
+            markdownlint-cli2.settings.configPath = ".markdownlint-cli2.jsonc";
             mypy.enable = true;
             ruff.enable = true;
             ruff-format.enable = true;
