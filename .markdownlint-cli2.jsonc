@@ -1,6 +1,10 @@
 {
   "config": {
+    "extends": "./.markdownlint-shared.jsonc",
+
     // Prompt files, such as the canary and the smoke task's instruction, start with their text.
     "first-line-heading": false,
   },
+
+  "gitignore": true,
 }
