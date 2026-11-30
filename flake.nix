@@ -16,7 +16,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Only pure data and prompt files are imported, so the input skips nixos-config's own inputs.
+    # Only pure data and prompt files are imported, so these inputs skip their own flake inputs.
+    agents-nix = {
+      url = "github:hakulab/agents.nix";
+      flake = false;
+    };
+
     nixos-config = {
       url = "github:hakulab/nixos-config";
       flake = false;
@@ -30,6 +35,7 @@
     {
       nixpkgs,
       devkit,
+      agents-nix,
       nixos-config,
       ...
     }:
@@ -42,12 +48,20 @@
         # ------------------------------------------------------------------------------------------
         # nixos-config Export
         # ------------------------------------------------------------------------------------------
-        promptFragments = import "${nixos-config}/home/modules/llm-assistants/shared/prompt-fragments";
+        prompts = import (agents-nix + "/lib/prompts.nix") { inherit (pkgs) lib; };
 
-        # Omit Nix store paths so unrelated nixos-config or devkit bumps keep rendered prompts stable.
-        instructionSet = import "${nixos-config}/home/modules/llm-assistants/shared/instructions" {
-          inherit promptFragments;
+        promptRenderer = prompts.mkPromptRenderer {
+          "@comments@\n" = agents-nix + "/assets/prompt-fragments/comments.md";
+          "@phrasing@\n" = agents-nix + "/assets/prompt-fragments/phrasing.md";
+          "@proseTics@\n" = agents-nix + "/assets/prompt-fragments/prose-tics.md";
+          "@readOnly@\n" = agents-nix + "/assets/prompt-fragments/read-only.md";
         };
+
+        # Omit Nix store paths so unrelated agents.nix or devkit bumps keep rendered prompts stable.
+        baseInstructions = promptRenderer.renderPrompt {
+          "@docsDir@" = "docs";
+          "@devkitSource@" = "devkit";
+        } (agents-nix + "/assets/instructions/instructions.md");
 
         nixosConfigExport = pkgs.writeText "nixos-config.json" (
           builtins.toJSON {
@@ -55,13 +69,13 @@
             catalog = import "${nixos-config}/data/llm-models.nix";
 
             instructions = {
-              claudeCode = builtins.concatStringsSep "\n\n" [
-                instructionSet.full
-                (builtins.readFile "${nixos-config}/home/modules/llm-assistants/claude-code/instructions.md")
+              claudeCode = prompts.joinSections [
+                baseInstructions
+                (builtins.readFile (agents-nix + "/assets/instructions/claude-code.md"))
               ];
 
-              codex = instructionSet.full;
-              omp = instructionSet.full;
+              codex = baseInstructions;
+              omp = baseInstructions;
             };
           }
         );

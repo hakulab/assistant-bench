@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "agents-nix": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796008551,
+        "narHash": "sha256-5eTYuNG3oUUatPb+2pBbsh59lTJci6kFDeMXhs8H4Cw=",
+        "owner": "hakulab",
+        "repo": "agents.nix",
+        "rev": "f6a70f4aab7e4b0169648979d77d9fc8459dcf85",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hakulab",
+        "repo": "agents.nix",
+        "type": "github"
+      }
+    },
     "devkit": {
       "inputs": {
         "git-hooks-nix": "git-hooks-nix",
@@ -111,6 +127,7 @@
     },
     "root": {
       "inputs": {
+        "agents-nix": "agents-nix",
         "devkit": "devkit",
         "nixos-config": "nixos-config",
         "nixpkgs": "nixpkgs"
