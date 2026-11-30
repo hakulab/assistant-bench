@@ -48,7 +48,16 @@
         # ------------------------------------------------------------------------------------------
         # nixos-config Export
         # ------------------------------------------------------------------------------------------
+        modelsLib = import (agents-nix + "/lib/models.nix") { inherit (pkgs) lib; };
         prompts = import (agents-nix + "/lib/prompts.nix") { inherit (pkgs) lib; };
+
+        nixosCatalog = import "${nixos-config}/data/llm-models.nix";
+        catalog =
+          nixosCatalog
+          // modelsLib.extendCatalog {
+            models = nixosCatalog.models or { };
+            defaults = nixosCatalog.defaults or { };
+          };
 
         promptRenderer = prompts.mkPromptRenderer {
           "@comments@\n" = agents-nix + "/assets/prompt-fragments/comments.md";
@@ -66,7 +75,7 @@
         nixosConfigExport = pkgs.writeText "nixos-config.json" (
           builtins.toJSON {
             inherit (nixos-config) rev;
-            catalog = import "${nixos-config}/data/llm-models.nix";
+            inherit catalog;
 
             instructions = {
               claudeCode = prompts.joinSections [
