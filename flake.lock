@@ -3,11 +3,11 @@
     "agents-nix": {
       "flake": false,
       "locked": {
-        "lastModified": 1796008551,
-        "narHash": "sha256-5eTYuNG3oUUatPb+2pBbsh59lTJci6kFDeMXhs8H4Cw=",
+        "lastModified": 1796538587,
+        "narHash": "sha256-jRyOwi0/psrCHdmid1MrM/0oN0UL3N0C/a4M6mX2qTY=",
         "owner": "hakulab",
         "repo": "agents.nix",
-        "rev": "f6a70f4aab7e4b0169648979d77d9fc8459dcf85",
+        "rev": "992ee4bfe81187334fe4a4276e085a5bc3d25023",
         "type": "github"
       },
       "original": {
@@ -80,11 +80,11 @@
     "nixos-config": {
       "flake": false,
       "locked": {
-        "lastModified": 1795965845,
-        "narHash": "sha256-gUe2VAkB88TK/ZX4vBLWgv/TVv7JTcWkKAf3QBKTDzc=",
+        "lastModified": 1796541802,
+        "narHash": "sha256-08ssETcPZUgzj2eBnY7Fb4RXfOFnguCFpjx4kC5jd1g=",
         "owner": "hakulab",
         "repo": "nixos-config",
-        "rev": "68389741d00574768dadbb5e89da15f25d0c2b6e",
+        "rev": "f1501428aa0e435aae8a9f66e1cc6b9ad1700665",
         "type": "github"
       },
       "original": {
@@ -95,16 +95,16 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795963614,
-        "narHash": "sha256-n1a5xx+EsopmJXtW7iCKm/ZdWxndx4FJT8ZFpGbvkXo=",
+        "lastModified": 1796288735,
+        "narHash": "sha256-T8KUB70oTLD9fjeCP0yS2gNVD4FiVTParnFUtZy42oI=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "9aa1957a97793db1ac0df0b9f6a9d1da286a24f9",
+        "rev": "dd3cfcafd3168dacca0c76edcb40f60247041ade",
         "type": "github"
       },
       "original": {
         "owner": "NixOS",
-        "ref": "nixos-26.05",
+        "ref": "nixos-26.11",
         "repo": "nixpkgs",
         "type": "github"
       }
