@@ -2,7 +2,7 @@
 
 ## Checks
 
-GitHub Actions runs on pushes to `main`, pull requests, and manual dispatch. The shared devkit workflows own Nix checks, Python and Node dependency setup, tests, caching, and coverage uploads. Project jobs keep the checks and deployment steps specific to the bench.
+GitHub Actions runs on pushes to `main`, pull requests, and manual dispatch. The shared devkit workflows own Nix checks, Python and Node dependency setup, tests, caching, coverage uploads, and PR preview deployment and cleanup. Project jobs keep the checks and production deployment steps specific to the bench.
 
 | Job                           | Responsibility                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------ |
@@ -12,7 +12,7 @@ GitHub Actions runs on pushes to `main`, pull requests, and manual dispatch. The
 | node / Node Check (Linux)     | Site and voting Worker tests and web coverage upload.                                |
 | Bench Check                   | Editor types, closed-report fingerprints, Docker trials, and affected coding tasks.  |
 | Web Check                     | Site lint, types, build, voting Worker dry-run bundle, and the `site-dist` artifact. |
-| Deploy Preview                | Publish a static PR preview after Node and Web checks pass.                          |
+| preview / Deploy Preview      | Publish a static PR preview after Node and Web checks pass.                          |
 | CI Result                     | Wait for all checks and the preview, then fail on any failed or cancelled job.       |
 
 Bench Check reads fingerprints from the checked-out tree and the closed reports under `reports/`, enforcing [Systems](../design/systems.md#fingerprints). Its coding-task selector compares the PR base or previous `main` head with the current tree. Added and renamed tasks are checked, while deleted tasks need no trial. Changes to shared code, configuration, dependencies, or the workflow check every coding task. Manual runs also check every task. The core Docker trials run for every event and use the automatic read-only GitHub token to fetch pinned agent releases.
@@ -49,8 +49,8 @@ To enable the schedule:
 
 Preview jobs use the repository token. Deploy Preview consumes Web Check's `site-dist` artifact. Static previews have no voting bindings.
 
-- **Deploy Preview** waits for Node and Web checks on same-repository PRs. It publishes an asset-only Worker Preview named `pr-<number>` and comments the stable preview URL, the commit's deployment URL, and the workflow logs. Its `workers.dev` URL sends `X-Robots-Tag: noindex`. The `preview-<number>` queue is shared with cleanup. A deploy checks that the PR is still open after joining it.
-- **Preview Cleanup** runs on PR closure through `pull_request_target`, deletes the preview, deactivates its deployments, and updates the comment. It uses the trusted default-branch workflow and checkout because the event carries secrets. Changes to cleanup take effect once merged.
+- **Deploy Preview** waits for Node and Web checks on same-repository PRs. It calls devkit's shared `workers-preview.yml` workflow to publish an asset-only Worker Preview named `pr-<number>` and maintain a sticky PR comment with the stable preview URL and the commit's deployment URL. Its `workers.dev` URL sends `X-Robots-Tag: noindex`. The `preview-<number>` queue is shared with cleanup, and the action checks that the PR is still open at the event head SHA after joining it.
+- **Preview Cleanup** runs on PR closure through `pull_request_target` and calls devkit's shared `workers-cleanup.yml` workflow to delete the preview from the trusted default-branch checkout. Changes to cleanup take effect once merged.
 
 ### GitLab Pages
 

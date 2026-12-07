@@ -6,76 +6,12 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: preview-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  pull-requests: read
 
 jobs:
   cleanup:
-    name: Delete Preview
-    if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      deployments: write
-      pull-requests: write
-    env:
-      PR_NUMBER: ${{ github.event.pull_request.number }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v4
-
-      - name: Install dependencies
-        run: nix develop -c pnpm install --frozen-lockfile
-
-      - name: Delete preview
-        shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
-        run: |
-          if nix develop -c pnpm --filter web exec wrangler preview delete \
-            --name "pr-$PR_NUMBER" \
-            --skip-confirmation; then
-            exit 0
-          fi
-          # Cloudflare API error 10025 is "Preview not found".
-          jq -e 'select(.type == "command-failed") | .code == 10025' "$WRANGLER_OUTPUT_FILE_PATH"
-
-      - name: Deactivate deployments
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          ids=$(gh api "repos/$GITHUB_REPOSITORY/deployments" \
-            --paginate \
-            -X GET \
-            -f environment=preview \
-            -f ref="$HEAD_REF" \
-            --jq '.[].id')
-          for id in $ids; do
-            gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
-              -X POST \
-              -f state=inactive \
-              --silent
-          done
-
-      - name: Comment preview
-        uses: marocchino/sticky-pull-request-comment@v3
-        with:
-          header: preview-url
-          only_update: true
-          message: |
-            This PR's preview was deleted when it closed.
-            [View cleanup logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+    uses: hakulab/devkit/.github/workflows/workers-cleanup.yml@v4
+    with:
+      directory: web
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

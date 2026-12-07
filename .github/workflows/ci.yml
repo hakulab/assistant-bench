@@ -120,102 +120,18 @@ jobs:
           if-no-files-found: error
 
   preview:
-    name: Deploy Preview
-    # Pull requests from forks and Dependabot receive no deploy secrets.
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
     needs:
       - node
       - web
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # Serialize previews with cleanup so cancellation cannot leave old deployments behind.
-    concurrency:
-      group: preview-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
-    environment:
-      name: preview
-      url: ${{ steps.meta.outputs.deployment_url }}
     permissions:
       contents: read
       pull-requests: write
-    env:
-      PR_NUMBER: ${{ github.event.pull_request.number }}
-      PR_SHA: ${{ github.event.pull_request.head.sha }}
-
-    steps:
-      # A PR closed before this job joins the group has already run Preview Cleanup.
-      - name: Check the PR is open
-        id: pr
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)
-          if [[ "$state" == open ]]; then
-            echo "open=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "Skipping the preview, since the PR is $state."
-          fi
-
-      - name: Checkout
-        if: steps.pr.outputs.open
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Nix
-        if: steps.pr.outputs.open
-        uses: hakulab/devkit/.github/actions/setup-nix@v4
-
-      - name: Install dependencies
-        if: steps.pr.outputs.open
-        run: nix develop -c pnpm install --frozen-lockfile
-
-      - name: Download site artifact
-        if: steps.pr.outputs.open
-        uses: actions/download-artifact@v8
-        with:
-          name: site-dist
-          path: web/dist/
-
-      - name: Deploy preview
-        if: steps.pr.outputs.open
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          # Wrangler appends one JSON record per command to this file, including the Preview's URLs.
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
-        shell: bash
-        run: |
-          nix develop -c pnpm --filter web exec wrangler preview \
-            --name "pr-$PR_NUMBER" \
-            --message "PR #$PR_NUMBER @ $PR_SHA"
-
-      - name: Extract preview metadata
-        id: meta
-        if: steps.pr.outputs.open
-        shell: bash
-        env:
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
-        run: |
-          record=$(jq -c 'select(.type == "preview")' "$WRANGLER_OUTPUT_FILE_PATH")
-          preview_url=$(jq -er '.preview_urls[0]' <<<"$record")
-          deployment_url=$(jq -er '.deployment_urls[0]' <<<"$record")
-          cat >>"$GITHUB_OUTPUT" <<OUTPUT
-          preview_url=$preview_url
-          deployment_url=$deployment_url
-          OUTPUT
-
-      - name: Comment preview
-        if: steps.pr.outputs.open
-        uses: marocchino/sticky-pull-request-comment@v3
-        with:
-          header: preview-url
-          message: |
-            [Preview](${{ steps.meta.outputs.preview_url }}) · [This commit](${{ steps.meta.outputs.deployment_url }})
-            [View deploy logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+    uses: hakulab/devkit/.github/workflows/workers-preview.yml@v4
+    with:
+      directory: web
+      artifact-name: site-dist
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   result:
     name: CI Result
