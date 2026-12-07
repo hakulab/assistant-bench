@@ -170,7 +170,7 @@ class TestPrepare:
         )
 
         assert [probe.original.name for probe in probes] == ['acme-large', 'acme-small']
-        assert all(probe.config.n_attempts == 1 for probe in probes)
+        assert all(probe.config.n_samples == 1 for probe in probes)
         assert all(probe.config.retry.max_retries == 0 for probe in probes)
         assert all(probe.config.n_concurrent_trials == 1 for probe in probes)
         assert all(probe.config.agents[0].n_concurrent == 1 for probe in probes)

@@ -343,7 +343,7 @@ def job(
         tasks,
         source_jobs,
         environment=_environment(roster, family.source_root.parent),
-        n_attempts=family.settings.samples,
+        n_samples=family.settings.samples,
         n_concurrent=N_CONCURRENT_CONTAINERS if tasks_source else N_CONCURRENT_TRIALS,
         verify=tasks_source,
     )
@@ -380,7 +380,7 @@ def probe_job(system: System, task: Path, root: Path) -> JobConfig:
         [task],
         [],
         environment=_environment([system]),
-        n_attempts=1,
+        n_samples=1,
         n_concurrent=1,
         verify=False,
     )
@@ -443,7 +443,7 @@ def check_job(family: Family, tasks: list[Path], *, root: Path) -> JobConfig:
         tasks,
         [],
         environment=trial_config.EnvironmentConfig(type=EnvironmentType.DOCKER),
-        n_attempts=1,
+        n_samples=1,
         n_concurrent=N_CONCURRENT_CONTAINERS,
         verify=True,
     )
@@ -620,7 +620,7 @@ def _job(
     sources: list[SourceJobConfig],
     *,
     environment: trial_config.EnvironmentConfig,
-    n_attempts: int,
+    n_samples: int,
     n_concurrent: int,
     verify: bool,
 ) -> JobConfig:
@@ -633,7 +633,7 @@ def _job(
         # Harbor's default collides within a second.
         job_name=f'{datetime.now():%Y-%m-%d__%H-%M-%S-%f}',
         jobs_dir=jobs_dir,
-        n_attempts=n_attempts,
+        n_samples=n_samples,
         n_concurrent_trials=n_concurrent,
         quiet=True,
         retry=retry,

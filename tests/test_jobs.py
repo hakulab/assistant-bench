@@ -320,7 +320,7 @@ class TestJob:
             'system_prompt': 'Be brief.',
             'max_output_tokens': 64,
         }
-        assert job.n_attempts == 2
+        assert job.n_samples == 2
         assert job.n_concurrent_trials == jobs.N_CONCURRENT_TRIALS
         assert job.retry.max_retries == 0
         assert job.verifier.disable
@@ -443,7 +443,7 @@ class TestCheckJob:
             ('oracle', None),
             ('nop', None),
         ]
-        assert job.n_attempts == 1
+        assert job.n_samples == 1
         assert job.n_concurrent_trials == jobs.N_CONCURRENT_CONTAINERS
         assert [t.path for t in job.tasks] == [task]
         assert not job.verifier.disable

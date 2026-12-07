@@ -335,7 +335,7 @@ class TestEndpoint:
             config = jobs.job(
                 family, [system], tasks, root=run_context.root, sources=[]
             )
-            config.n_attempts = 1
+            config.n_samples = 1
 
             async def request() -> None:
                 async with executed_trial(
