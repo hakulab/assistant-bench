@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v3
+        uses: hakulab/devkit/.github/actions/setup-nix@v4
 
       - name: Install dependencies
         run: nix develop -c pnpm install --frozen-lockfile
