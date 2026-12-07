@@ -749,7 +749,7 @@ class TestCheck:
             problems,
         )
         assert [agent.name for agent in job.agents] == ['oracle', 'nop']
-        assert job.n_attempts == 1
+        assert job.n_samples == 1
         assert [task.path.name for task in job.tasks if task.path] == list(tasks)
 
     def test_refuses_a_task_without_an_author_before_running_harbor(

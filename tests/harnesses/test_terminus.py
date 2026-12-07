@@ -226,7 +226,7 @@ def run_and_collect(
     family = load_family('f')
     task = case_task(family, 'echo', private_root=run_context.private_root)
     config = jobs.job(family, [system], [task], root=run_context.root, sources=[])
-    config.n_attempts = 1
+    config.n_samples = 1
     endpoint_env = endpoint.env | {
         HEADERS_VAR: '{"x-trace": "synthetic-endpoint-trace"}'
     }
