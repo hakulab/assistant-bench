@@ -1,7 +1,7 @@
 name: Preview Cleanup
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   cleanup:
-    uses: hakulab/devkit/.github/workflows/workers-cleanup.yml@v4
+    uses: hakulab/devkit/.github/workflows/workers-cleanup.yml@v5
     with:
       directory: web
     secrets:

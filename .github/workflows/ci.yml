@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   nix:
-    uses: hakulab/devkit/.github/workflows/nix.yml@v4
+    uses: hakulab/devkit/.github/workflows/nix.yml@v5
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: hakulab/devkit/.github/workflows/python.yml@v4
+    uses: hakulab/devkit/.github/workflows/python.yml@v5
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
@@ -31,7 +31,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: hakulab/devkit/.github/workflows/node.yml@v4
+    uses: hakulab/devkit/.github/workflows/node.yml@v5
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v4
+        uses: hakulab/devkit/.github/actions/setup-nix@v5
 
       - name: Check editor types
         run: nix develop -c uv run --locked basedpyright
@@ -94,7 +94,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v4
+        uses: hakulab/devkit/.github/actions/setup-nix@v5
 
       - name: Install dependencies
         run: nix develop -c pnpm install --frozen-lockfile
@@ -126,7 +126,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: hakulab/devkit/.github/workflows/workers-preview.yml@v4
+    uses: hakulab/devkit/.github/workflows/workers-preview.yml@v5
     with:
       directory: web
       artifact-name: site-dist
@@ -151,7 +151,7 @@ jobs:
 
     steps:
       - name: Check results
-        uses: hakulab/devkit/.github/actions/ci-result@v4
+        uses: hakulab/devkit/.github/actions/ci-result@v5
 
   deploy:
     name: Deploy Voting
@@ -191,7 +191,7 @@ jobs:
 
       - name: Set up Nix
         if: steps.head.outputs.current
-        uses: hakulab/devkit/.github/actions/setup-nix@v4
+        uses: hakulab/devkit/.github/actions/setup-nix@v5
 
       - name: Deploy the production site
         if: steps.head.outputs.current
