@@ -13,7 +13,7 @@ from harbor.models.task.task import Task
 
 import assistant_bench.collection as collection
 from assistant_bench import jobs
-from assistant_bench.catalog import NixosConfigExport
+from assistant_bench.catalog import CatalogModel
 from assistant_bench.families import (
     Family,
     case_task,
@@ -368,14 +368,14 @@ class TestCheckTasks:
 
 class TestAuthorVendors:
     def test_resolves_provenance_without_requiring_a_runnable_author(
-        self, families_dir: Path, export: NixosConfigExport
+        self, families_dir: Path, models: dict[str, CatalogModel]
     ) -> None:
         family = voted_tasks(families_dir, 'echo')
         task = case_task(family, 'echo')
         break_setting(task, ('metadata', 'author'), 'retired-author')
         break_setting(task, ('metadata', 'author_vendor'), 'acme')
 
-        vendors = author_vendors(family, [task], export)
+        vendors = author_vendors(family, [task], models)
 
         assert vendors == {'echo': 'acme'}
 
@@ -411,7 +411,7 @@ class TestAuthorVendors:
     def test_names_invalid_author_metadata(
         self,
         families_dir: Path,
-        export: NixosConfigExport,
+        models: dict[str, CatalogModel],
         field: str,
         value: str | int | None,
         message: str,
@@ -421,7 +421,7 @@ class TestAuthorVendors:
         break_setting(task, ('metadata', field), value)
 
         with pytest.raises(ValueError) as error:
-            author_vendors(family, [task], export)
+            author_vendors(family, [task], models)
 
         assert str(error.value).startswith(
             f'Family `f` has authors to fix:\n`tasks/echo/task.toml`: {message}'

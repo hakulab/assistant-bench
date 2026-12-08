@@ -11,6 +11,7 @@ RUNTIME_FILES = {
     'families/coding-repo/family.toml',
     'flake.lock',
     'flake.nix',
+    'models.toml',
     'pyproject.toml',
     'systems.toml',
     'uv.lock',

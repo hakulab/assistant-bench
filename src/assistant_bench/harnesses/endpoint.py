@@ -23,7 +23,7 @@ from pydantic import (
     field_validator,
 )
 
-from assistant_bench.catalog import EXPORT_VAR, Api
+from assistant_bench.catalog import Api
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import (
     REQUEST_ID,
@@ -427,7 +427,7 @@ def receipt(
 
 
 def preflight(env: Mapping[str, str] | None, api: Api) -> None:
-    """Raise unless the endpoint variables and the nixos-config export are set.
+    """Raise unless the endpoint variables are set.
 
     The endpoint must also resolve to a usable one. `env` overrides the process
     environment, as an agent's `env` does.
@@ -444,13 +444,10 @@ def preflight(env: Mapping[str, str] | None, api: Api) -> None:
             f'by `{SECRET_HEADERS_FILE_VAR}`.'
         )
 
-    required = (_base_var(api), KEY_FILE_VAR, EXPORT_VAR)
+    required = (_base_var(api), KEY_FILE_VAR)
     missing = [var for var in required if not lookup(var)]
     if missing:
-        raise ValueError(
-            f'Set {code(missing)}. Copy `.env.example` to `.env`, and run inside '
-            '`nix develop`.'
-        )
+        raise ValueError(f'Set {code(missing)}. Copy `.env.example` to `.env`.')
     Endpoint.read(lookup, api).verify()
 
 

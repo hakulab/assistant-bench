@@ -5,6 +5,7 @@ import subprocess
 import sys
 import textwrap
 from collections import defaultdict
+from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -40,11 +41,9 @@ from assistant_bench import (
 from assistant_bench.arena import commands, d1, publication, votes
 from assistant_bench.artifacts import MaterializedTrial, Publication, build_manifest
 from assistant_bench.catalog import (
-    EXPORT_VAR,
-    NixosConfigExport,
+    CatalogModel,
     Price,
     System,
-    load_export,
     load_systems,
 )
 from assistant_bench.cli import app
@@ -377,7 +376,9 @@ def resolved(monkeypatch: pytest.MonkeyPatch) -> dict[str, System]:
     systems: dict[str, System] = {}
 
     def load_systems(
-        export: NixosConfigExport, *, root: Path | None = None
+        models: Mapping[str, CatalogModel] | None = None,
+        *,
+        root: Path | None = None,
     ) -> dict[str, System]:
         return systems
 
@@ -996,10 +997,12 @@ class TestCheck:
         write_task_family(
             families_dir, 'echo', systems=('opus-5.5-high',), author_vendor='anthropic'
         )
-        systems = load_systems(load_export())
+        systems = load_systems()
         prompted = systems['opus-5.5-high'].model_copy(update={'prompt': 'Be brief.'})
 
-        def prompted_systems(export: NixosConfigExport) -> dict[str, System]:
+        def prompted_systems(
+            models: Mapping[str, CatalogModel] | None = None,
+        ) -> dict[str, System]:
             return systems | {'opus-5.5-high': prompted}
 
         monkeypatch.setattr(cli, 'load_systems', prompted_systems)
@@ -1034,8 +1037,10 @@ class TestCheck:
         path = tmp_path / 'systems.toml'
         path.write_text('[broken]\neffort = "low"\ndisplay_name = "Broken"\n')
 
-        def invalid_systems(export: NixosConfigExport) -> dict[str, System]:
-            return catalog.load_systems(export, path)
+        def invalid_systems(
+            models: Mapping[str, CatalogModel] | None = None,
+        ) -> dict[str, System]:
+            return catalog.load_systems(models, path)
 
         monkeypatch.setattr(cli, 'load_systems', invalid_systems)
 
@@ -1046,17 +1051,21 @@ class TestCheck:
             '`systems.toml`: `broken.model`: Field required.\n',
         )
 
-    def test_reports_a_missing_export_without_a_traceback(
-        self, monkeypatch: pytest.MonkeyPatch
+    def test_rejects_a_models_table_that_fails_to_validate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv(EXPORT_VAR)
+        path = tmp_path / 'models.toml'
+        path.write_text('["broken"]\nvendor = "acme"\n')
+
+        def invalid_models(*, root: Path | None = None) -> dict[str, CatalogModel]:
+            return catalog.load_models(path)
+
+        monkeypatch.setattr(cli, 'load_models', invalid_models)
 
         result = invoke('check', 'smoke-text')
 
-        assert (result.exit_code, result.output) == (
-            1,
-            '`BENCH_NIXOS_CONFIG` is unset. Run `bench` inside `nix develop`.\n',
-        )
+        assert result.exit_code == 1
+        assert result.output.startswith('`models.toml`: `broken.apis`: Field required.')
 
 
 @pytest.mark.usefixtures('cloud')
@@ -1262,7 +1271,7 @@ class TestRun:
 
         (job,) = submitted
         (agent,) = job.agents
-        opus = load_systems(load_export())['opus-5.5-high']
+        opus = load_systems()['opus-5.5-high']
         assert agent.import_path == 'assistant_bench.harnesses.terminus:Terminus'
         assert agent.model_name == opus.route
         assert agent.kwargs['fingerprint'] == fingerprint(
@@ -1391,7 +1400,7 @@ class TestRun:
         write_task_family(
             families_dir, 'echo', systems=(name,), author_vendor='anthropic'
         )
-        current = load_systems(load_export())[name]
+        current = load_systems()[name]
         resolved[name] = current.model_copy(
             update={
                 'generation': current.generation.model_copy(update={'harbor': '0.26.0'})
@@ -1726,7 +1735,7 @@ class TestRun:
         else:
             write_votes_family(families_dir, [name], {'c1': 'message'}, name='f')
         family = load_family('f')
-        system = load_systems(load_export())[name]
+        system = load_systems()[name]
         current = fingerprint(jobs.family_systems(family, [system])[0])
         if reported:
             path = write_closed_report(
@@ -1938,7 +1947,7 @@ class TestRun:
         archive_stale_job(
             cloud,
             load_family('g'),
-            load_systems(load_export())['opus-5.5-high'],
+            load_systems()['opus-5.5-high'],
             private_store,
         )
 
@@ -2424,7 +2433,7 @@ class TestCollect:
                 {'c1': 'message'},
                 name=name,
             )
-        system = load_systems(load_export())['opus-5.5-high']
+        system = load_systems()['opus-5.5-high']
         for name in ('f', 'g'):
             family = load_family(name)
             tasks = render_tasks(
@@ -2749,7 +2758,7 @@ class TestClose:
         private_settings = manifest.read_text()
         if old_target == 'production':
             manifest.write_text(private_settings + 'public_voting = true\n')
-        systems = load_systems(load_export())
+        systems = load_systems()
         current = systems[name]
         resolved.update(
             {
@@ -2899,7 +2908,7 @@ class TestClose:
         config.metadata['author_vendor'] = 'anthropic'
         (task / 'task.toml').write_text(config.model_dump_toml())
         family = load_family('f')
-        system = load_systems(load_export())['opus-5.5-high']
+        system = load_systems()['opus-5.5-high']
         (run,) = jobs.family_systems(family, [system])
         archive_job(
             cloud,
@@ -2935,7 +2944,7 @@ class TestClose:
         config.metadata['author_vendor'] = 'anthropic'
         (task / 'task.toml').write_text(config.model_dump_toml())
         family = load_family('f')
-        system = load_systems(load_export())['opus-5.5-high']
+        system = load_systems()['opus-5.5-high']
         job_dir = finish_job(
             jobs.job(
                 family,
@@ -2997,7 +3006,7 @@ class TestFingerprints:
         frozen: str | None,
         failure: str | None,
     ) -> None:
-        head = current_fingerprints(load_systems(load_export()))
+        head = current_fingerprints(load_systems())
         recorded = None if frozen is None else head.get(frozen, frozen)
         if family is not None:
             write_closed_report(family, recorded)

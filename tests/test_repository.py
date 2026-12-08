@@ -19,7 +19,7 @@ import pytest
 from typer.testing import CliRunner
 
 from assistant_bench import task_assets
-from assistant_bench.catalog import load_export, load_systems
+from assistant_bench.catalog import load_systems
 from assistant_bench.cli import app
 from assistant_bench.families import Case, case_task, load_cases, load_family
 from assistant_bench.paths import REPO_ROOT
@@ -389,7 +389,7 @@ def test_the_fingerprint_manifest_matches_the_runnable_systems(
 ) -> None:
     path = REPO_ROOT / MANIFEST_FILE
 
-    current = render_manifest(current_fingerprints(load_systems(load_export())))
+    current = render_manifest(current_fingerprints(load_systems()))
 
     if not path.is_file() or path.read_text() != current:
         stale_fixture(path, current)

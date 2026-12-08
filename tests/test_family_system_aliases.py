@@ -10,12 +10,11 @@ from typer.testing import CliRunner
 
 from assistant_bench import cli, jobs
 from assistant_bench.catalog import (
-    NixosConfigExport,
     SystemAlias,
-    load_export,
+    load_models,
     load_systems,
 )
-from assistant_bench.families import case_task, load_family
+from assistant_bench.families import Family, case_task, load_family
 from assistant_bench.harnesses import agent_kwargs, fingerprint
 from assistant_bench.paths import FAMILIES_DIR
 from assistant_bench.runtime import RunContext
@@ -31,26 +30,41 @@ from support import (
 )
 
 
+def prompted_family(
+    tmp_path: Path, family: Family = VOTES, **settings: object
+) -> Family:
+    prompt_file = tmp_path / family.name / 'prompts' / 'claude-code.txt'
+    prompt_file.parent.mkdir(parents=True, exist_ok=True)
+    prompt_file.write_text('# Instructions\n\nBe direct.\n')
+    return with_settings(family, **settings).model_copy(
+        update={'source_root': tmp_path}
+    )
+
+
 class TestListedSystems:
     def test_instruction_pairs_keep_their_agent_kwargs_and_storage_keys(self) -> None:
-        export = load_export()
-        models = load_systems(export)
+        systems = load_systems()
         family = load_family('instructions-format')
+        prompt = (
+            (FAMILIES_DIR / 'instructions-format' / 'prompts' / 'claude-code.txt')
+            .read_text()
+            .strip()
+        )
 
-        members = jobs.listed_systems(family, models, export=export)
+        members = jobs.listed_systems(family, systems)
         jobs.check_systems(family, members)
 
-        assert {member.name for member in members} == set(models) | {
-            f'{name}-nixos' for name in models
+        assert {member.name for member in members} == set(systems) | {
+            f'{name}-nixos' for name in systems
         }
         for member in members:
             prompted = member.name.endswith('-nixos')
             name = member.name.removesuffix('-nixos')
-            base = models[name]
+            base = systems[name]
             expected = base.model_copy(
                 update={
                     'name': member.name,
-                    'prompt': export.instructions['claudeCode'] if prompted else None,
+                    'prompt': prompt if prompted else None,
                 }
             )
             assert agent_kwargs(member) == agent_kwargs(expected)
@@ -84,14 +98,13 @@ class TestListedSystems:
     def test_installed_arms_keep_their_transport_and_pinned_agent(
         self, key: str, model: str, api: str, harness: str, version: str, label: str
     ) -> None:
-        export = load_export()
-        models = load_systems(export)
+        systems = load_systems()
         family = load_family('coding-repo')
-        old = models[model].model_copy(
+        old = systems[model].model_copy(
             update={'name': key, 'api': api, 'harness': harness, 'version': version}
         )
 
-        listed = jobs.listed_systems(family, models, export=export)
+        listed = jobs.listed_systems(family, systems)
         jobs.check_systems(family, listed)
         members = {s.name: s for s in jobs.family_systems(family, listed)}
 
@@ -112,7 +125,7 @@ class TestListedSystems:
                 '\n[system_aliases.stray]\n'
                 'model_effort = "acme-large"\n'
                 'condition = "prompted"\n'
-                'prompt = "nixos-config:claudeCode"\n'
+                'prompt = "prompts/claude-code.txt"\n'
                 'display_name = "Stray"\n'
             )
 
@@ -121,57 +134,53 @@ class TestListedSystems:
         ):
             load_family('unlisted', root=families_dir)
 
-    def test_refuses_alias_shadowing_canonical_key(
-        self, export: NixosConfigExport
-    ) -> None:
+    def test_refuses_alias_shadowing_canonical_key(self, tmp_path: Path) -> None:
         base = make_system()
         alias = SystemAlias(
             model_effort=base.name,
             condition='prompted',
             display_name='Shadow',
-            prompt='nixos-config:claudeCode',
+            prompt='prompts/claude-code.txt',
         )
-        family = with_settings(
-            VOTES,
+        family = prompted_family(
+            tmp_path,
             systems=[base.name],
             system_aliases={base.name: alias},
         )
 
         with pytest.raises(ValueError, match='shadow canonical keys'):
-            jobs.listed_systems(family, {base.name: base}, export=export)
+            jobs.listed_systems(family, {base.name: base})
 
-    def test_deduplicates_unknown_canonical_keys(
-        self, export: NixosConfigExport
-    ) -> None:
+    def test_deduplicates_unknown_canonical_keys(self, tmp_path: Path) -> None:
         alias = SystemAlias(
             model_effort='missing-model',
             condition='prompted',
             display_name='Missing Prompted',
-            prompt='nixos-config:claudeCode',
+            prompt='prompts/claude-code.txt',
         )
-        family = with_settings(
-            VOTES,
+        family = prompted_family(
+            tmp_path,
             systems=['missing-model', 'missing-prompted'],
             system_aliases={'missing-prompted': alias},
         )
 
         with pytest.raises(ValueError) as error:
-            jobs.listed_systems(family, {}, export=export)
+            jobs.listed_systems(family, {})
 
         assert str(error.value).startswith(
             'Family `f` lists `missing-model`, which `systems.toml` does not define.'
         )
 
-    def test_refuses_duplicate_display_name(self, export: NixosConfigExport) -> None:
+    def test_refuses_duplicate_display_name(self, tmp_path: Path) -> None:
         base = make_system()
         alias = SystemAlias(
             model_effort=base.name,
             condition='prompted',
             display_name=base.display_name,
-            prompt='nixos-config:claudeCode',
+            prompt='prompts/claude-code.txt',
         )
-        family = with_settings(
-            VOTES,
+        family = prompted_family(
+            tmp_path,
             systems=[base.name, 'prompted'],
             system_aliases={'prompted': alias},
         )
@@ -179,21 +188,21 @@ class TestListedSystems:
         with pytest.raises(
             ValueError, match=f'repeats the display name `{base.display_name}`'
         ):
-            jobs.listed_systems(family, {base.name: base}, export=export)
+            jobs.listed_systems(family, {base.name: base})
 
     def test_refuses_two_aliases_with_the_same_public_id_and_condition(
-        self, export: NixosConfigExport
+        self, tmp_path: Path
     ) -> None:
-        family = load_family('instructions-format')
         base = make_system()
         alias = SystemAlias(
             model_effort=base.name,
             condition='prompted',
             display_name='First',
-            prompt='nixos-config:claudeCode',
+            prompt='prompts/claude-code.txt',
         )
-        family = with_settings(
-            family,
+        family = prompted_family(
+            tmp_path,
+            load_family('instructions-format'),
             pairs=[],
             systems=['first', 'second'],
             system_aliases={
@@ -203,13 +212,11 @@ class TestListedSystems:
         )
 
         with pytest.raises(ValueError, match='repeats the `prompted` condition'):
-            jobs.listed_systems(family, {base.name: base}, export=export)
+            jobs.listed_systems(family, {base.name: base})
 
 
 class TestResolveFamilySystems:
-    def test_allows_rekeying_a_canonical_configuration(
-        self, export: NixosConfigExport
-    ) -> None:
+    def test_allows_rekeying_a_canonical_configuration(self) -> None:
         base = make_system()
         alias = SystemAlias(
             model_effort=base.name,
@@ -222,7 +229,7 @@ class TestResolveFamilySystems:
             system_aliases={'acme-large-v2': alias},
         )
 
-        (resolved,) = jobs.resolve_family_systems(family, {base.name: base}, export)
+        (resolved,) = jobs.resolve_family_systems(family, {base.name: base})
 
         assert resolved.name == 'acme-large-v2'
         assert resolved.canonical_name == base.name
@@ -230,17 +237,17 @@ class TestResolveFamilySystems:
         assert fingerprint(resolved) == fingerprint(base)
 
     def test_refuses_duplicate_canonical_fingerprint_bindings(
-        self, export: NixosConfigExport
+        self, tmp_path: Path
     ) -> None:
         base = make_system()
         alias = SystemAlias(
             model_effort=base.name,
             condition='first',
             display_name='First',
-            prompt='nixos-config:claudeCode',
+            prompt='prompts/claude-code.txt',
         )
-        family = with_settings(
-            VOTES,
+        family = prompted_family(
+            tmp_path,
             systems=['first', 'second'],
             system_aliases={
                 'first': alias,
@@ -253,20 +260,19 @@ class TestResolveFamilySystems:
         with pytest.raises(
             ValueError, match='conditions `first` and `second` to the same fingerprint'
         ):
-            jobs.resolve_family_systems(family, {base.name: base}, export)
+            jobs.resolve_family_systems(family, {base.name: base})
 
 
 class TestJob:
     def test_harbor_reuses_and_regrades_the_original_installed_agent_trials(
         self, families_dir: Path, data_dir: Path
     ) -> None:
-        export = load_export()
-        models = load_systems(export)
+        systems = load_systems()
         family = load_family('coding-repo', root=FAMILIES_DIR)
         fixture = voted_tasks(families_dir, 'keep', 'regrade')
         tasks = [case_task(fixture, task) for task in ('keep', 'regrade')]
         name = 'gpt-6.2-sol-codex-high'
-        previous = models['gpt-6.2-sol-high'].model_copy(
+        previous = systems['gpt-6.2-sol-high'].model_copy(
             update={
                 'name': name,
                 'api': 'openai-responses',
@@ -283,7 +289,7 @@ class TestJob:
         break_setting(tasks[1], ('task', 'version'), '1.1.0')
         selected = [
             system
-            for system in jobs.listed_systems(family, models, export=export)
+            for system in jobs.listed_systems(family, systems)
             if system.public_id(family.name) == 'coding-repo/gpt-6.2-sol-high'
             and system.condition == 'installed'
         ]
@@ -320,8 +326,8 @@ class TestFingerprints:
     def test_checks_the_frozen_storage_key_of_a_prompted_alias(
         self, arguments: list[str], reports_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        export = load_export()
-        systems = load_systems(export)
+        models = load_models()
+        systems = load_systems(models)
         name = 'gpt-6.2-sol-high'
         archived = (FIXTURES / 'report-checkers.json').read_text()
         archived = (
@@ -339,7 +345,7 @@ class TestFingerprints:
         )
         context.sources.return_value = []
         monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(context))
-        monkeypatch.setattr(cli, '_catalog', Mock(return_value=(export, systems)))
+        monkeypatch.setattr(cli, '_catalog', Mock(return_value=(models, systems)))
 
         result = CliRunner().invoke(cli.app, arguments)
 

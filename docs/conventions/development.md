@@ -2,7 +2,7 @@
 
 ## Dev Shell
 
-Follow [Quickstart](../guide/quickstart.md#setup) for checkout and browser setup. The dev shell supplies uv, Node.js, pnpm, and the nixos-config export. Editors use the root `.venv`.
+Follow [Quickstart](../guide/quickstart.md#setup) for checkout and browser setup. The dev shell supplies uv, Node.js, and pnpm. Editors use the root `.venv`.
 
 Host code and authored task code share the strict typing policy in `pyproject.toml`. Missing library metadata is permitted, while missing imports and unknown or incompatible API types are errors. Starters resolve only their own modules, while task references and hidden tests resolve the reference package.
 
@@ -14,7 +14,7 @@ The voting Worker's disposable `local` environment uses Cloudflare's always-pass
 
 ## Where Settings Live
 
-Commands select what to act on. Systems and families own benchmark settings in `systems.toml` and `family.toml`, while `pyproject.toml` owns generation protocol versions. Model allowances come from the shared catalog. Tool policies belong in their tools' configuration files.
+Commands select what to act on. The model catalog lives in `models.toml`, systems and families own benchmark settings in `systems.toml` and `family.toml`, and `pyproject.toml` owns generation protocol versions. Tool policies belong in their tools' configuration files.
 
 Environment variables carry credentials and per-environment values. Running covers the [endpoint](../guide/running.md#the-model-endpoint) and [cloud credentials](../guide/running.md#voting), [Data](data.md#the-data-directory) covers private sources and the disposable cache, and [CI](ci.md#deploy) covers deployment values. Generated Harbor job configs are runtime records kept out of version control.
 
@@ -23,14 +23,3 @@ Environment variables carry credentials and per-environment values. Running cove
 uv installs the managed CPython selected by `.python-version`. Existing installations keep their patch release until `uv python upgrade`. On NixOS, enable `programs.nix-ld` with the C++ runtime and zlib needed by Linux wheels.
 
 Review lock updates for their behavioral effects. A changed fingerprint needs the procedure in [Systems](../design/systems.md#fingerprints). A changed pnpm version also needs the GitLab Pages pin checked by `pages-pnpm`. Python and Node dependency versions are locked in `uv.lock` and `pnpm-lock.yaml`.
-
-## The nixos-config Input
-
-The flake reads the model catalog and the rendered assistant instructions from [nixos-config](https://github.com/hakulab/nixos-config), as [Systems](../design/systems.md#the-nixos-config-export) describes:
-
-```bash
-nix build .#nixos-config                    # Build the export on its own
-nix flake update nixos-config               # Move to the latest nixos-config commit
-```
-
-A bump that changes a system's resolved prompt, route, or effort changes its fingerprint, and [Systems](../design/systems.md#fingerprints) states whether the system keeps its name. The rendered instructions cite the devkit revision that nixos-config's own `flake.lock` pins, so moving the flake's `devkit` input leaves the `nixos-config:<client>` prompts unchanged, while a nixos-config bump that moves that pin changes their fingerprints.

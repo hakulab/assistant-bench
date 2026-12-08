@@ -1,6 +1,6 @@
 # Testing
 
-[AGENTS.md](../../AGENTS.md#verification) lists the complete verification commands. Run Python checks inside the dev shell so tests of committed systems use the real nixos-config export.
+[AGENTS.md](../../AGENTS.md#verification) lists the complete verification commands.
 
 ## Placement
 
@@ -12,7 +12,7 @@ Vitest tests live beside their modules, with page and built-site tests under `we
 
 Tests isolate the working directory, reports, data cache, and endpoint environment from real runtime state. Use invented fixture names and the `endpoint` fixtures for model requests. D1 tests use local databases or mocked transports. No test may read local credentials or call a real model.
 
-Most tests use the synthetic `export` fixture. CLI and committed-system checks also validate the dev shell's real export. Harbor upgrades require real host and Docker trials, including CLI reuse and inspection of logs for operations Harbor may refuse without failing the job.
+Most tests use the synthetic `models` fixture (`tests/fixtures/models.toml`). CLI and committed-system checks also validate the committed `models.toml` catalog. Harbor upgrades require real host and Docker trials, including CLI reuse and inspection of logs for operations Harbor may refuse without failing the job.
 
 Vote-store fixtures apply `web/migrations/` to disposable databases. Worker tests run the same schema under the `local` environment, and command tests substitute local stores for cloud connections.
 

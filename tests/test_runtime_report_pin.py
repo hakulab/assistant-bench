@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
@@ -5,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from assistant_bench import canaries, cli, report
-from assistant_bench.catalog import NixosConfigExport, System
+from assistant_bench.catalog import CatalogModel, System
 from assistant_bench.families import load_family
 from assistant_bench.harnesses import fingerprint
 from assistant_bench.messages import InputError
@@ -14,7 +15,6 @@ from support import REPORT_FIXTURE, make_system, write_votes_family
 
 
 class TestRun:
-    @pytest.mark.usefixtures('export')
     @pytest.mark.parametrize(
         ('pinned_matches', 'live_exists'),
         [(True, True), (True, False), (False, True), (False, False)],
@@ -74,7 +74,9 @@ class TestRun:
         monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(run_context))
 
         def load_systems(
-            export: NixosConfigExport, *, root: Path | None = None
+            models: Mapping[str, CatalogModel] | None = None,
+            *,
+            root: Path | None = None,
         ) -> dict[str, System]:
             return {system.name: system}
 

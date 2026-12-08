@@ -34,7 +34,6 @@ from assistant_bench.artifacts import (
 )
 from assistant_bench.catalog import (
     SYSTEMS_FILE,
-    NixosConfigExport,
     System,
     SystemIdentity,
     resolve_alias,
@@ -107,7 +106,6 @@ def check_harness(family: Family) -> None:
 def listed_systems(
     family: Family,
     systems: Mapping[str, System],
-    export: NixosConfigExport,
 ) -> list[System]:
     """Resolve the family's listed storage keys against the canonical systems."""
     aliases = family.settings.system_aliases
@@ -138,7 +136,12 @@ def listed_systems(
         if (alias := aliases.get(name)) is None:
             system = systems[name]
         else:
-            system = resolve_alias(name, alias, systems[alias.model_effort], export)
+            system = resolve_alias(
+                name,
+                alias,
+                systems[alias.model_effort],
+                prompt_root=family.source_root / family.name,
+            )
 
         identity = (system.public_id(family.name), system.condition)
         if identity in conditions:
@@ -225,7 +228,6 @@ def family_systems(family: Family, systems: list[System]) -> list[System]:
 def resolve_family_systems(
     family: Family,
     systems: Mapping[str, System],
-    export: NixosConfigExport,
 ) -> list[System]:
     """Resolve, validate, and finalize a family's runnable systems.
 
@@ -237,7 +239,7 @@ def resolve_family_systems(
         fails, or two conditions of the same canonical system resolve to the
         same fingerprint.
     """
-    listed = listed_systems(family, systems, export)
+    listed = listed_systems(family, systems)
     check_systems(family, listed)
     resolved = family_systems(family, listed)
     bindings: dict[tuple[str, str], System] = {}
@@ -253,12 +255,10 @@ def resolve_family_systems(
     return resolved
 
 
-def runnable_systems(
-    systems: Mapping[str, System], export: NixosConfigExport
-) -> dict[str, list[System]]:
+def runnable_systems(systems: Mapping[str, System]) -> dict[str, list[System]]:
     """Map each family to its runnable systems as the family runs them."""
     return {
-        name: resolve_family_systems(load_family(name), systems, export)
+        name: resolve_family_systems(load_family(name), systems)
         for name in family_names()
     }
 
@@ -746,7 +746,6 @@ def harbor_environment() -> dict[str, str]:
         'LANG',
         'GH_TOKEN',
         'GITHUB_TOKEN',
-        'BENCH_NIXOS_CONFIG',
         'BENCH_DATA_DIR',
         'BENCH_DATA_REPOSITORY',
         'BENCH_D1_TOKEN_FILE',

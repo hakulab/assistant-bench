@@ -64,7 +64,6 @@ def planned(context: RunContext, family: Family, system: System) -> JobConfig:
 
 
 class TestExecute:
-    @pytest.mark.usefixtures('export')
     def test_pr_failure_preserves_paid_work_and_recovers_without_model_calls(
         self,
         run_context: RunContext,
@@ -140,7 +139,6 @@ class TestExecute:
             0
         ].publication_ready
 
-    @pytest.mark.usefixtures('export')
     def test_a_fresh_client_recovers_outputs_and_reuses_without_another_request(
         self,
         run_context: RunContext,
@@ -257,7 +255,6 @@ class TestExecute:
         assert endpoint.requests == []
         assert private_store.execute('SELECT * FROM attempt_claims').rows == []
 
-    @pytest.mark.usefixtures('export')
     @pytest.mark.parametrize(
         'method', ['record_entry', 'record_pending_artifact', 'authorize_pending_claim']
     )
@@ -298,7 +295,6 @@ class TestExecute:
 
 
 class TestExecutionPlugin:
-    @pytest.mark.usefixtures('export')
     def test_cancellation_registers_the_completed_archive_without_settling_the_claim(
         self,
         run_context: RunContext,
@@ -388,7 +384,6 @@ class TestExecutionPlugin:
         assert request['receipt_json'] is None
         assert run_context.state.claim_state(str(request['claim_id'])) == 'uncertain'
 
-    @pytest.mark.usefixtures('export')
     @pytest.mark.parametrize(
         ('harness', 'reflected'),
         [('claude-code', False), ('claude-code', True), ('codex', False)],
@@ -515,7 +510,6 @@ class TestExecutionPlugin:
         assert result.exception_info is not None
         assert result.exception_info.exception_type == 'AccountingError'
 
-    @pytest.mark.usefixtures('export')
     def test_a_mixed_regrade_and_rerun_only_admits_the_new_solution(
         self,
         run_context: RunContext,
@@ -583,7 +577,6 @@ class TestExecutionPlugin:
         assert run_context.state.run_status('mixed-run') == 'complete'
         assert run_context.state.artifact_generation(family.name).revision == 4
 
-    @pytest.mark.usefixtures('export')
     def test_preclaims_all_slots_before_trials_start_in_reverse_order(
         self,
         run_context: RunContext,
@@ -644,7 +637,6 @@ class TestExecutionPlugin:
         review_publications(run_context)
         assert run_context.state.run_status('reverse-run') == 'complete'
 
-    @pytest.mark.usefixtures('export')
     def test_a_pinned_plan_cannot_pay_after_another_trial_is_registered(
         self,
         run_context: RunContext,

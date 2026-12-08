@@ -41,7 +41,6 @@ beforeAll(async () => {
   // `BASE_URL` that would override the configured base.
   const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
   delete env.BASE_URL;
-  delete env.BENCH_NIXOS_CONFIG;
   delete env.CI_PAGES_URL;
   delete env.CI_PROJECT_URL;
   fixture = await mkdtemp(join(tmpdir(), 'bench-site-'));

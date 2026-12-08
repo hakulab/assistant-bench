@@ -61,7 +61,7 @@ Writing cases follow the family's [drafting and sourcing policy](../design/famil
 
 Each `tasks/<task>/` directory follows Harbor's task layout: `task.toml` with `[task] name = "<family>/<task>"` and a `version`, `instruction.md`, `environment/Dockerfile`, `solution/solve.sh`, and `tests/test.sh`, which writes the reward to `/logs/verifier/reward.txt`. The image must include bash, as [Harbor](../research/harbor.md#quirks-of-the-pinned-release) explains. [`families/smoke/tasks/echo/`](../../families/smoke/tasks/echo/) is the smallest example.
 
-A task's directory name is its ID, unique across the family's public and private tasks, and its instruction is `instruction.md`. Its `[metadata]` carries `category`, one of the family's `categories`, and `source`, one of the [Data](../conventions/data.md#data-classes) classes. A family that lists systems also requires `author`, a free-form label naming the model that wrote the task, and `author_vendor`, its vendor ID from the shared catalog. Authorship remains fixed when that system retires from the runnable configuration.
+A task's directory name is its ID, unique across the family's public and private tasks, and its instruction is `instruction.md`. Its `[metadata]` carries `category`, one of the family's `categories`, and `source`, one of the [Data](../conventions/data.md#data-classes) classes. A family that lists systems also requires `author`, a free-form label naming the model that wrote the task, and `author_vendor`, its vendor ID from [`models.toml`](../../models.toml). Authorship remains fixed when that system retires from the runnable configuration.
 
 Tasks need a semantic version, explicit CPU, memory and agent timeout limits, and no network for either phase. The verifier uses a separate container from the same task image and receives `/app` as an artifact. Per-step overrides and a separate verifier image are unsupported.
 
@@ -93,12 +93,12 @@ effort = "high"
 display_name = "Claude Opus 5.5 · High"
 ```
 
-| Key            | Meaning                                                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `model`        | A nixos-config catalog model, which supplies the vendor, capacities, prices, and operational serving route (excluded from the fingerprint) |
-| `api`          | `openai-chat-completions` by default, `openai-responses`, or `anthropic-messages`. The catalog must support the selected API and effort    |
-| `effort`       | Required when the model has effort rules: one of its `thinking.efforts`. A model without them takes none                                   |
-| `display_name` | The public label for the default condition. Each global table needs a distinct label                                                       |
+| Key            | Meaning                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`        | A catalog model from [`models.toml`](../../models.toml), supplying the vendor, capacities, prices, and serving route (excluded from the fingerprint) |
+| `api`          | `openai-chat-completions` by default, `openai-responses`, or `anthropic-messages`. The catalog must support the selected API and effort              |
+| `effort`       | Required when the model declares `efforts`: one of its listed values. A model without `efforts` takes none                                           |
+| `display_name` | The public label for the default condition. Each global table needs a distinct label                                                                 |
 
 List the table key in a family's `systems` to run its default condition. To compare another condition, define an alias in `family.toml` and list its key in `systems` too. This entry adds a system prompt to the same model and effort in `instructions-format`.
 
@@ -106,13 +106,13 @@ List the table key in a family's `systems` to run its default condition. To comp
 [system_aliases."opus-5.5-high-nixos"]
 model_effort = "opus-5.5-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "Claude Opus 5.5 · High · Instructions"
 ```
 
 Both conditions run under the ID `instructions-format/opus-5.5-high`. The alias's `model_effort` names the global table. Give each condition a name unique within that ID, reserving `default` for configurations without `prompt` or `harness`. Give it a distinct `display_name` so readers can tell the conditions apart on the leaderboard. The family's `reference` and checker `pairs` use the keys listed in `systems`.
 
-An alias can add a system prompt, select an installed harness, or re-key a canonical configuration when a single family needs a new key after a fingerprint move. Set `prompt = "nixos-config:<client>"` to use a rendered instruction file with `generate`. In a task family, set `harness` and its pinned `version` together for an installed agent (`prompt` and `harness` cannot be set together). Claude Code uses native Messages and Codex uses Responses. Set the alias's `api` if the condition requires a different supported API from the model's default. Two conditions of the same canonical system in one family cannot resolve to the same fingerprint. For installed agents, the task image must supply the libraries the vendor's Linux executable needs, and the host needs access to the vendor's public release downloads.
+An alias can add a system prompt, select an installed harness, or re-key a canonical configuration when a single family needs a new key after a fingerprint move. Set `prompt` to a family-relative text file path (such as `prompts/claude-code.txt`) to pass a system prompt with `generate`. In a task family, set `harness` and its pinned `version` together for an installed agent (`prompt` and `harness` cannot be set together). Claude Code uses native Messages and Codex uses Responses. Set the alias's `api` if the condition requires a different supported API from the model's default. Two conditions of the same canonical system in one family cannot resolve to the same fingerprint. For installed agents, the task image must supply the libraries the vendor's Linux executable needs, and the host needs access to the vendor's public release downloads.
 
 The family key identifies this configuration in Harbor trials, collected outputs and closed reports. Changing it reruns the configuration even when its fingerprint stays the same. See the [historical mappings](../design/systems.md#retained-trial-identities) when looking up earlier trials.
 

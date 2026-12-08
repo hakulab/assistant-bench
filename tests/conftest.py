@@ -19,7 +19,7 @@ from openai import AsyncOpenAI
 from assistant_bench import execution, families, jobs, report
 from assistant_bench.arena.d1 import ENV_FILE_VAR, TOKEN_FILE_VAR
 from assistant_bench.artifacts import ArtifactRepository
-from assistant_bench.catalog import EXPORT_VAR, NixosConfigExport
+from assistant_bench.catalog import CatalogModel, load_models
 from assistant_bench.database import SQLiteDatabase
 from assistant_bench.harnesses import fingerprint
 from assistant_bench.harnesses.accounting import TrialAccounting
@@ -28,8 +28,8 @@ from assistant_bench.paths import DATA_DIR_VAR
 from assistant_bench.runtime import REPOSITORY_VAR, RunContext
 from assistant_bench.state import State
 from support import (
-    EXPORT_FILE,
     FIXTURES,
+    MODELS_FILE,
     START,
     PrivateRepository,
     StubEndpoint,
@@ -303,7 +303,7 @@ def run_context(
     public = tmp_path / 'public'
     public.mkdir(exist_ok=True)
     source = Path(__file__).parents[1]
-    for name in ('pyproject.toml', 'uv.lock', 'systems.toml'):
+    for name in ('pyproject.toml', 'uv.lock', 'models.toml', 'systems.toml'):
         shutil.copyfile(source / name, public / name)
     shutil.copytree(
         source / 'src',
@@ -365,27 +365,8 @@ def families_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def export(monkeypatch: pytest.MonkeyPatch) -> NixosConfigExport:
-    monkeypatch.setenv(EXPORT_VAR, str(EXPORT_FILE))
-    return NixosConfigExport.model_validate_json(EXPORT_FILE.read_bytes())
-
-
-@pytest.fixture(params=[False, True], ids=['agent-only', 'conflicting-process'])
-def agent_export(
-    request: pytest.FixtureRequest,
-    export: NixosConfigExport,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> tuple[dict[str, str], NixosConfigExport]:
-    overridden = export.model_copy(
-        update={'rev': 'fedcba9876543210fedcba9876543210fedcba98'}
-    )
-    path = tmp_path / 'agent-export.json'
-    path.write_text(overridden.model_dump_json(by_alias=True))
-    if not request.param:
-        monkeypatch.delenv(EXPORT_VAR)
-
-    return {EXPORT_VAR: str(path)}, overridden
+def models() -> dict[str, CatalogModel]:
+    return load_models(MODELS_FILE)
 
 
 @pytest.fixture

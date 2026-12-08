@@ -49,7 +49,7 @@ src/assistant_bench/
 │   ├── ranking.py       # Bradley-Terry point fit and its descriptive diagnostics
 │   └── weighting.py     # Archived Elo voter weights
 ├── families.py          # Family, gate, case and vote models with explicit pinned source roots
-├── catalog.py           # Systems and prices from systems.toml and the nixos-config export
+├── catalog.py           # Models and systems from models.toml and systems.toml, with aliases and family-relative prompts
 ├── state.py             # Private run claims, immutable records and active collection pointers
 ├── artifacts.py         # Pinned private Git cases and immutable raw trial archives
 ├── git.py               # Repository-local environment isolation for Git subprocesses

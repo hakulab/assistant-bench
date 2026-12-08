@@ -17,8 +17,6 @@ systems = [
   "gpt-6.2-astra-high-nixos",
   "gpt-6.2-sol-high",
   "gpt-6.2-sol-high-nixos",
-  "gemini-4-carbon-high",
-  "gemini-4-carbon-high-nixos",
   "gemini-4-neon-high",
   "gemini-4-neon-high-nixos",
   "gemini-4-hydrogen-high",
@@ -36,7 +34,6 @@ pairs = [
   { bare = "gpt-6.1-terra-high", prompted = "gpt-6.1-terra-high-nixos" },
   { bare = "gpt-6.2-astra-high", prompted = "gpt-6.2-astra-high-nixos" },
   { bare = "gpt-6.2-sol-high", prompted = "gpt-6.2-sol-high-nixos" },
-  { bare = "gemini-4-carbon-high", prompted = "gemini-4-carbon-high-nixos" },
   { bare = "gemini-4-neon-high", prompted = "gemini-4-neon-high-nixos" },
   { bare = "gemini-4-hydrogen-high", prompted = "gemini-4-hydrogen-high-nixos" },
   { bare = "deepseek-v4.1-flash-1017-high", prompted = "deepseek-v4.1-flash-1017-high-nixos" },
@@ -48,71 +45,65 @@ categories = ["docs", "message"]
 [system_aliases."opus-5.5-high-nixos"]
 model_effort = "opus-5.5-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "Claude Opus 5.5 · High · Instructions"
 
 [system_aliases."sonnet-5.5-high-nixos"]
 model_effort = "sonnet-5.5-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "Claude Sonnet 5.5 · High · Instructions"
 
 [system_aliases."haiku-5.5-high-nixos"]
 model_effort = "haiku-5.5-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "Claude Haiku 5.5 · High · Instructions"
 
 [system_aliases."gpt-6-luna-high-nixos"]
 model_effort = "gpt-6-luna-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "GPT-6 Luna · High · Instructions"
 
 [system_aliases."gpt-6.1-terra-high-nixos"]
 model_effort = "gpt-6.1-terra-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "GPT-6.1 Terra · High · Instructions"
 
 [system_aliases."gpt-6.2-astra-high-nixos"]
 model_effort = "gpt-6.2-astra-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "GPT-6.2 Astra · High · Instructions"
 
 [system_aliases."gpt-6.2-sol-high-nixos"]
 model_effort = "gpt-6.2-sol-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "GPT-6.2 Sol · High · Instructions"
-
-[system_aliases."gemini-4-carbon-high-nixos"]
-model_effort = "gemini-4-carbon-high"
-condition = "prompted"
-prompt = "nixos-config:claudeCode"
-display_name = "Gemini 4 Carbon · High · Instructions"
 
 [system_aliases."gemini-4-neon-high-nixos"]
 model_effort = "gemini-4-neon-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "Gemini 4 Neon · High · Instructions"
 
 [system_aliases."gemini-4-hydrogen-high-nixos"]
 model_effort = "gemini-4-hydrogen-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "Gemini 4 Hydrogen · High · Instructions"
 
 [system_aliases."deepseek-v4.1-flash-1017-high-nixos"]
 model_effort = "deepseek-v4.1-flash-1017-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "DeepSeek V4.1 Flash 1017 · High · Instructions"
 
 [system_aliases."kimi-k3.1-pro-high-nixos"]
 model_effort = "kimi-k3.1-pro-high"
 condition = "prompted"
-prompt = "nixos-config:claudeCode"
+prompt = "prompts/claude-code.txt"
 display_name = "Kimi K3.1 Pro · High · Instructions"

@@ -40,7 +40,7 @@ uv run bench systems smoke-text
 uv run bench run --system smoke-text/opus-5.5-high --system smoke-text/gpt-6.2-sol-high
 ```
 
-Pick any two IDs from `bench systems smoke-text` for the generation command. The endpoint must serve both models' routes from the nixos-config catalog.
+Pick any two IDs from `bench systems smoke-text` for the generation command. The endpoint must serve both models' routes from [`models.toml`](../../models.toml).
 
 The run makes one request per case and selected system, saves trial artifacts in the private repository, and seals a collected output generation in private D1. Repeating it sends nothing until a case or system is added, and reruns trials with confirmed terminal failures. An uncertain admitted request keeps its trial blocked until inspected.
 

@@ -23,7 +23,6 @@ from openai import AsyncOpenAI
 from pydantic import TypeAdapter
 from tenacity import stop_after_attempt
 
-from assistant_bench.catalog import load_export
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import current_trial
 from assistant_bench.harnesses.endpoint import Endpoint, preflight
@@ -286,7 +285,6 @@ class Terminus(Terminus2):
         environment: BaseEnvironment,
         context: AgentContext,
     ) -> None:
-        nixos_config_rev = load_export(self._get_env).rev
         harbor_version = metadata.version('harbor')
         llm = self._llm
         assert isinstance(llm, NativeLLM | ChatCompletionsLLM)
@@ -301,7 +299,6 @@ class Terminus(Terminus2):
             await self._endpoint_client.close()
             context.metadata = {
                 **(context.metadata or {}),
-                'nixos_config_rev': nixos_config_rev,
                 'harbor_version': harbor_version,
                 'finish_reason': failed_attempt.get('finish_reason'),
                 'stop_details': failed_attempt.get('stop_details'),

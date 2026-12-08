@@ -11,7 +11,6 @@ from harbor.models.agent.context import AgentContext
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
 
-from assistant_bench.catalog import load_export
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import current_trial
 from assistant_bench.harnesses.endpoint import Endpoint, preflight
@@ -75,7 +74,6 @@ class Generate(BaseAgent):
 
     async def _generate(self, instruction: str, context: AgentContext) -> None:
         assert isinstance(self.options, GenerateOptions)
-        nixos_config_rev = load_export(self._get_env).rev
         endpoint = Endpoint.read(self._get_env, self.options.api)
         started = time.monotonic()
         try:
@@ -94,7 +92,6 @@ class Generate(BaseAgent):
             details = dict(context.metadata or {})
             if details.get('latency_sec') is None:
                 details['latency_sec'] = round(time.monotonic() - started, 3)
-            details['nixos_config_rev'] = nixos_config_rev
             context.metadata = details
 
     async def _native_messages(

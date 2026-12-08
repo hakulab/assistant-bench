@@ -9,7 +9,6 @@ from rich.text import Text
 from typer.testing import CliRunner
 
 from assistant_bench import canaries, cli
-from assistant_bench.catalog import NixosConfigExport
 from assistant_bench.database import SQLiteDatabase
 from assistant_bench.harnesses import fingerprint
 from assistant_bench.harnesses.usage import MeasuredUsage
@@ -19,16 +18,20 @@ from assistant_bench.state import Run, State
 from support import START, make_system, write_votes_family
 
 
+PROMPT = '# CLAUDE.md\n\nBe direct.'
+
+
 @pytest.fixture
-def family_catalog(
-    families_dir: Path, export: NixosConfigExport, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def family_catalog(families_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cases = write_votes_family(
         families_dir,
         ['acme-large-medium', 'acme-large-prompted'],
         {'example': 'message'},
         name='comparison',
     )
+    prompt_file = families_dir / 'comparison' / 'prompts' / 'claude-code.txt'
+    prompt_file.parent.mkdir(parents=True)
+    prompt_file.write_text(f'{PROMPT}\n')
     with cases.with_name('family.toml').open('a') as config:
         config.write(
             textwrap.dedent(
@@ -36,7 +39,7 @@ def family_catalog(
                 [system_aliases.acme-large-prompted]
                 model_effort = "acme-large-medium"
                 condition = "prompted"
-                prompt = "nixos-config:claudeCode"
+                prompt = "prompts/claude-code.txt"
                 display_name = "Acme Large with Instructions"
                 """
             )
@@ -44,7 +47,7 @@ def family_catalog(
     write_votes_family(families_dir, ['acme-large-medium'], name='writing')
     base = make_system(name='acme-large-medium')
 
-    monkeypatch.setattr(cli, '_catalog', Mock(return_value=(export, {base.name: base})))
+    monkeypatch.setattr(cli, '_catalog', Mock(return_value=({}, {base.name: base})))
 
 
 class TestSystems:
@@ -270,7 +273,6 @@ class TestResetCanary:
         self,
         private_store: SQLiteDatabase,
         private_state: State,
-        export: NixosConfigExport,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         records: dict[tuple[str, str], tuple[str, bool]] = {}
@@ -278,9 +280,7 @@ class TestResetCanary:
             ('default', make_system(name='acme-large-medium')),
             (
                 'current',
-                make_system(
-                    name='acme-large-prompted', prompt=export.instructions['claudeCode']
-                ),
+                make_system(name='acme-large-prompted', prompt=PROMPT),
             ),
             (
                 'other',

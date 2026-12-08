@@ -14,7 +14,6 @@ from openai import AsyncOpenAI
 
 import assistant_bench.collection as collection
 from assistant_bench import execution, jobs
-from assistant_bench.catalog import NixosConfigExport
 from assistant_bench.families import load_cases, load_family
 from assistant_bench.harnesses.endpoint import HEADERS_VAR
 from assistant_bench.harnesses.host import HostEnvironment
@@ -28,9 +27,6 @@ from support import (
     review_publications,
     run_host_job,
 )
-
-
-pytestmark = pytest.mark.usefixtures('export')
 
 
 OPERATIONS: dict[
@@ -50,7 +46,6 @@ class TestHostEnvironment:
         self,
         endpoint: StubEndpoint,
         endpoint_clients: list[AsyncOpenAI],
-        export: NixosConfigExport,
         model_requests: list[httpx2.Request],
         monkeypatch: pytest.MonkeyPatch,
         run_context: RunContext,
@@ -102,7 +97,6 @@ class TestHostEnvironment:
             context.cost_usd,
         ) == (None, None, None, None)
         assert context.metadata is not None
-        assert context.metadata['nixos_config_rev'] == export.rev
         assert context.metadata['latency_sec'] > 0
         assert not (result_file.parent / 'agent' / 'output.txt').exists()
         (client,) = endpoint_clients

@@ -13,7 +13,6 @@ from harbor.models.trial.paths import TrialPaths
 from harbor.models.trial.result import TrialResult
 
 from assistant_bench import collection, execution, jobs
-from assistant_bench.catalog import NixosConfigExport
 from assistant_bench.families import case_task, load_cases, load_family
 from assistant_bench.harnesses import docker
 from assistant_bench.harnesses.endpoint import HEADERS_VAR
@@ -34,7 +33,7 @@ from support import (
 )
 
 
-pytestmark = [pytest.mark.docker, pytest.mark.usefixtures('export')]
+pytestmark = pytest.mark.docker
 
 
 @pytest.fixture
@@ -170,7 +169,6 @@ def test_check_passes_the_oracle_and_fails_the_nop_on_every_smoke_task(
 @pytest.mark.usefixtures('docker_execution')
 def test_terminus_runs_a_voted_task_family_once_and_regrades_a_tests_edit(
     endpoint: StubEndpoint,
-    export: NixosConfigExport,
     families_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     run_context: RunContext,
@@ -240,7 +238,7 @@ def test_terminus_runs_a_voted_task_family_once_and_regrades_a_tests_edit(
         '--- /dev/null\n+++ b/greeting.txt\n@@ -0,0 +1 @@\n+hello\n'
         '\\ No newline at end of file\n',
     }
-    assert (output.job, output.nixos_config_rev) == (job_dir.name, export.rev)
+    assert output.job == job_dir.name
     assert output.harness_version == metadata.version('harbor')
     turns = 2
     assert (output.input_tokens, output.cached_tokens, output.output_tokens) == (

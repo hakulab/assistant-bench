@@ -1,21 +1,5 @@
 {
   "nodes": {
-    "agents-nix": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796538587,
-        "narHash": "sha256-jRyOwi0/psrCHdmid1MrM/0oN0UL3N0C/a4M6mX2qTY=",
-        "owner": "hakulab",
-        "repo": "agents.nix",
-        "rev": "992ee4bfe81187334fe4a4276e085a5bc3d25023",
-        "type": "github"
-      },
-      "original": {
-        "owner": "hakulab",
-        "repo": "agents.nix",
-        "type": "github"
-      }
-    },
     "devkit": {
       "inputs": {
         "git-hooks-nix": "git-hooks-nix",
@@ -77,22 +61,6 @@
         "type": "github"
       }
     },
-    "nixos-config": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796541802,
-        "narHash": "sha256-08ssETcPZUgzj2eBnY7Fb4RXfOFnguCFpjx4kC5jd1g=",
-        "owner": "hakulab",
-        "repo": "nixos-config",
-        "rev": "f1501428aa0e435aae8a9f66e1cc6b9ad1700665",
-        "type": "github"
-      },
-      "original": {
-        "owner": "hakulab",
-        "repo": "nixos-config",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1796288735,
@@ -127,9 +95,7 @@
     },
     "root": {
       "inputs": {
-        "agents-nix": "agents-nix",
         "devkit": "devkit",
-        "nixos-config": "nixos-config",
         "nixpkgs": "nixpkgs"
       }
     }
