@@ -6,7 +6,7 @@ import os
 import re
 import tarfile
 from pathlib import Path
-from typing import Literal
+from typing import Literal, assert_never
 
 import httpx
 from filelock import FileLock
@@ -52,41 +52,44 @@ def _download(
     path: Path,
 ) -> None:
     with httpx.Client(follow_redirects=True, timeout=120) as client:
-        if harness == 'claude-code':
-            manifest = client.get(f'{CLAUDE_RELEASES}/{version}/manifest.json')
-            manifest.raise_for_status()
-            checksum = manifest.json()['platforms'][platform]['checksum']
-            response = client.get(f'{CLAUDE_RELEASES}/{version}/{platform}/claude')
-            response.raise_for_status()
-            content = response.content
-            _verify(content, checksum)
-        else:
-            target = f'codex-{architecture}-unknown-linux-musl'
-            name = f'{target}.tar.gz'
-            token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
-            headers = {'Authorization': f'Bearer {token}'} if token else {}
-            release = client.get(
-                f'{CODEX_RELEASES}/rust-v{version}',
-                headers=headers,
-                follow_redirects=False,
-            )
-            release.raise_for_status()
-            asset = next(
-                asset for asset in release.json()['assets'] if asset['name'] == name
-            )
-            response = client.get(asset['browser_download_url'])
-            response.raise_for_status()
-            _verify(response.content, asset['digest'].removeprefix('sha256:'))
-            with tarfile.open(
-                fileobj=io.BytesIO(response.content), mode='r:gz'
-            ) as archive:
-                member = archive.extractfile(target)
-                if member is None:
-                    raise InputError(
-                        'The Codex release archive contains no executable.'
-                    )
-                with member:
-                    content = member.read()
+        match harness:
+            case 'claude-code':
+                manifest = client.get(f'{CLAUDE_RELEASES}/{version}/manifest.json')
+                manifest.raise_for_status()
+                checksum = manifest.json()['platforms'][platform]['checksum']
+                response = client.get(f'{CLAUDE_RELEASES}/{version}/{platform}/claude')
+                response.raise_for_status()
+                content = response.content
+                _verify(content, checksum)
+            case 'codex':
+                target = f'codex-{architecture}-unknown-linux-musl'
+                name = f'{target}.tar.gz'
+                token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
+                headers = {'Authorization': f'Bearer {token}'} if token else {}
+                release = client.get(
+                    f'{CODEX_RELEASES}/rust-v{version}',
+                    headers=headers,
+                    follow_redirects=False,
+                )
+                release.raise_for_status()
+                asset = next(
+                    asset for asset in release.json()['assets'] if asset['name'] == name
+                )
+                response = client.get(asset['browser_download_url'])
+                response.raise_for_status()
+                _verify(response.content, asset['digest'].removeprefix('sha256:'))
+                with tarfile.open(
+                    fileobj=io.BytesIO(response.content), mode='r:gz'
+                ) as archive:
+                    member = archive.extractfile(target)
+                    if member is None:
+                        raise InputError(
+                            'The Codex release archive contains no executable.'
+                        )
+                    with member:
+                        content = member.read()
+            case _:
+                assert_never(harness)
 
     temporary = path.with_suffix('.download')
     temporary.write_bytes(content)

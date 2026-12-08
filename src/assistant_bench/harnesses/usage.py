@@ -1,7 +1,7 @@
 """Validate reported token counters before they enter trial accounting."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import Annotated, Any, Self, assert_never
 
@@ -96,6 +96,32 @@ def merge_messages_usage(
     }
     merged['output_tokens'] = delta.get('output_tokens')
     return merged
+
+
+@dataclass
+class MessagesUsage:
+    """Anthropic Messages SSE usage accumulated across start and delta events."""
+
+    current: dict[str, Any] = field(default_factory=dict)
+    final: bool = False
+
+    def start(self, usage: BaseModel | Mapping[str, Any] | None) -> None:
+        self.current = dict(_usage_mapping(usage))
+        self.final = False
+
+    def delta(self, usage: BaseModel | Mapping[str, Any] | None) -> None:
+        self.current = merge_messages_usage(self.current, _usage_mapping(usage))
+        self.final = True
+
+    @property
+    def final_payload(self) -> dict[str, Any] | None:
+        return self.current if self.final else None
+
+
+def _usage_mapping(usage: BaseModel | Mapping[str, Any] | None) -> Mapping[str, Any]:
+    if isinstance(usage, BaseModel):
+        return usage.model_dump(mode='json', exclude_unset=True)
+    return usage or {}
 
 
 def measure(api: Api, reported: object) -> dict[str, Any]:

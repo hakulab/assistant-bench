@@ -1,6 +1,7 @@
 """Harbor's terminus-2 agent, sending its model calls to the bench endpoint."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from contextvars import ContextVar
 from importlib import metadata
 from inspect import unwrap
 from pathlib import Path
@@ -24,7 +25,7 @@ from pydantic import TypeAdapter
 from tenacity import stop_after_attempt
 
 from assistant_bench.generation import load_generation
-from assistant_bench.harnesses.accounting import current_trial
+from assistant_bench.harnesses.accounting import AccountingError, current_trial
 from assistant_bench.harnesses.endpoint import Endpoint, preflight
 from assistant_bench.harnesses.messages import MessagesLLM
 from assistant_bench.harnesses.native import (
@@ -44,6 +45,64 @@ from assistant_bench.harnesses.usage import (
 
 
 _RESPONSE = TypeAdapter(dict[str, Any])
+_guard_terminal: ContextVar[bool] = ContextVar('_guard_terminal', default=False)
+
+
+class _TerminalError(BaseException):
+    """Carry terminal errors past Harbor's broad `except Exception` handlers."""
+
+    def __init__(self, error: NativeCompletionError | AccountingError) -> None:
+        super().__init__(error)
+        self.error = error
+
+
+async def _propagate_terminal[T](operation: Awaitable[T]) -> T:
+    if _guard_terminal.get():
+        return await operation
+    token = _guard_terminal.set(True)
+    try:
+        return await operation
+    except _TerminalError as wrapped:
+        raise wrapped.error from None
+    finally:
+        _guard_terminal.reset(token)
+
+
+async def _guard_call[T](operation: Awaitable[T]) -> T:
+    try:
+        return await operation
+    except (NativeCompletionError, AccountingError) as error:
+        if _guard_terminal.get():
+            raise _TerminalError(error) from None
+        raise
+
+
+class _TerminusMessagesLLM(MessagesLLM):
+    @override
+    async def call(
+        self,
+        prompt: str,
+        message_history: list[dict[str, Any]] | None = None,
+        logging_path: Path | None = None,
+        **kwargs: Any,
+    ) -> LLMResponse:
+        return await _guard_call(
+            super().call(prompt, message_history, logging_path, **kwargs)
+        )
+
+
+class _TerminusResponsesLLM(ResponsesLLM):
+    @override
+    async def call(
+        self,
+        prompt: str,
+        message_history: list[dict[str, Any]] | None = None,
+        logging_path: Path | None = None,
+        **kwargs: Any,
+    ) -> LLMResponse:
+        return await _guard_call(
+            super().call(prompt, message_history, logging_path, **kwargs)
+        )
 
 
 class TerminusOptions(Terminus2Options, Labels, ApiOptions):
@@ -57,7 +116,13 @@ class ChatCompletionsLLM(LiteLLM):
     _output_limit: int
     calls: list[dict[str, Any]]
 
-    call: Callable[..., CoroutineType[Any, Any, LLMResponse]] = unwrap(LiteLLM.call)
+    _call_once: Callable[..., CoroutineType[Any, Any, LLMResponse]] = unwrap(
+        LiteLLM.call
+    )
+
+    @override
+    async def call(self, *args: Any, **kwargs: Any) -> LLMResponse:
+        return await _guard_call(self._call_once(*args, **kwargs))
 
     @classmethod
     def configured(
@@ -166,13 +231,13 @@ class Terminus(Terminus2):
         match self.options.api:
             case 'anthropic-messages':
                 self._endpoint_client = endpoint.messages_client()
-                return MessagesLLM(
+                return _TerminusMessagesLLM(
                     self._endpoint_client,
                     self._native_settings(model_name, reasoning_effort, model_info),
                 )
             case 'openai-responses':
                 self._endpoint_client = endpoint.client('openai-responses')
-                return ResponsesLLM(
+                return _TerminusResponsesLLM(
                     self._endpoint_client,
                     self._native_settings(model_name, reasoning_effort, model_info),
                 )
@@ -216,6 +281,14 @@ class Terminus(Terminus2):
     _query_llm = Terminus2._query_llm.retry_with(stop=stop_after_attempt(1))
 
     @override
+    async def _check_proactive_summarization(
+        self, chat: Chat, original_instruction: str, session: TmuxSession
+    ) -> tuple[str, list[SubagentTrajectoryRef] | None] | None:
+        return await _propagate_terminal(
+            super()._check_proactive_summarization(chat, original_instruction, session)
+        )
+
+    @override
     async def _run_agent_loop(
         self, initial_prompt: str, chat: Chat, original_instruction: str = ''
     ) -> None:
@@ -224,7 +297,9 @@ class Terminus(Terminus2):
                 self._llm, interleaved_thinking=self.options.interleaved_thinking
             )
             self._chat = chat
-        await super()._run_agent_loop(initial_prompt, chat, original_instruction)
+        await _propagate_terminal(
+            super()._run_agent_loop(initial_prompt, chat, original_instruction)
+        )
 
     @override
     async def _run_subagent(
@@ -262,7 +337,9 @@ class Terminus(Terminus2):
     ) -> tuple[str, list[SubagentTrajectoryRef] | None]:
         self._summary_replies = {}
         try:
-            result = await super()._summarize(chat, original_instruction, session)
+            result: tuple[str, list[SubagentTrajectoryRef] | None] = await _guard_call(
+                super()._summarize(chat, original_instruction, session)
+            )
             if isinstance(self._llm, NativeLLM) and result[1] is not None:
                 attach_items(chat.messages[-1], self._summary_replies['questions'])
             return result

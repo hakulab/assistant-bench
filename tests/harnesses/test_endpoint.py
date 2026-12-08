@@ -309,7 +309,8 @@ class TestEndpoint:
                 'openai-responses': response(),
                 'anthropic-messages': message(),
             }[api] | {'id': marker, 'model': marker}
-            endpoint.response_headers['x-request-id'] = marker
+            header = 'request-id' if api == 'anthropic-messages' else 'x-request-id'
+            endpoint.response_headers[header] = marker
             environment = endpoint.env | {
                 HEADERS_VAR: '{"x-trace": "synthetic-endpoint-trace"}'
             }

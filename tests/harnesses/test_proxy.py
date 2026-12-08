@@ -6,7 +6,6 @@ from typing import Any
 import httpx2
 import pytest
 
-from assistant_bench.catalog import Api
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import RequestReceipt, TrialAccounting
 from assistant_bench.harnesses.endpoint import (
@@ -14,7 +13,7 @@ from assistant_bench.harnesses.endpoint import (
     SECRET_HEADERS_FILE_VAR,
     Endpoint,
 )
-from assistant_bench.harnesses.proxy import connect
+from assistant_bench.harnesses.proxy import ProxyApi, connect
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.state import State
 from support import StubEndpoint, message, message_stream, response
@@ -44,7 +43,7 @@ class TestConnect:
         begun_trial: TrialAccounting,
         private_state: State,
         tmp_path: Path,
-        api: Api,
+        api: ProxyApi,
         usage_case: str,
     ) -> None:
         payload = message() if api == 'anthropic-messages' else response()
@@ -223,7 +222,7 @@ class TestConnect:
         endpoint: StubEndpoint,
         begun_trial: TrialAccounting,
         private_state: State,
-        api: Api,
+        api: ProxyApi,
         event_stream: bool,
     ) -> None:
         endpoint.status = 503

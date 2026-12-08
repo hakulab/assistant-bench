@@ -23,7 +23,7 @@ from assistant_bench.harnesses.native import (
     NativeLLM,
     NativeSettings,
 )
-from assistant_bench.harnesses.usage import measure, merge_messages_usage
+from assistant_bench.harnesses.usage import MessagesUsage, measure
 
 
 _input = TypeAdapter(list[MessageParam])
@@ -137,6 +137,7 @@ async def request_messages(
     started = time.monotonic()
     stopped = False
     streaming = False
+    usage = MessagesUsage()
     recorder = current_trial()
     try:
         async with client.messages.stream(
@@ -154,17 +155,11 @@ async def request_messages(
             async for event in stream:
                 if event.type == 'message_start':
                     result.message = event.message
-                    result.usage = event.message.usage.model_dump(
-                        mode='json', exclude_unset=True
-                    )
+                    usage.start(event.message.usage)
                 if result.message is not None:
                     result.message = stream.current_message_snapshot
                 if event.type == 'message_delta':
-                    result.usage = merge_messages_usage(
-                        result.usage,
-                        event.usage.model_dump(mode='json', exclude_unset=True),
-                    )
-                    result.final_usage = True
+                    usage.delta(event.usage)
                 if event.type == 'message_stop':
                     await recorder.confirm(
                         stream.response.request.extensions[REQUEST_ID],
@@ -175,7 +170,7 @@ async def request_messages(
                                 'id': result.message.id,
                                 'model': result.message.model,
                                 'stop_reason': result.message.stop_reason,
-                                'usage': result.usage if result.final_usage else None,
+                                'usage': usage.final_payload,
                             }
                             if result.message is not None
                             else None,
@@ -193,6 +188,8 @@ async def request_messages(
             await recorder.uncertain()
         raise
     finally:
+        result.usage = usage.current
+        result.final_usage = usage.final
         result.latency_sec = round(time.monotonic() - started, 3)
         if result.message is not None:
             artifact.parent.mkdir(parents=True, exist_ok=True)
