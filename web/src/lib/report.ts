@@ -1,8 +1,10 @@
 import { z } from 'astro/zod';
 
 import { categories } from '@/lib/categories';
+import { checkRules } from '@/lib/check-rules';
 import { defects } from '@/lib/defects';
 import { FAMILY_NAME_MAX_LENGTH, familyNamePattern } from '@/lib/family-name';
+import { isNetMethod } from '@/lib/ranking';
 
 // ── Shared ──
 
@@ -165,15 +167,7 @@ const testsResults = z.strictObject({
   decision,
 });
 
-const checkRule = z.enum([
-  'ellipsis',
-  'han-punctuation',
-  'curly-quotes',
-  'paragraph-lines',
-  'list-spacing',
-  'tree-comments',
-  'forbidden-marker',
-]);
+const checkRule = z.enum(checkRules);
 
 const checkersStanding = z.strictObject({
   system: z.string(),
@@ -269,7 +263,7 @@ export const reportSchema = z
         reject('A cost gap is present only without a mean cost');
       }
 
-      if ('kind' in results.method) {
+      if (isNetMethod(results.method)) {
         if (results.anchor !== results.reference) {
           reject('Net scores require the configured reference');
         }

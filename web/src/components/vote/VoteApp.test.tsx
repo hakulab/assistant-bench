@@ -9,8 +9,6 @@ import { VoteApp } from '@/components/vote/VoteApp';
 import {
   admissionRequest,
   skipRequest,
-  UNDO_HEADER,
-  UNDO_NONE,
   undoRequest,
   voteRequest,
   type FamilyView,
@@ -57,7 +55,6 @@ interface StubOptions {
   defects?: Defect[];
   /** Answers a skip with the same pair, as for a system pair with one case. */
   alone?: boolean;
-  targetedUndo?: boolean;
 }
 
 /** A vote API that keeps one pending pair per actor, as the Worker does. */
@@ -69,7 +66,6 @@ function stubApi({
   render = 'text',
   defects = WRITING_DEFECTS,
   alone = false,
-  targetedUndo = true,
 }: StubOptions = {}) {
   const casts: VoteRequest[] = [];
   const undone: VoteRequest[] = [];
@@ -107,7 +103,7 @@ function stubApi({
       pair: open === null ? null : pairOf(open),
       votes: votes(),
       remaining: cases - votes(),
-      undo: undoable.length > 0,
+      undo: undoable.at(-1)?.pair ?? null,
     };
   };
 
@@ -117,12 +113,7 @@ function stubApi({
     );
   const refuse = (error: string, status: number) =>
     respond(error === 'admission_required' ? { error, sitekey: SITEKEY } : { error }, status);
-  const showPair = () =>
-    Promise.resolve(
-      Response.json(view(), {
-        headers: targetedUndo ? { [UNDO_HEADER]: undoable.at(-1)?.pair ?? UNDO_NONE } : {},
-      }),
-    );
+  const showPair = () => respond(view());
 
   const fetch = vi.fn((path: string, init?: RequestInit) => {
     const url = new URL(path, 'https://site.example');
@@ -777,7 +768,6 @@ describe('VoteApp', () => {
   });
 
   test.each([
-    ['a legacy Worker', 'not_found', 404, 'Could not confirm whether your vote was saved.'],
     ['a request limit', 'rate_limited', 429, 'Too many requests. Wait a moment, then retry.'],
     ['private admission', 'reload_required', 401, 'Reload this page to resume private voting.'],
   ])('keeps the ballot when confirmation meets %s', async (_, code, status, message) => {
@@ -1117,19 +1107,6 @@ describe('VoteApp', () => {
     expect(screen.getByRole('status').textContent).toBe('Vote withdrawn.');
     expect(api.undone.map((vote) => vote.pair)).toEqual([pairId(1)]);
     expect(screen.getByRole('button', { name: /Undo/ })).toHaveProperty('disabled', true);
-  });
-
-  test('keeps voting available without sending Undo to an older Worker', async () => {
-    const api = stubApi({ cases: 1, targetedUndo: false });
-    const user = await startVoting();
-
-    await user.keyboard('a{Enter}');
-    await screen.findByText('No pairs left');
-    await user.keyboard('u');
-
-    expect(screen.getByRole('button', { name: 'Undo last vote' })).toHaveProperty('disabled', true);
-    expect(api.casts).toHaveLength(1);
-    expect(api.fetch.mock.calls.map(([url]) => url)).not.toContain('/api/votes/undo');
   });
 
   test('refreshes the withdrawn pair after a lost Undo response and preserves the earlier vote', async () => {

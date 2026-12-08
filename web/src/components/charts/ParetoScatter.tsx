@@ -393,5 +393,9 @@ export function ParetoScatter({ points, label, format }: ParetoScatterProps) {
     [points, label, format],
   );
 
+  if (points.length === 0) {
+    return null;
+  }
+
   return <PlotFigure plot={plot} height={HEIGHT} />;
 }

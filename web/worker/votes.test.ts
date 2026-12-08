@@ -1,8 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, test } from 'vitest';
 
-import { UNDO_HEADER, UNDO_NONE } from '@/lib/arena';
-
 import { UNDO_MS } from './limits';
 import {
   actorOf,
@@ -230,7 +228,7 @@ describe('POST /api/votes/undo', () => {
     expect(await pendingRow(pair?.id ?? '')).toBeNull();
     expect(await pendingRow(following.pair?.id ?? '')).toBeNull();
     expect(await storedVotes()).toEqual([]);
-    expect(restored).toMatchObject({ votes: 0, remaining: 3, undo: false });
+    expect(restored).toMatchObject({ votes: 0, remaining: 3, undo: null });
     expect(await coverage()).toEqual([]);
 
     const replay = await vote(from, pair?.id ?? '');
@@ -251,12 +249,12 @@ describe('POST /api/votes/undo', () => {
     const second = (await pairOf(from)).pair;
     await vote(from, second?.id ?? '');
 
-    const view = await call(from, 'GET', `/pair?family=${WRITING}`);
-    expect(view.headers.get(UNDO_HEADER)).toBe(second?.id);
-    const pending = (await pairOf(from)).pair;
+    const view = await pairOf(from);
+    expect(view.undo).toBe(second?.id);
+    const pending = view.pair;
     const skipped = await call(from, 'POST', '/pair/skip', { pair: pending?.id });
     expect(skipped.status).toBe(200);
-    expect(skipped.headers.get(UNDO_HEADER)).toBe(second?.id);
+    expect(await skipped.json()).toMatchObject({ undo: second?.id });
     const older = await call(from, 'POST', '/votes/undo', { family: WRITING, pair: first?.id });
     expect(older.status).toBe(409);
 
@@ -268,14 +266,15 @@ describe('POST /api/votes/undo', () => {
     expect(repeated.map(({ status }) => status).sort()).toEqual([204, 409]);
     expect((await storedVotes()).map((row) => row.pair_id)).toEqual([first?.id]);
 
-    const refreshed = await call(from, 'GET', `/pair?family=${WRITING}`);
-    expect(refreshed.headers.get(UNDO_HEADER)).toBe(first?.id);
-    expect(await refreshed.json()).toMatchObject({ pair: { instruction: second?.instruction } });
+    const refreshed = await pairOf(from);
+    expect(refreshed).toMatchObject({
+      pair: { instruction: second?.instruction },
+      undo: first?.id,
+    });
     const earlier = await call(from, 'POST', '/votes/undo', { family: WRITING, pair: first?.id });
     expect(earlier.status).toBe(204);
-    const empty = await call(from, 'GET', `/pair?family=${WRITING}`);
-    expect(empty.headers.get(UNDO_HEADER)).toBe(UNDO_NONE);
-    expect(await empty.json()).toMatchObject({ pair: { instruction: first?.instruction } });
+    const empty = await pairOf(from);
+    expect(empty).toMatchObject({ pair: { instruction: first?.instruction }, undo: null });
   });
 
   test('passes over a vote the owner excluded, which stays recorded', async () => {
@@ -288,8 +287,7 @@ describe('POST /api/votes/undo', () => {
       .bind(second)
       .run();
 
-    const visible = await call(from, 'GET', `/pair?family=${WRITING}`);
-    expect(visible.headers.get(UNDO_HEADER)).toBe(first?.id);
+    expect((await pairOf(from)).undo).toBe(first?.id);
     const response = await call(from, 'POST', '/votes/undo', { family: WRITING, pair: first?.id });
 
     expect(response.status).toBe(204);
@@ -297,7 +295,7 @@ describe('POST /api/votes/undo', () => {
     expect(await pairOf(from)).toMatchObject({
       pair: { instruction: first?.instruction },
       votes: 1,
-      undo: false,
+      undo: null,
     });
   });
 

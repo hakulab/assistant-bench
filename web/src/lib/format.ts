@@ -48,16 +48,18 @@ export const formatCountOf = (value: number, noun: string) =>
 export const formatPenalty = (value: number) => penalty.format(value);
 
 export const formatPercent = (value: number | null) =>
-  value === null ? MISSING : percent.format(value);
+  value === null ? MISSING : minus(percent.format(value));
 
 /** Prints an interval of shares as whole percents, as in "52–99%". */
 export const formatPercentRange = ({ lower, upper }: { lower: number; upper: number }) => {
-  const from = percent
-    .formatToParts(lower)
-    .filter((part) => part.type !== 'percentSign')
-    .map((part) => part.value)
-    .join('');
-  return `${from}–${percent.format(upper)}`;
+  const from = minus(
+    percent
+      .formatToParts(lower)
+      .filter((part) => part.type !== 'percentSign')
+      .map((part) => part.value)
+      .join(''),
+  );
+  return `${from}–${minus(percent.format(upper))}`;
 };
 
 export const formatCost = (value: number | null) => (value === null ? MISSING : cost.format(value));

@@ -83,7 +83,6 @@ async function codingFamily(): Promise<VotesFamily> {
     language: undefined,
     gates: {},
     harness: 'terminus-2',
-    max_turns: 40,
   };
   return listedFamily('coding-repo', config, (await family()).rounds);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
-import type { FamilyView, TaggedDefects, VoteRequest } from '@/lib/arena';
+import type { FamilyView, PairState, TaggedDefects, VoteRequest } from '@/lib/arena';
 import type { Defect } from '@/lib/defects';
 import {
   ApiError,
@@ -18,7 +18,6 @@ import {
   undoVote,
   writeDraft,
   type Draft,
-  type PairSnapshot,
 } from '@/lib/vote-flow';
 
 const FAMILY_PARAM = 'family';
@@ -45,7 +44,7 @@ export function useVoteSession() {
     () => new URLSearchParams(window.location.search).get(FAMILY_PARAM) ?? undefined,
   );
   const [families, setFamilies] = useState<FamilyView[] | null>(null);
-  const [state, setState] = useState<PairSnapshot | null>(null);
+  const [state, setState] = useState<PairState | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sitekey, setSitekey] = useState<string | null>(null);
   const [failedVote, setFailedVote] = useState<VoteRequest | null>(null);
@@ -67,7 +66,7 @@ export function useVoteSession() {
       : null;
 
   /** Shows a pair state, restoring the tab's draft only when it belongs to the same pair. */
-  const show = (name: string, next: PairSnapshot, options: { restore?: boolean } = {}) => {
+  const show = (name: string, next: PairState, options: { restore?: boolean } = {}) => {
     if (!mounted.current) {
       return;
     }
@@ -96,6 +95,7 @@ export function useVoteSession() {
   };
 
   const failed = (reason: unknown) => {
+    setSaved(false);
     if (isCode(reason, 'admission_required') && admitted.current) {
       setError({ message: COOKIES, reload: true });
     } else if (isCode(reason, 'admission_required') && reason.sitekey !== undefined) {
@@ -117,12 +117,13 @@ export function useVoteSession() {
     setState(null);
     setDraft(null);
     setNotice(null);
+    setSaved(false);
     setError({ message: errorMessage(reason), reload: false });
   };
 
   const readPair = async (
     name: string,
-    onRead: (next: PairSnapshot) => void,
+    onRead: (next: PairState) => void,
     onError: (reason: unknown) => void,
   ) => {
     if (!mounted.current) {
@@ -195,6 +196,8 @@ export function useVoteSession() {
     stale: 'stale_pair' | 'nothing_to_undo',
   ) => {
     void act(async () => {
+      setSaved(false);
+      setError(null);
       try {
         await action();
       } catch (reason) {
@@ -261,12 +264,16 @@ export function useVoteSession() {
   const start = (name: string) => {
     history.replaceState(null, '', `?${new URLSearchParams({ [FAMILY_PARAM]: name }).toString()}`);
     setFamily(name);
+    setError(null);
+    setNotice(null);
+    setSaved(false);
     void act(() => load(name, { restore: true }));
   };
 
   /** Reloads the family's pair with the tab's draft, as after a failure or an admission. */
   const reconnect = () => {
     if (family !== undefined) {
+      setError(null);
       void act(() => load(family, { restore: true, afterVote: nextPairFailure !== null }));
     }
   };
@@ -278,12 +285,9 @@ export function useVoteSession() {
   };
 
   const holdVote = (body: VoteRequest, reason?: unknown) => {
+    setSaved(false);
     setFailedVote(body);
-    if (
-      reason instanceof ApiError &&
-      reason.code !== 'unavailable' &&
-      reason.code !== 'not_found'
-    ) {
+    if (reason instanceof ApiError && reason.code !== 'unavailable') {
       failed(reason);
     } else {
       setError({ message: 'Could not confirm whether your vote was saved.', reload: false });
@@ -342,6 +346,7 @@ export function useVoteSession() {
     void act(async () => {
       setSaved(false);
       setNotice(null);
+      setError(null);
       try {
         await castVote(body);
       } catch (reason) {
@@ -397,7 +402,7 @@ export function useVoteSession() {
   };
 
   const undo = () => {
-    const undoPair = state?.undoPair;
+    const undoPair = state?.undo;
     if (!undoPair || family === undefined || locked) {
       return;
     }

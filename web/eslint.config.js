@@ -10,7 +10,7 @@ const classicZod =
   "Build classic Zod schemas only at build time. Constructing one runs Zod's eval probe, which the pages' script policy reports as a violation.";
 
 const namedZod =
-  "Import zod/mini as a namespace, since the named `z` export keeps all of Zod in the Worker's bundle.";
+  'Import zod/mini as a namespace, since the named `z` export keeps all of Zod in the bundle.';
 
 export default defineConfig([
   base,
@@ -60,7 +60,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['worker/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}', 'worker/**/*.ts'],
     rules: {
       'no-restricted-syntax': [
         'error',

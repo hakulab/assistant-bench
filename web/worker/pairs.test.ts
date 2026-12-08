@@ -1,9 +1,9 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, test, vi } from 'vitest';
 
-import { pairState, UNDO_HEADER, UNDO_NONE, type PairState } from '@/lib/arena';
+import { pairState, type PairState } from '@/lib/arena';
 
-import { candidates, draw, next, ranker, type Rank } from './pairs';
+import { candidates, draw, next, ranker, type Rank } from './draw';
 import {
   actorOf,
   admitted,
@@ -233,7 +233,7 @@ describe('GET /api/pair', () => {
       },
       votes: 0,
       remaining: 3,
-      undo: false,
+      undo: null,
     });
   });
 
@@ -385,7 +385,7 @@ describe('GET /api/pair', () => {
       const late = await pairOf(from, family);
 
       expect(voted).toEqual(expect.any(String));
-      expect(late).toMatchObject({ votes: 1, remaining, undo: true });
+      expect(late).toMatchObject({ votes: 1, remaining, undo: voted });
       assertPair(late, voted, following);
       expect(await pairOf(from, family)).toEqual(late);
     },
@@ -411,8 +411,7 @@ describe('GET /api/pair', () => {
     const response = await call(from, 'GET', `/pair?family=${SYNTHETIC}`);
     const late = pairState.parse(await response.json());
 
-    expect(response.headers.get(UNDO_HEADER)).toBe(recorded);
-    expect(late).toMatchObject({ votes: 1, remaining: 1, undo: true });
+    expect(late).toMatchObject({ votes: 1, remaining: 1, undo: recorded });
     expect(late.pair?.id).toEqual(expect.any(String));
     expect(await pairOf(from, SYNTHETIC)).toEqual(late);
   });
@@ -435,8 +434,7 @@ describe('GET /api/pair', () => {
       const response = await call(from, 'GET', `/pair?family=${WRITING}`);
       const late = pairState.parse(await response.json());
 
-      expect(response.headers.get(UNDO_HEADER)).toBe(undo ? pair?.id : UNDO_NONE);
-      expect(late).toMatchObject({ votes: 1, remaining: 2, undo });
+      expect(late).toMatchObject({ votes: 1, remaining: 2, undo: undo ? pair?.id : null });
       expect(await pairOf(from, WRITING)).toEqual(late);
     },
   );
@@ -448,12 +446,11 @@ describe('GET /api/pair', () => {
 
     const response = await call(from, 'GET', `/pair?family=${CODING}`);
 
-    expect(response.headers.get(UNDO_HEADER)).toBe(pair?.id);
     expect(pairState.parse(await response.json())).toEqual({
       pair: null,
       votes: 1,
       remaining: 0,
-      undo: true,
+      undo: pair?.id,
     });
   });
 

@@ -5,7 +5,7 @@ import {
   unmeasuredRows,
   type ForestRow,
 } from '@/lib/forest';
-import { displayVoteScores, fixedAnchor, NET_DOMAIN } from '@/lib/ranking';
+import { displayVoteScores, fixedAnchor, isNetMethod, NET_DOMAIN } from '@/lib/ranking';
 import { currentReport, systemPath, type VotesFamily } from '@/lib/reports';
 import { reportNames } from '@/lib/systems';
 
@@ -26,7 +26,7 @@ export function panelForest(family: VotesFamily): {
   }
 
   const results = displayVoteScores(report.results);
-  const net = 'kind' in results.method;
+  const net = isNetMethod(results.method);
   return {
     rows: roundRows(
       (system) => systemPath(family, system),

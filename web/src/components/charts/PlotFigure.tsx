@@ -58,7 +58,7 @@ export function PlotFigure({ plot, height, label }: PlotFigureProps) {
 
   useEffect(() => {
     const element = container.current;
-    if (!element || width === null || !fontsReady) {
+    if (!element || width === null || width <= 0 || !fontsReady) {
       return;
     }
 

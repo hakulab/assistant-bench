@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { UNDO_HEADER } from '@/lib/arena';
-
 import { getPair, NetworkError } from './vote-flow';
 
-const EMPTY = { pair: null, votes: 1, remaining: 0, undo: true };
 const UNDO_PAIR = '00000000-0000-4000-8000-000000000001';
+const EMPTY = { pair: null, votes: 1, remaining: 0, undo: UNDO_PAIR };
 
 const transportFailure = () => Promise.reject(new TypeError('Failed to fetch'));
 const gateway = (status: number) => () => Promise.resolve(new Response('gateway', { status }));
@@ -41,9 +39,7 @@ describe('getPair', () => {
     ['HTTP 503', gateway(503)],
     ['HTTP 504', gateway(504)],
   ] as const)('retries %s with the same pair request', async (_, first) => {
-    const fetch = stubFetch(first).mockResolvedValueOnce(
-      Response.json(EMPTY, { headers: { [UNDO_HEADER]: UNDO_PAIR } }),
-    );
+    const fetch = stubFetch(first).mockResolvedValueOnce(Response.json(EMPTY));
     const { signal } = new AbortController();
 
     const state = getPair('writing-fixture', signal);
@@ -52,7 +48,7 @@ describe('getPair', () => {
 
     await vi.advanceTimersByTimeAsync(1);
 
-    expect(await state).toEqual({ ...EMPTY, undoPair: UNDO_PAIR });
+    expect(await state).toEqual(EMPTY);
     expect(fetch.mock.calls).toEqual([
       ['/api/pair?family=writing-fixture', expect.objectContaining({ method: 'GET', signal })],
       ['/api/pair?family=writing-fixture', expect.objectContaining({ method: 'GET', signal })],

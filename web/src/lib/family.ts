@@ -9,7 +9,6 @@ const shared = {
   system_aliases: z.record(z.string(), z.object({ display_name: z.string().min(1) })).optional(),
   categories: z.array(z.enum(categories)).default([]),
   harness: z.enum(['terminus-2']).optional(),
-  max_turns: z.int().optional(),
 };
 
 const visibility = z.discriminatedUnion('public', [

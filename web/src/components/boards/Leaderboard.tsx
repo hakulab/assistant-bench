@@ -7,10 +7,11 @@ import {
   sortFn_basic,
   tableFeatures,
   useTable,
+  type SortingState,
 } from '@tanstack/react-table';
 import { cn } from 'cn';
 import { ArrowDown, ArrowUp, CircleHelp } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { ScoreTrack, TrackAxis } from '@/components/site/ScoreTrack';
 import { Hint, StatusMark } from '@/components/site/Term';
@@ -322,11 +323,17 @@ export function Leaderboard({
     gateFailures,
   ]);
 
+  const defaultSorting: SortingState = [{ id: 'score', desc: true }];
+  const [sorting, setSorting] = useState<SortingState>(defaultSorting);
+  const activeSorting =
+    !ranked && sorting.some((item) => item.id === 'rank') ? defaultSorting : sorting;
+
   const table = useTable({
     features,
     columns,
     data: rows,
-    initialState: { sorting: [{ id: 'score', desc: true }] },
+    state: { sorting: activeSorting },
+    onSortingChange: setSorting,
   });
 
   return (

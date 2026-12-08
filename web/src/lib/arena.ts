@@ -8,8 +8,6 @@ export const familyName = z
   .string()
   .check(z.maxLength(FAMILY_NAME_MAX_LENGTH), z.regex(familyNamePattern));
 export const pairId = z.uuid();
-export const UNDO_HEADER = 'Arena-Undo';
-export const UNDO_NONE = 'none';
 export const MAX_BATCH_VOTES = 8;
 export const choiceSchema = z.enum(['a', 'b', 'tie', 'both_bad']);
 
@@ -81,7 +79,7 @@ export const pairState = z.strictObject({
   pair: z.nullable(pairView),
   votes: count,
   remaining: count,
-  undo: z.boolean(),
+  undo: z.nullable(pairId),
 });
 
 export const pairBatchView = z.strictObject({ pairs: z.array(pairView) });

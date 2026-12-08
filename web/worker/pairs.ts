@@ -15,21 +15,22 @@ import {
   queries,
   upsertPair,
 } from './db';
-import { hex, signer } from './hmac';
+import {
+  candidates,
+  draw,
+  key,
+  next,
+  ordered,
+  ranker,
+  reserve,
+  sorted,
+  type CandidateGroup,
+  type Comparison,
+  type Rank,
+  type SystemPair,
+} from './draw';
 import { UNDO_MS } from './limits';
 import type { Database } from './schema';
-
-type SystemPair = readonly [string, string];
-
-interface Comparison {
-  caseKey: string;
-  systems: SystemPair;
-}
-
-interface CandidateGroup {
-  systems: SystemPair;
-  caseKeys: readonly string[];
-}
 
 interface Drawn {
   caseKey: string;
@@ -37,8 +38,9 @@ interface Drawn {
   b: string;
 }
 
-/** Ranks items in one voter's fixed private order, as hex digests that compare as strings. */
-export type Rank = (...parts: string[]) => Promise<string>;
+function activePublication(family: string) {
+  return queries.selectFrom('active').select('publication_id').where('family', '=', family);
+}
 
 function activeQuery(family: string) {
   return queries
@@ -87,11 +89,7 @@ function pendingQuery(actor: string, family: string) {
     .where((eb) =>
       eb.or([
         eb('pairs.batched', '=', 0),
-        eb(
-          'pairs.publication_id',
-          '=',
-          eb.selectFrom('active').select('publication_id').whereRef('family', '=', 'pairs.family'),
-        ),
+        eb('pairs.publication_id', '=', activePublication(family)),
       ]),
     )
     .orderBy('pairs.batched')
@@ -124,9 +122,7 @@ function pairCasesQuery(family: string) {
   return queries
     .selectFrom('publication_pair_cases')
     .select(['low_system', 'high_system', 'case_keys'])
-    .where('publication_id', '=', (eb) =>
-      eb.selectFrom('active').select('publication_id').where('family', '=', family),
-    );
+    .where('publication_id', '=', activePublication(family));
 }
 
 /** Issues from the actor's snapshot while its publication, pending ID and vote history still agree. */
@@ -144,13 +140,7 @@ function canIssue(
     .where('actor_id', '=', actor)
     .where('family', '=', family);
   return eb.and([
-    eb.exists(
-      eb
-        .selectFrom('active')
-        .select(eb.lit(1).as('ok'))
-        .where('family', '=', family)
-        .where('publication_id', '=', publication),
-    ),
+    eb.exists(activePublication(family).where('publication_id', '=', publication)),
     sql<boolean>`(${currentPair}) IS ${storedPair}`,
     eb.not(
       eb.exists(
@@ -232,6 +222,7 @@ function replaceQuery(
   now: number,
   pair: string,
   actor: string,
+  family: string,
   [lowSystem, highSystem]: SystemPair,
 ) {
   const base =
@@ -248,9 +239,8 @@ function replaceQuery(
     })
     .where('chosen.id', '=', pair)
     .where('chosen.actor_id', '=', actor)
-    .where('chosen.publication_id', '=', (eb) =>
-      eb.selectFrom('active').select('publication_id').whereRef('family', '=', 'chosen.family'),
-    )
+    .where('chosen.family', '=', family)
+    .where('chosen.publication_id', '=', activePublication(family))
     .where((eb) =>
       eb.not(
         eb.exists(
@@ -301,49 +291,6 @@ type PendingRow = InferResult<ReturnType<typeof pendingQuery>>[number];
 type ActorVoteRow = InferResult<ReturnType<typeof actorVotesQuery>>[number];
 type PairCasesRow = InferResult<ReturnType<typeof pairCasesQuery>>[number];
 
-const key = (...parts: string[]) => JSON.stringify(parts);
-const sorted = (a: string, b: string): SystemPair => (a < b ? [a, b] : [b, a]);
-
-export function ranker(actorKey: string, actor: string, family: string): Rank {
-  const sign = signer(actorKey);
-  return async (...parts) => hex(await sign(key('draw', actor, family, ...parts)));
-}
-
-export function candidates(
-  facts: readonly PairCasesRow[],
-  voted: readonly Pick<ActorVoteRow, 'case_key' | 'a_system' | 'b_system'>[],
-): Map<string, CandidateGroup> {
-  const history = Map.groupBy(voted, ({ a_system: a, b_system: b }) => key(...sorted(a, b)));
-  const groups = new Map<string, CandidateGroup>();
-
-  for (const { low_system: low, high_system: high, case_keys } of facts) {
-    const systems = sorted(low, high);
-    const pairKey = key(...systems);
-    const caseKeys = JSON.parse(case_keys) as string[];
-    const votes = history.get(pairKey);
-    const done = votes && new Set(votes.map(({ case_key }) => case_key));
-    const remaining = done ? caseKeys.filter((caseKey) => !done.has(caseKey)) : caseKeys;
-
-    if (remaining.length > 0) {
-      groups.set(pairKey, { systems, caseKeys: remaining });
-    }
-  }
-
-  return groups;
-}
-
-async function ordered<T>(items: readonly T[], rank: (item: T) => Promise<string>) {
-  const ranks = await Promise.all(items.map(rank));
-  return items
-    .map((item, index) => ({ item, rank: ranks[index] }))
-    .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0));
-}
-
-async function caseOrder(rank: Rank, { systems, caseKeys }: CandidateGroup) {
-  const order = await ordered(caseKeys, (caseKey) => rank('case', ...systems, caseKey));
-  return order.map(({ item }) => item);
-}
-
 async function place(
   db: D1Database,
   publication: string,
@@ -378,46 +325,13 @@ async function place(
   };
 }
 
-/** Requires non-empty `groups`. */
-export async function draw(
-  rank: Rank,
-  groups: ReadonlyMap<string, CandidateGroup>,
-  coverage: ReadonlyMap<string, number>,
-): Promise<Comparison> {
-  const pairs = [...groups].map(([pairKey, group]) => ({
-    group,
-    votes: coverage.get(pairKey) ?? 0,
-  }));
-  const fewest = Math.min(...pairs.map(({ votes }) => votes));
-  const [chosen] = await ordered(
-    pairs.filter(({ votes }) => votes === fewest),
-    ({ group }) => rank('pair', ...group.systems),
-  );
-  const { group } = chosen.item;
-  const [caseKey] = await caseOrder(rank, group);
-  return { caseKey, systems: group.systems };
-}
-
-export async function next(
-  rank: Rank,
-  group: CandidateGroup | undefined,
-  current: string,
-): Promise<Comparison | null> {
-  if (group === undefined) {
-    return null;
-  }
-
-  const order = await caseOrder(rank, group);
-  const caseKey = order[(order.indexOf(current) + 1) % order.length];
-  return caseKey === current ? null : { caseKey, systems: group.systems };
-}
-
 interface Standing {
   active: ActiveRow;
   pending: PendingRow | undefined;
   offered: PendingRow[];
   storedPair: string | null;
   voted: ActorVoteRow[];
+  facts: PairCasesRow[];
   groups: ReadonlyMap<string, CandidateGroup>;
 }
 
@@ -436,19 +350,16 @@ async function read(db: D1Database, actor: string, family: string): Promise<Stan
   const stored = pendingRows.results;
   const offered = stored.filter(({ publication_id }) => publication_id === active.id);
   const voted = voteRows.results;
+  const facts = pairRows.results;
   return {
     active,
     pending: offered.at(0),
     offered,
     storedPair: stored.find(({ batched }) => !batched)?.id ?? null,
     voted,
-    groups: candidates(pairRows.results, voted),
+    facts,
+    groups: candidates(facts, voted),
   };
-}
-
-export interface PairSnapshot {
-  state: PairState;
-  undoPair: string | null;
 }
 
 function latestUndoPair(voted: ActorVoteRow[], now: number): string | null {
@@ -479,33 +390,17 @@ function pairView(active: ActiveRow, pending: PendingRow): PairView {
 }
 
 function view(
-  { active, voted, groups }: Standing,
+  { active, voted, groups }: Pick<Standing, 'active' | 'voted' | 'groups'>,
   pending: PendingRow | undefined,
   now: number,
-  undoPair = latestUndoPair(voted, now),
-): PairSnapshot {
-  const state: PairState = {
+  undo = latestUndoPair(voted, now),
+): PairState {
+  return {
     pair: pending === undefined ? null : pairView(active, pending),
     votes: voted.length,
     remaining: [...groups.values()].reduce((sum, group) => sum + group.caseKeys.length, 0),
-    undo: undoPair !== null,
+    undo,
   };
-  return { state, undoPair };
-}
-
-function reserve(groups: Map<string, CandidateGroup>, { caseKey, systems }: Comparison) {
-  const pairKey = key(...systems);
-  const group = groups.get(pairKey);
-  if (group === undefined) {
-    return;
-  }
-
-  const caseKeys = group.caseKeys.filter((remaining) => remaining !== caseKey);
-  if (caseKeys.length === 0) {
-    groups.delete(pairKey);
-  } else {
-    groups.set(pairKey, { ...group, caseKeys });
-  }
 }
 
 function available({ groups, offered }: Standing, except?: string) {
@@ -536,7 +431,7 @@ async function issue(
   family: string,
   standing: Standing,
   now: number,
-): Promise<PairSnapshot | undefined> {
+): Promise<PairState | undefined> {
   const { active, groups, storedPair, voted } = standing;
   const publication = active.id;
   const rank = ranker(actorKey, actor, family);
@@ -563,7 +458,7 @@ export async function pairState(
   actor: string,
   family: string,
   now: number,
-): Promise<PairSnapshot> {
+): Promise<PairState> {
   const initial = await read(db, actor, family);
   const publication = initial.active.id;
   let standing = initial;
@@ -610,6 +505,10 @@ export async function pairBatch(
 
   const rank = ranker(actorKey, actor, family);
   const counts = await currentCoverage(db, family);
+  for (const pair of offered) {
+    const pairKey = key(...sorted(pair.a_system, pair.b_system));
+    counts.set(pairKey, (counts.get(pairKey) ?? 0) + 1);
+  }
   const comparisons: Comparison[] = [];
   while (remaining.size > 0 && offered.length + comparisons.length < count) {
     const comparison = await draw(rank, remaining, counts);
@@ -642,7 +541,7 @@ export async function skip(
   actor: string,
   pair: string,
   now: number,
-): Promise<PairSnapshot> {
+): Promise<PairState> {
   const owner = await first(
     db,
     queries
@@ -674,25 +573,37 @@ export async function skip(
     return view(standing, pending, now);
   }
 
+  const nextId = crypto.randomUUID();
   const drawn = await place(db, standing.active.id, rank, comparison);
-  const [replaced, current] = await batch(db, [
+  const [replaced, current, voteRows] = await batch(db, [
     replaceQuery(
       pending.batched ? 'batch_pairs' : 'pairs',
-      crypto.randomUUID(),
+      nextId,
       drawn,
       now,
       pair,
       actor,
+      family,
       systems,
     ),
     pendingQuery(actor, family),
+    actorVotesQuery(actor, family),
   ]);
   if (replaced.changes === 0) {
     throw new ApiError(409, 'stale_pair');
   }
 
   const nextPair = current.results.find(
-    ({ publication_id }) => publication_id === standing.active.id,
+    ({ id, publication_id }) => id === nextId && publication_id === standing.active.id,
   );
-  return view(standing, nextPair, now);
+  if (nextPair === undefined) {
+    throw new ApiError(409, 'stale_pair');
+  }
+
+  const voted = voteRows.results;
+  return view(
+    { active: standing.active, voted, groups: candidates(standing.facts, voted) },
+    nextPair,
+    now,
+  );
 }
