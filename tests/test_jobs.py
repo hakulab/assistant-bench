@@ -28,6 +28,7 @@ from assistant_bench.families import (
     load_family,
 )
 from assistant_bench.harnesses import HOST_ENVIRONMENT, agent_kwargs, fingerprint
+from assistant_bench.harnesses.docker import HOST_OVERLAY
 from assistant_bench.harnesses.native import NativeCompletionError
 from assistant_bench.harnesses.responses import ResponseResult
 from assistant_bench.messages import InputError
@@ -52,6 +53,175 @@ from support import (
     write_trial,
     write_votes_family,
 )
+
+
+def prompted_family(
+    tmp_path: Path, family: Family = VOTES, **settings: object
+) -> Family:
+    prompt_file = tmp_path / family.name / 'prompts' / 'claude-code.txt'
+    prompt_file.parent.mkdir(parents=True, exist_ok=True)
+    prompt_file.write_text('# Instructions\n\nBe direct.\n')
+    return with_settings(family, **settings).model_copy(
+        update={'source_root': tmp_path}
+    )
+
+
+class TestListedSystems:
+    def test_instruction_pairs_keep_their_agent_kwargs_and_storage_keys(self) -> None:
+        systems = load_systems()
+        family = load_family('instructions-format')
+        prompt = (
+            (FAMILIES_DIR / 'instructions-format' / 'prompts' / 'claude-code.txt')
+            .read_text()
+            .strip()
+        )
+
+        members = jobs.listed_systems(family, systems)
+        jobs.check_systems(family, members)
+
+        assert {member.name for member in members} == set(systems) | {
+            f'{name}-nixos' for name in systems
+        }
+        for member in members:
+            prompted = member.name.endswith('-nixos')
+            name = member.name.removesuffix('-nixos')
+            base = systems[name]
+            expected = base.model_copy(
+                update={
+                    'name': member.name,
+                    'prompt': prompt if prompted else None,
+                }
+            )
+            assert agent_kwargs(member) == agent_kwargs(expected)
+            assert member.public_id(family.name) == f'instructions-format/{name}'
+            assert member.condition == ('prompted' if prompted else 'default')
+            assert member.display_name == (
+                f'{base.display_name} · Instructions' if prompted else base.display_name
+            )
+
+    @pytest.mark.parametrize(
+        ('key', 'model', 'api', 'harness', 'version', 'label'),
+        [
+            (
+                'opus-5.5-claude-code-high',
+                'opus-5.5-high',
+                'anthropic-messages',
+                'claude-code',
+                '2.1.319',
+                'Claude Opus 5.5 · Claude Code · High',
+            ),
+            (
+                'gpt-6.2-sol-codex-high',
+                'gpt-6.2-sol-high',
+                'openai-responses',
+                'codex',
+                '0.167.0',
+                'GPT-6.2 Sol · Codex · High',
+            ),
+        ],
+    )
+    def test_installed_arms_keep_their_transport_and_pinned_agent(
+        self, key: str, model: str, api: str, harness: str, version: str, label: str
+    ) -> None:
+        systems = load_systems()
+        family = load_family('coding-repo')
+        old = systems[model].model_copy(
+            update={'name': key, 'api': api, 'harness': harness, 'version': version}
+        )
+
+        listed = jobs.listed_systems(family, systems)
+        jobs.check_systems(family, listed)
+        members = {s.name: s for s in jobs.family_systems(family, listed)}
+
+        assert agent_kwargs(members[key]) == agent_kwargs(old)
+        assert members[key].public_id(family.name) == f'coding-repo/{model}'
+        assert members[key].condition == 'installed'
+        assert members[key].display_name == label
+        assert members[model].harness == 'terminus-2'
+        assert members[model].public_id(family.name) == members[key].public_id(
+            family.name
+        )
+        assert members[model].condition == 'default'
+
+    def test_refuses_alias_shadowing_canonical_key(self, tmp_path: Path) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='prompted',
+            display_name='Shadow',
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            systems=[base.name],
+            system_aliases={base.name: alias},
+        )
+
+        with pytest.raises(InputError, match='shadow canonical keys'):
+            jobs.listed_systems(family, {base.name: base})
+
+    def test_deduplicates_unknown_canonical_keys(self, tmp_path: Path) -> None:
+        alias = SystemAlias(
+            model_effort='missing-model',
+            condition='prompted',
+            display_name='Missing Prompted',
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            systems=['missing-model', 'missing-prompted'],
+            system_aliases={'missing-prompted': alias},
+        )
+
+        with pytest.raises(InputError) as error:
+            jobs.listed_systems(family, {})
+
+        assert str(error.value).startswith(
+            'Family `f` lists `missing-model`, which `systems.toml` does not define.'
+        )
+
+    def test_refuses_duplicate_display_name(self, tmp_path: Path) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='prompted',
+            display_name=base.display_name,
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            systems=[base.name, 'prompted'],
+            system_aliases={'prompted': alias},
+        )
+
+        with pytest.raises(
+            InputError, match=f'repeats the display name `{base.display_name}`'
+        ):
+            jobs.listed_systems(family, {base.name: base})
+
+    def test_refuses_two_aliases_with_the_same_public_id_and_condition(
+        self, tmp_path: Path
+    ) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='prompted',
+            display_name='First',
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            load_family('instructions-format'),
+            pairs=[],
+            systems=['first', 'second'],
+            system_aliases={
+                'first': alias,
+                'second': alias.model_copy(update={'display_name': 'Second'}),
+            },
+        )
+
+        with pytest.raises(InputError, match='repeats the `prompted` condition'):
+            jobs.listed_systems(family, {base.name: base})
 
 
 class TestCheckSystems:
@@ -164,6 +334,54 @@ class TestFamilySystems:
         run = jobs.family_systems(VOTES, systems)
 
         assert run == systems
+
+
+class TestResolveFamilySystems:
+    def test_allows_rekeying_a_canonical_configuration(self) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='default',
+            display_name='Acme Large v2',
+        )
+        family = with_settings(
+            VOTES,
+            systems=['acme-large-v2'],
+            system_aliases={'acme-large-v2': alias},
+        )
+
+        (resolved,) = jobs.resolve_family_systems(family, {base.name: base})
+
+        assert resolved.name == 'acme-large-v2'
+        assert resolved.canonical_name == base.name
+        assert resolved.condition == 'default'
+        assert fingerprint(resolved) == fingerprint(base)
+
+    def test_refuses_duplicate_canonical_fingerprint_bindings(
+        self, tmp_path: Path
+    ) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='first',
+            display_name='First',
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            systems=['first', 'second'],
+            system_aliases={
+                'first': alias,
+                'second': alias.model_copy(
+                    update={'condition': 'second', 'display_name': 'Second'}
+                ),
+            },
+        )
+
+        with pytest.raises(
+            InputError, match='conditions `first` and `second` to the same fingerprint'
+        ):
+            jobs.resolve_family_systems(family, {base.name: base})
 
 
 class TestRunnableSystems:
@@ -414,6 +632,7 @@ class TestJob:
             config.environment.import_path
             == 'assistant_bench.harnesses.docker:InstalledDocker'
         )
+        assert config.environment.extra_docker_compose == [HOST_OVERLAY]
         assert config.agents[0].extra_allowed_hosts == ['host.docker.internal']
         assert config.agents[1].extra_allowed_hosts == []
         assert system.harness == 'codex'
@@ -853,6 +1072,13 @@ class TestHarborEnvironment:
     def test_keeps_host_tools_and_endpoint_files_while_dropping_assistant_settings(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        execution_only = (
+            'GH_TOKEN',
+            'GITHUB_TOKEN',
+            'BENCH_DATA_REPOSITORY',
+            'BENCH_D1_TOKEN_FILE',
+            'BENCH_D1_ENV_FILE',
+        )
         values = {
             'PATH': '/usr/bin',
             'BENCH_API_KEY_FILE': '/tmp/example-key',
@@ -860,6 +1086,9 @@ class TestHarborEnvironment:
             'XDG_DATA_HOME': '/tmp/example-data',
             'GH_TOKEN': 'primary-token',
             'GITHUB_TOKEN': 'fallback-token',
+            'BENCH_DATA_REPOSITORY': 'example/private-data',
+            'BENCH_D1_TOKEN_FILE': '/tmp/example-d1-token',
+            'BENCH_D1_ENV_FILE': '/tmp/example-d1-env',
             'OPENAI_API_KEY': 'host-secret',
             'ANTHROPIC_CUSTOM_HEADERS': 'x-host: host-secret',
             'CLAUDE_CODE_MAX_TURNS': '1',
@@ -867,237 +1096,24 @@ class TestHarborEnvironment:
         for name, value in values.items():
             monkeypatch.setenv(name, value)
 
-        environment = jobs.harbor_environment(('GH_TOKEN', 'GITHUB_TOKEN'))
+        default = jobs.harbor_environment()
+        opted_in = jobs.harbor_environment(execution_only)
 
         for name in (
             'PATH',
             'BENCH_API_KEY_FILE',
             'DOCKER_HOST',
             'XDG_DATA_HOME',
-            'GH_TOKEN',
-            'GITHUB_TOKEN',
         ):
-            assert environment[name] == values[name]
+            assert default[name] == values[name]
+            assert opted_in[name] == values[name]
+        for name in execution_only:
+            assert name not in default
+            assert opted_in[name] == values[name]
         for name in (
             'OPENAI_API_KEY',
             'ANTHROPIC_CUSTOM_HEADERS',
             'CLAUDE_CODE_MAX_TURNS',
         ):
-            assert name not in environment
-
-
-def prompted_family(
-    tmp_path: Path, family: Family = VOTES, **settings: object
-) -> Family:
-    prompt_file = tmp_path / family.name / 'prompts' / 'claude-code.txt'
-    prompt_file.parent.mkdir(parents=True, exist_ok=True)
-    prompt_file.write_text('# Instructions\n\nBe direct.\n')
-    return with_settings(family, **settings).model_copy(
-        update={'source_root': tmp_path}
-    )
-
-
-class TestListedSystems:
-    def test_instruction_pairs_keep_their_agent_kwargs_and_storage_keys(self) -> None:
-        systems = load_systems()
-        family = load_family('instructions-format')
-        prompt = (
-            (FAMILIES_DIR / 'instructions-format' / 'prompts' / 'claude-code.txt')
-            .read_text()
-            .strip()
-        )
-
-        members = jobs.listed_systems(family, systems)
-        jobs.check_systems(family, members)
-
-        assert {member.name for member in members} == set(systems) | {
-            f'{name}-nixos' for name in systems
-        }
-        for member in members:
-            prompted = member.name.endswith('-nixos')
-            name = member.name.removesuffix('-nixos')
-            base = systems[name]
-            expected = base.model_copy(
-                update={
-                    'name': member.name,
-                    'prompt': prompt if prompted else None,
-                }
-            )
-            assert agent_kwargs(member) == agent_kwargs(expected)
-            assert member.public_id(family.name) == f'instructions-format/{name}'
-            assert member.condition == ('prompted' if prompted else 'default')
-            assert member.display_name == (
-                f'{base.display_name} · Instructions' if prompted else base.display_name
-            )
-
-    @pytest.mark.parametrize(
-        ('key', 'model', 'api', 'harness', 'version', 'label'),
-        [
-            (
-                'opus-5.5-claude-code-high',
-                'opus-5.5-high',
-                'anthropic-messages',
-                'claude-code',
-                '2.1.319',
-                'Claude Opus 5.5 · Claude Code · High',
-            ),
-            (
-                'gpt-6.2-sol-codex-high',
-                'gpt-6.2-sol-high',
-                'openai-responses',
-                'codex',
-                '0.167.0',
-                'GPT-6.2 Sol · Codex · High',
-            ),
-        ],
-    )
-    def test_installed_arms_keep_their_transport_and_pinned_agent(
-        self, key: str, model: str, api: str, harness: str, version: str, label: str
-    ) -> None:
-        systems = load_systems()
-        family = load_family('coding-repo')
-        old = systems[model].model_copy(
-            update={'name': key, 'api': api, 'harness': harness, 'version': version}
-        )
-
-        listed = jobs.listed_systems(family, systems)
-        jobs.check_systems(family, listed)
-        members = {s.name: s for s in jobs.family_systems(family, listed)}
-
-        assert agent_kwargs(members[key]) == agent_kwargs(old)
-        assert members[key].public_id(family.name) == f'coding-repo/{model}'
-        assert members[key].condition == 'installed'
-        assert members[key].display_name == label
-        assert members[model].harness == 'terminus-2'
-        assert members[model].public_id(family.name) == members[key].public_id(
-            family.name
-        )
-        assert members[model].condition == 'default'
-
-    def test_refuses_alias_shadowing_canonical_key(self, tmp_path: Path) -> None:
-        base = make_system()
-        alias = SystemAlias(
-            model_effort=base.name,
-            condition='prompted',
-            display_name='Shadow',
-            prompt='prompts/claude-code.txt',
-        )
-        family = prompted_family(
-            tmp_path,
-            systems=[base.name],
-            system_aliases={base.name: alias},
-        )
-
-        with pytest.raises(InputError, match='shadow canonical keys'):
-            jobs.listed_systems(family, {base.name: base})
-
-    def test_deduplicates_unknown_canonical_keys(self, tmp_path: Path) -> None:
-        alias = SystemAlias(
-            model_effort='missing-model',
-            condition='prompted',
-            display_name='Missing Prompted',
-            prompt='prompts/claude-code.txt',
-        )
-        family = prompted_family(
-            tmp_path,
-            systems=['missing-model', 'missing-prompted'],
-            system_aliases={'missing-prompted': alias},
-        )
-
-        with pytest.raises(InputError) as error:
-            jobs.listed_systems(family, {})
-
-        assert str(error.value).startswith(
-            'Family `f` lists `missing-model`, which `systems.toml` does not define.'
-        )
-
-    def test_refuses_duplicate_display_name(self, tmp_path: Path) -> None:
-        base = make_system()
-        alias = SystemAlias(
-            model_effort=base.name,
-            condition='prompted',
-            display_name=base.display_name,
-            prompt='prompts/claude-code.txt',
-        )
-        family = prompted_family(
-            tmp_path,
-            systems=[base.name, 'prompted'],
-            system_aliases={'prompted': alias},
-        )
-
-        with pytest.raises(
-            InputError, match=f'repeats the display name `{base.display_name}`'
-        ):
-            jobs.listed_systems(family, {base.name: base})
-
-    def test_refuses_two_aliases_with_the_same_public_id_and_condition(
-        self, tmp_path: Path
-    ) -> None:
-        base = make_system()
-        alias = SystemAlias(
-            model_effort=base.name,
-            condition='prompted',
-            display_name='First',
-            prompt='prompts/claude-code.txt',
-        )
-        family = prompted_family(
-            tmp_path,
-            load_family('instructions-format'),
-            pairs=[],
-            systems=['first', 'second'],
-            system_aliases={
-                'first': alias,
-                'second': alias.model_copy(update={'display_name': 'Second'}),
-            },
-        )
-
-        with pytest.raises(InputError, match='repeats the `prompted` condition'):
-            jobs.listed_systems(family, {base.name: base})
-
-
-class TestResolveFamilySystems:
-    def test_allows_rekeying_a_canonical_configuration(self) -> None:
-        base = make_system()
-        alias = SystemAlias(
-            model_effort=base.name,
-            condition='default',
-            display_name='Acme Large v2',
-        )
-        family = with_settings(
-            VOTES,
-            systems=['acme-large-v2'],
-            system_aliases={'acme-large-v2': alias},
-        )
-
-        (resolved,) = jobs.resolve_family_systems(family, {base.name: base})
-
-        assert resolved.name == 'acme-large-v2'
-        assert resolved.canonical_name == base.name
-        assert resolved.condition == 'default'
-        assert fingerprint(resolved) == fingerprint(base)
-
-    def test_refuses_duplicate_canonical_fingerprint_bindings(
-        self, tmp_path: Path
-    ) -> None:
-        base = make_system()
-        alias = SystemAlias(
-            model_effort=base.name,
-            condition='first',
-            display_name='First',
-            prompt='prompts/claude-code.txt',
-        )
-        family = prompted_family(
-            tmp_path,
-            systems=['first', 'second'],
-            system_aliases={
-                'first': alias,
-                'second': alias.model_copy(
-                    update={'condition': 'second', 'display_name': 'Second'}
-                ),
-            },
-        )
-
-        with pytest.raises(
-            InputError, match='conditions `first` and `second` to the same fingerprint'
-        ):
-            jobs.resolve_family_systems(family, {base.name: base})
+            assert name not in default
+            assert name not in opted_in

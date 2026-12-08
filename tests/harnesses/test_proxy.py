@@ -5,6 +5,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from aiohttp import web
 
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import RequestReceipt, TrialAccounting
@@ -484,7 +485,7 @@ class TestConnect:
         (stored,) = private_state.requests('sample')
         assert isinstance(stored['receipt_json'], str)
         saved = RequestReceipt.model_validate_json(stored['receipt_json'])
-        assert saved.provider_request_id == 'req-1, anthropic-req-42'
+        assert saved.provider_request_id == 'anthropic-req-42'
 
     def test_leaves_anthropic_stream_usage_unknown_when_message_delta_is_missing(
         self,
@@ -520,3 +521,50 @@ class TestConnect:
         saved = RequestReceipt.model_validate_json(stored['receipt_json'])
         assert saved.outcome == 'completed'
         assert saved.usage is None
+
+    @pytest.mark.parametrize(
+        'failure',
+        [ConnectionResetError('Client disconnected.'), asyncio.CancelledError()],
+        ids=['disconnect', 'cancelled'],
+    )
+    def test_marks_an_admitted_stream_uncertain_when_prepare_fails(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+        monkeypatch: pytest.MonkeyPatch,
+        failure: BaseException,
+    ) -> None:
+        endpoint.stream = response_stream(response())
+        configured = Endpoint.read(endpoint.env.get, 'openai-responses')
+
+        async def fail_prepare(
+            self: web.StreamResponse, request: web.BaseRequest
+        ) -> Any:
+            raise failure
+
+        monkeypatch.setattr(web.StreamResponse, 'prepare', fail_prepare)
+
+        async def request() -> None:
+            async with connect(
+                configured, 'openai-responses', 'acme/large', recorder=begun_trial
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    try:
+                        reply = await client.post(
+                            url + '/v1/responses',
+                            json={'model': 'acme/large', 'stream': True},
+                            headers={'Authorization': f'Bearer {connection.token}'},
+                        )
+                    except httpx2.RemoteProtocolError:
+                        return
+                    assert reply.status_code == 500
+
+        asyncio.run(request())
+
+        (stored,) = private_state.requests('sample')
+        assert stored['receipt_json'] is None
+        assert isinstance(stored['claim_id'], str)
+        assert private_state.claim_state(stored['claim_id']) == 'uncertain'
+        assert begun_trial.fatal

@@ -34,10 +34,13 @@ class TestMessagesUsage:
         self,
     ) -> None:
         tracker = MessagesUsage()
+
         tracker.start({'input_tokens': 20, 'cache_read_input_tokens': 100})
+
         assert tracker.final_payload is None
 
         tracker.delta({'input_tokens': None, 'output_tokens': 40})
+
         assert tracker.final_payload == {
             'input_tokens': 20,
             'cache_read_input_tokens': 100,

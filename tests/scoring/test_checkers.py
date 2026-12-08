@@ -191,13 +191,41 @@ class TestEvaluate:
         self, fence: str
     ) -> None:
         context = CheckContext(
-            language='en', kind='directory-tree', rules=['tree-comments']
+            language='en',
+            kind='directory-tree',
+            rules=['tree-comments', 'paragraph-lines'],
         )
-        aligned = f'```{fence}\na/    # Data\nbb/   # Notes\n```'
+        aligned = f'```{fence}\na/       # Data\n    b/   # Notes\n```'
         misaligned = f'```{fence}\na/ # Data\nbb/ # Notes\n```'
 
-        assert evaluate(context, aligned, completed=True).passed
-        assert not evaluate(context, misaligned, completed=True).passed
+        assert evaluate(context, aligned, completed=True).rules == {
+            'tree-comments': True,
+            'paragraph-lines': True,
+        }
+        assert evaluate(context, misaligned, completed=True).rules == {
+            'tree-comments': False,
+            'paragraph-lines': True,
+        }
+
+    def test_directory_tree_ignores_markdown_prose_fences_for_tree_comments(
+        self,
+    ) -> None:
+        context = CheckContext(
+            language='en', kind='directory-tree', rules=['tree-comments']
+        )
+        text = (
+            '```markdown\n'
+            'See issue #1 for details.\n'
+            '```\n\n'
+            '```text\n'
+            'a/    # Data\n'
+            'bb/   # Notes\n'
+            '```'
+        )
+
+        result = evaluate(context, text, completed=True)
+
+        assert result.passed
 
     def test_quoted_input_preserves_structural_checks(self) -> None:
         list_context = CheckContext(

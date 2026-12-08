@@ -137,7 +137,12 @@ describe('GET /api/pair', () => {
     const sideASystems = new Set<string>();
 
     for (let index = 1; index <= 8; index++) {
-      const from = await admitted(`192.0.2.${index}`);
+      const random = vi
+        .spyOn(crypto, 'randomUUID')
+        .mockReturnValueOnce(`00000000-0000-4000-8000-${String(index).padStart(12, '0')}`);
+      const from = await admitted(`192.0.2.${index}`).finally(() => {
+        random.mockRestore();
+      });
       const first = await pairOf(from, SYNTHETIC);
       expect(first.pair?.render).toBe('text');
       if (first.pair?.render !== 'text') {

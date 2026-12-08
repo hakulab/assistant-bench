@@ -1405,11 +1405,13 @@ class TestCollect:
                 {'cases': [case.model_dump(exclude_none=True) for case in cases]}
             )
         )
-        monkeypatch.setattr(checkers, 'REVISION', 'format-2')
+        next_revision = f'{checkers.REVISION}-next'
+        monkeypatch.setattr(checkers, 'REVISION', next_revision)
         second = self.collect(family, {'acme': system}).outputs
 
         assert second[0].checks is not None
-        assert second[0].checks.revision == 'format-2'
+        assert second[0].checks.revision == next_revision
+        assert second[0].checks.revision != first[0].checks.revision
         assert second[0].checks.passed == (completion == 'stop')
         assert first[0].trial == second[0].trial
         assert first[0].fingerprint == second[0].fingerprint

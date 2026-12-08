@@ -29,7 +29,11 @@ from harbor.models.task import config as task_config
 from harbor.models.trajectories import SubagentTrajectoryRef
 from harbor.models.trial import config as trial_config
 from harbor.models.trial.paths import TrialPaths
-from litellm.exceptions import BadRequestError, ServiceUnavailableError
+from litellm.exceptions import (
+    BadRequestError,
+    InternalServerError,
+    ServiceUnavailableError,
+)
 from openai.types.chat import ChatCompletion
 from openai.types.responses import Response
 
@@ -1773,39 +1777,74 @@ class TestTerminus:
             assert result.usage.cache_tokens == 100
 
         @pytest.mark.parametrize(
-            'error',
+            ('api', 'scenario', 'expected'),
             [
-                NativeCompletionError('Incomplete native reply.'),
-                AccountingError('Admission denied.'),
+                ('openai-responses', 'accounting', AccountingError),
+                ('anthropic-messages', 'accounting', anthropic.APIConnectionError),
+                ('openai-chat-completions', 'accounting', InternalServerError),
+                ('openai-responses', 'native-completion', NativeCompletionError),
+                ('anthropic-messages', 'message-stream', MessageStreamError),
             ],
-            ids=['native-completion', 'accounting'],
+            ids=[
+                'responses-accounting',
+                'messages-accounting',
+                'chat-accounting',
+                'responses-native-completion',
+                'messages-stream-eof',
+            ],
         )
         def test_proactive_summarization_propagates_terminal_errors(
             self,
-            responses_agent: NativeProbe,
+            endpoint: StubEndpoint,
+            logs_dir: Path,
             terminal_session: TmuxSession,
             monkeypatch: pytest.MonkeyPatch,
-            error: NativeCompletionError | AccountingError,
+            api: Api,
+            scenario: str,
+            expected: type[Exception],
         ) -> None:
-            chat = responses_agent.conversation()
+            system = make_system(
+                harness='terminus-2',
+                api=api,
+                max_output_tokens=32768,
+                context_window=131072,
+            )
+            agent = NativeProbe(
+                logs_dir=logs_dir,
+                model_name=system.route,
+                extra_env=endpoint.env,
+                **agent_kwargs(system),
+            )
+            chat = agent.conversation()
             chat.messages.append({'role': 'user', 'content': 'Greet me.'})
 
             def full_tokens(_chat: Chat) -> int:
                 return 131072
 
-            monkeypatch.setattr(responses_agent, '_count_total_tokens', full_tokens)
+            monkeypatch.setattr(agent, '_count_total_tokens', full_tokens)
+            if scenario == 'accounting':
 
-            async def fail(*_args: Any, **_kwargs: Any) -> LLMResponse:
-                raise error
+                async def deny(*_args: Any, **_kwargs: Any) -> str:
+                    raise AccountingError('Admission denied.')
 
-            monkeypatch.setattr(ResponsesLLM, 'call', fail)
+                monkeypatch.setattr(TrialAccounting, 'admit', deny)
+            elif scenario == 'native-completion':
+                endpoint.response = response('Failed.', status='failed')
+            else:
+                endpoint.stream = message_stream(message('Partial.'))[:-1]
 
-            with pytest.raises(type(error), match=str(error)):
-                asyncio.run(
-                    responses_agent.check_proactive_summarization(
+            async def run() -> None:
+                try:
+                    await agent.check_proactive_summarization(
                         chat, 'Greet me.', terminal_session
                     )
-                )
+                finally:
+                    await agent.close()
+
+            with pytest.raises(expected):
+                asyncio.run(run())
+
+            assert len(endpoint.requests) == (0 if scenario == 'accounting' else 1)
 
         def test_uses_the_configured_ca_and_local_address_for_native_calls(
             self, tls_endpoint: StubEndpoint, logs_dir: Path

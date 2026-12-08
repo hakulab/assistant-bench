@@ -509,7 +509,7 @@ class TestCheckersResults:
         'violation', ['category-system', 'category-repeat', 'cost-gap']
     )
     def test_rejects_inconsistent_aggregates(self, violation: str) -> None:
-        payload = json.loads((FIXTURES / 'report-checkers.json').read_text())
+        payload = json.loads(CHECKERS_REPORT_FIXTURE.read_text())
         results = payload['results']
         if violation == 'category-system':
             results['categories'][0]['standings'][0]['system'] = 'unlisted-system'
@@ -701,36 +701,17 @@ class TestReport:
         ('field', 'value'),
         [
             ('rules', {'preliminary_half_width': 50.0}),
-            (
-                'cutoffs',
-                {
-                    'pair_votes': 10,
-                    'pair_effective_votes': 10,
-                    'voters': 3,
-                    'cases': 5,
-                    'opponents': 1,
-                },
-            ),
+            ('cutoffs', {'production': {'id': 1, 'votes': 1}, 'private': None}),
             (
                 'public_held_out',
                 {
                     'public_cases': 1,
                     'held_out_cases': 1,
-                    'unavailable': 'too_few_cases',
+                    'unavailable': 'insufficient_cases',
                     'scores': [],
                 },
             ),
-            (
-                'length',
-                {
-                    'votes': 1,
-                    'longer_share': 0.5,
-                    'shorter_share': 0.5,
-                    'equal_share': 0.0,
-                    'difference': 0.0,
-                    'interval': None,
-                },
-            ),
+            ('length', 0.5),
             ('split_half_tau', 0.5),
         ],
     )
@@ -741,7 +722,10 @@ class TestReport:
         payload = scored.model_dump(mode='json')
         payload[field] = value
 
-        with pytest.raises(ValidationError):
+        with pytest.raises(
+            ValidationError,
+            match='Net scores cannot include Elo rules, cutoffs, or diagnostics',
+        ):
             report.VotesResults.model_validate(payload)
 
     @pytest.mark.parametrize(
@@ -1715,13 +1699,16 @@ class TestVotesResults:
             )
         )
 
-    def test_ranks_html_votes_without_inventing_a_length_diagnostic(self) -> None:
+    @pytest.mark.parametrize('net', [False, True], ids=['elo', 'expected-net'])
+    def test_ranks_html_votes_without_inventing_a_length_diagnostic(
+        self, net: bool
+    ) -> None:
         ordinary = tuple(
             replace(make_evidence(index), length_a=None, length_b=None)
             for index in range(4)
         )
 
-        results = report.votes_results(make_analysis(ordinary))
+        results = report.votes_results(make_analysis(ordinary), net=net)
 
         assert results.length is None
         assert results.votes == 4

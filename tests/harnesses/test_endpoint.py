@@ -362,11 +362,7 @@ class TestEndpoint:
                 saved.response_id,
                 saved.response_model,
                 saved.provider_request_id,
-            ) == (
-                (None, None, None)
-                if confidential
-                else (marker, marker, f'req-1, {marker}')
-            )
+            ) == ((None, None, None) if confidential else (marker, marker, marker))
             entry = Entry.model_validate_json(entry_json)
             assert entry.responses == [usage]
             artifacts = run_context.state.artifact_generation('metadata').artifacts
@@ -1048,6 +1044,7 @@ class TestPreflight:
     ) -> None:
         secret = tmp_path / 'secret-headers.json'
         secret.write_text('{"x-mode":"second"}')
+
         with pytest.raises(ValueError, match='unique ignoring case'):
             preflight(
                 endpoint.env

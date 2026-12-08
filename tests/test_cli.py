@@ -385,6 +385,38 @@ def resolved(monkeypatch: pytest.MonkeyPatch) -> dict[str, System]:
     return systems
 
 
+ALIAS_PROMPT = '# CLAUDE.md\n\nBe direct.'
+
+
+@pytest.fixture
+def alias_catalog(families_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cases = write_votes_family(
+        families_dir,
+        ['acme-large-medium', 'acme-large-prompted'],
+        {'example': 'message'},
+        name='comparison',
+    )
+    prompt_file = families_dir / 'comparison' / 'prompts' / 'claude-code.txt'
+    prompt_file.parent.mkdir(parents=True)
+    prompt_file.write_text(f'{ALIAS_PROMPT}\n')
+    with cases.with_name('family.toml').open('a') as config:
+        config.write(
+            textwrap.dedent(
+                """\
+                [system_aliases.acme-large-prompted]
+                model_effort = "acme-large-medium"
+                condition = "prompted"
+                prompt = "prompts/claude-code.txt"
+                display_name = "Acme Large with Instructions"
+                """
+            )
+        )
+    write_votes_family(families_dir, ['acme-large-medium'], name='writing')
+    base = make_system(name='acme-large-medium')
+
+    monkeypatch.setattr(cli, '_catalog', Mock(return_value=({}, {base.name: base})))
+
+
 def planned_actions(job: JobConfig) -> dict[str, set[DiffAction]]:
     """Map each system to the actions Harbor plans against the job's one source."""
     actions: defaultdict[str, set[DiffAction]] = defaultdict(set)
@@ -1062,6 +1094,18 @@ class TestCheck:
         assert result.output.startswith('`models.toml`: `broken.apis`: Field required.')
 
 
+class TestSystems:
+    @pytest.mark.usefixtures('alias_catalog')
+    def test_prints_public_ids_with_conditions_and_display_names(self) -> None:
+        result = invoke('systems', 'comparison')
+
+        assert result.exit_code == 0, result.output
+        assert result.stdout.splitlines() == [
+            'comparison/acme-large-medium\tdefault\tAcme Large',
+            'comparison/acme-large-medium\tprompted\tAcme Large with Instructions',
+        ]
+
+
 @pytest.mark.usefixtures('cloud')
 class TestRun:
     @pytest.mark.parametrize('scenario', ['priced', 'unpriced', 'refused'])
@@ -1572,6 +1616,7 @@ class TestRun:
     def test_stops_after_a_failed_family(
         self,
         families_dir: Path,
+        cloud: RunContext,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         write_votes_family(families_dir, ['opus-5.5-high'], name='f')
@@ -1596,6 +1641,7 @@ class TestRun:
 
         assert result.exit_code == 3, result.output
         assert [job.jobs_dir.name for job in submitted] == ['f']
+        assert cloud.state.output_generation('f').id is None
 
     @pytest.mark.usefixtures('submitted')
     def test_collects_durable_trials_when_the_harbor_parent_fails(
@@ -2041,6 +2087,129 @@ class TestRun:
         assert submitted[0].source_jobs == []
 
 
+@pytest.mark.usefixtures('alias_catalog')
+class TestAliasSelectors:
+    @pytest.fixture
+    def prepared(self, families_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
+        context = Mock(
+            spec=RunContext, public_root=families_dir.parent, root=families_dir.parent
+        )
+        context.reconcile_publications.return_value = []
+        monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(context))
+        monkeypatch.setattr(canaries, 'prepare', Mock(return_value=[]))
+        prepare = Mock(return_value=[])
+        monkeypatch.setattr(cli, '_prepare', prepare)
+        return prepare
+
+    @pytest.mark.parametrize(
+        ('command', 'selectors', 'expected'),
+        [
+            pytest.param(
+                'run',
+                ['--system', 'comparison/acme-large-medium'],
+                [('comparison', ['acme-large-medium', 'acme-large-prompted'])],
+                id='qualified-system-selects-both-conditions-in-one-family',
+            ),
+            pytest.param(
+                'run',
+                ['--system', 'acme-large-medium', '--condition', 'default'],
+                [
+                    ('comparison', ['acme-large-medium']),
+                    ('writing', ['acme-large-medium']),
+                ],
+                id='bare-system-selects-default-condition-across-families',
+            ),
+            pytest.param(
+                'spend',
+                [
+                    'comparison',
+                    '--system',
+                    'comparison/acme-large-medium',
+                    '--condition',
+                    'prompted',
+                ],
+                [('comparison', ['acme-large-prompted'])],
+                id='spend-selects-requested-condition',
+            ),
+            pytest.param(
+                'run',
+                ['comparison', '--condition', 'prompted'],
+                [('comparison', ['acme-large-prompted'])],
+                id='run-family-condition-without-system',
+            ),
+            pytest.param(
+                'spend',
+                ['comparison', '--condition', 'prompted'],
+                [('comparison', ['acme-large-prompted'])],
+                id='spend-family-condition-without-system',
+            ),
+        ],
+    )
+    def test_selects_the_requested_bindings(
+        self,
+        prepared: Mock,
+        command: str,
+        selectors: list[str],
+        expected: list[tuple[str, list[str]]],
+    ) -> None:
+        result = invoke(command, *selectors)
+
+        assert result.exit_code == 0, result.output
+        prepared.assert_called_once()
+        targets = prepared.call_args.args[0]
+        assert [
+            (target.family.name, [system.name for system in target.selected])
+            for target in targets
+        ] == expected
+
+    @pytest.mark.parametrize(
+        ('selectors', 'message'),
+        [
+            (
+                ['--system', 'comparison/acme-large-prompted'],
+                'Family `comparison` does not list `comparison/acme-large-prompted`.',
+            ),
+            (
+                ['writing', '--system', 'comparison/acme-large-medium'],
+                'No selected family lists `comparison/acme-large-medium`.',
+            ),
+            (
+                ['--system', 'writing/acme-large-medium', '--condition', 'prompted'],
+                'No system with condition `prompted` matches '
+                '`writing/acme-large-medium`.',
+            ),
+            (
+                ['writing', '--condition', 'prompted'],
+                'Family `writing` has no system with condition `prompted`.',
+            ),
+            (
+                ['--condition', 'nonexistent'],
+                'No family lists a system with condition `nonexistent`.',
+            ),
+            (
+                [
+                    'comparison',
+                    'writing',
+                    '--system',
+                    'acme-large-medium',
+                    '--condition',
+                    'prompted',
+                ],
+                'Family `writing` has no system with condition `prompted` matching '
+                '`acme-large-medium`.',
+            ),
+        ],
+    )
+    def test_refuses_unknown_or_out_of_scope_bindings(
+        self, prepared: Mock, selectors: list[str], message: str
+    ) -> None:
+        result = invoke('run', *selectors)
+
+        assert result.exit_code == 2, result.output
+        assert message in Text.from_ansi(result.stderr).plain
+        prepared.assert_not_called()
+
+
 @pytest.mark.usefixtures('cloud')
 class TestSpend:
     def test_prints_the_ledger_and_the_projection_without_running(
@@ -2164,6 +2333,245 @@ class TestSpend:
         assert result.exit_code == 0, result.output
         assert set(expected) <= set(result.stdout.splitlines()), result.stdout
         assert submitted == []
+
+    @pytest.mark.usefixtures('alias_catalog')
+    def test_projects_a_pending_alias_under_its_public_id(
+        self, run_context: RunContext, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(run_context))
+
+        result = invoke(
+            'spend',
+            '--system',
+            'comparison/acme-large-medium',
+            '--condition',
+            'prompted',
+        )
+
+        assert result.exit_code == 0, result.output
+        assert result.stdout.splitlines() == [
+            'System `comparison/acme-large-medium` (condition `prompted`): '
+            '1 pending trial with no usage to estimate a cost from.',
+            'Family `comparison`: $0.00 spent and projected.',
+        ]
+
+    @pytest.mark.usefixtures('alias_catalog')
+    def test_formats_budget_problem_with_public_id_and_condition(
+        self,
+        families_dir: Path,
+        private_store: SQLiteDatabase,
+        run_context: RunContext,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        config = families_dir / 'comparison' / 'family.toml'
+        config.write_text('budget_usd = 1\n' + config.read_text())
+        system = make_system(name='acme-large-prompted')
+        accounting = Accounting.of(system)
+        entry = Entry(
+            trial='c__1',
+            system=system.name,
+            fingerprint='fp',
+            started_at=START,
+            finished_at=START,
+            responses=[MeasuredUsage(1_000_000, 0, 0, 100_000, None)],
+            job='job-1',
+            price=accounting.price,
+            ceiling_usd=accounting.ceiling_usd,
+        )
+        insert_attempt_entry(private_store, 'comparison', entry)
+        monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(run_context))
+
+        result = invoke(
+            'spend',
+            '--system',
+            'comparison/acme-large-medium',
+            '--condition',
+            'prompted',
+        )
+
+        assert result.exit_code == 0, result.output
+        assert (
+            'over its `budget_usd` of $1.00: `comparison/acme-large-medium` '
+            '(condition `prompted`)'
+        ) in result.stdout
+
+
+class TestResetCanary:
+    def test_clears_only_the_named_systems_contexts_and_preserves_history(
+        self,
+        private_store: SQLiteDatabase,
+        private_state: State,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        pointers: list[tuple[str, str, str]] = []
+        for index, name in enumerate(('model_a', 'model_a', 'modelXa')):
+            system = make_system(name=name)
+            label = fingerprint(system)
+            identity = SystemIdentity.model_validate(system.model_dump())
+            usage = MeasuredUsage(100, 20, 0, 5, None)
+            with accounted_trial(
+                private_state, system=name, fingerprint=label, scope='canaries'
+            ) as recorder:
+                recorder.begin(START + timedelta(seconds=index))
+                request = asyncio.run(recorder.admit('openai-chat-completions'))
+                asyncio.run(
+                    recorder.confirm(
+                        request,
+                        RequestReceipt(
+                            api='openai-chat-completions',
+                            outcome='completed',
+                            http_status=200,
+                            usage=usage,
+                        ),
+                    )
+                )
+                recorder.finish(START + timedelta(seconds=index + 1))
+                attempt = recorder.attempt()
+                assert attempt is not None
+                claim = private_state.get_claim(recorder.claim_id)
+                parent = private_state.run(claim.run_id)
+                entry = Entry(
+                    **attempt.model_dump(), job=parent.job, price=None, ceiling_usd=None
+                )
+                private_state.record_entry(claim.id, entry.model_dump_json())
+                record = canaries.Record(
+                    system=name,
+                    job=parent.job,
+                    trial=claim.trial,
+                    time=attempt.started_at,
+                    original_identity=identity,
+                    source_generate_identity=identity,
+                    actual_probe_identity=identity,
+                    source_generate_fingerprint=label,
+                    actual_probe_fingerprint=label,
+                    probe_protocol_digest=f'{index:064x}',
+                    usage=usage,
+                    response_models=['model-snapshot'],
+                    output='READY',
+                    finish_reason='stop',
+                    latency_sec=0.1,
+                    error=None,
+                )
+                private_state.append_canary(parent.id, record.model_dump_json())
+                key = json.dumps([label, record.probe_protocol_digest])
+                assert private_state.establish_baseline(name, key, parent.id)
+                pointers.append((name, key, record.model_dump_json()))
+        tables = (
+            'canary_records',
+            'attempt_entries',
+            'request_admissions',
+            'request_receipts',
+        )
+        history = {
+            table: private_store.execute(f'SELECT * FROM {table} ORDER BY rowid').rows
+            for table in tables
+        }
+
+        @contextmanager
+        def connect(target: str) -> Generator[SQLiteDatabase]:
+            assert target == 'private'
+            yield private_store
+
+        monkeypatch.setattr(cli, 'connect', connect)
+        materialize = Mock(side_effect=AssertionError('Reset materialized sources.'))
+        monkeypatch.setattr(cli, 'open_context', materialize)
+
+        result = invoke('reset-canary', 'model_a')
+        assert result.exit_code == 0, result.output
+
+        assert (
+            result.output == 'System `model_a`: cleared 2 canary baseline contexts.\n'
+        )
+        for name, key, value in pointers:
+            assert private_state.baseline(name, key) == (
+                None if name == 'model_a' else value
+            )
+        assert {
+            table: private_store.execute(f'SELECT * FROM {table} ORDER BY rowid').rows
+            for table in tables
+        } == history
+        repeated = invoke('reset-canary', 'model_a')
+        assert repeated.exit_code == 0, repeated.output
+        assert (
+            repeated.output == 'System `model_a`: cleared 0 canary baseline contexts.\n'
+        )
+        materialize.assert_not_called()
+
+    @pytest.mark.usefixtures('alias_catalog')
+    def test_clears_only_the_selected_source_of_a_qualified_system(
+        self,
+        private_store: SQLiteDatabase,
+        private_state: State,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        records: dict[tuple[str, str], tuple[str, bool]] = {}
+        for run_id, system in (
+            ('default', make_system(name='acme-large-medium')),
+            (
+                'current',
+                make_system(name='acme-large-prompted', prompt=ALIAS_PROMPT),
+            ),
+            (
+                'other',
+                make_system(name='acme-large-prompted', prompt='Another instruction.'),
+            ),
+        ):
+            private_state.create_run(
+                Run(
+                    id=run_id,
+                    scope='canaries',
+                    job=run_id,
+                    code_revision=None,
+                    case_revision=None,
+                    created_at=START.isoformat(),
+                )
+            )
+            source = fingerprint(system)
+            record = json.dumps(
+                {'system': system.name, 'source_generate_fingerprint': source}
+            )
+            context_key = json.dumps([source, run_id])
+            private_state.append_canary(run_id, record)
+            assert private_state.establish_baseline(system.name, context_key, run_id)
+            records[system.name, context_key] = (record, run_id == 'current')
+        monkeypatch.setattr(
+            cli, 'connect', Mock(return_value=nullcontext(private_store))
+        )
+
+        result = invoke(
+            'reset-canary', 'comparison/acme-large-medium', '--condition', 'prompted'
+        )
+
+        assert result.exit_code == 0, result.output
+        assert result.stdout == (
+            'System `comparison/acme-large-medium` (condition `prompted`): '
+            'cleared 1 canary baseline context.\n'
+        )
+        for (key, context), (record, cleared) in records.items():
+            assert private_state.baseline(key, context) == (None if cleared else record)
+            assert record in private_state.records(key)
+
+    @pytest.mark.usefixtures('alias_catalog')
+    def test_refuses_condition_with_bare_storage_key(self) -> None:
+        result = invoke('reset-canary', 'acme-large-medium', '--condition', 'prompted')
+
+        assert result.exit_code == 2, result.output
+        assert (
+            'Specify a family/model-effort ID with this option.'
+            in Text.from_ansi(result.stderr).plain
+        )
+
+    @pytest.mark.usefixtures('alias_catalog')
+    def test_reports_system_argument_hint_for_invalid_qualified_id(self) -> None:
+        result = invoke('reset-canary', 'comparison/acme-large-prompted')
+
+        assert result.exit_code == 2, result.output
+        stderr = Text.from_ansi(result.stderr).plain
+        assert "Invalid value for 'SYSTEM':" in stderr
+        assert (
+            'Family `comparison` does not list `comparison/acme-large-prompted`.'
+            in stderr
+        )
 
 
 @pytest.mark.usefixtures('cloud')
@@ -3109,429 +3517,8 @@ class TestFingerprints:
         monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(context))
         monkeypatch.setattr(cli, '_catalog', Mock(return_value=(models, systems)))
 
-        result = CliRunner().invoke(cli.app, arguments)
+        result = invoke(*arguments)
 
         assert result.exit_code == 1, result.output
         assert 'acme-prompted-hash' in result.stderr
         assert path.read_bytes() == archived.encode()
-
-
-ALIAS_PROMPT = '# CLAUDE.md\n\nBe direct.'
-
-
-@pytest.fixture
-def alias_catalog(families_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cases = write_votes_family(
-        families_dir,
-        ['acme-large-medium', 'acme-large-prompted'],
-        {'example': 'message'},
-        name='comparison',
-    )
-    prompt_file = families_dir / 'comparison' / 'prompts' / 'claude-code.txt'
-    prompt_file.parent.mkdir(parents=True)
-    prompt_file.write_text(f'{ALIAS_PROMPT}\n')
-    with cases.with_name('family.toml').open('a') as config:
-        config.write(
-            textwrap.dedent(
-                """\
-                [system_aliases.acme-large-prompted]
-                model_effort = "acme-large-medium"
-                condition = "prompted"
-                prompt = "prompts/claude-code.txt"
-                display_name = "Acme Large with Instructions"
-                """
-            )
-        )
-    write_votes_family(families_dir, ['acme-large-medium'], name='writing')
-    base = make_system(name='acme-large-medium')
-
-    monkeypatch.setattr(cli, '_catalog', Mock(return_value=({}, {base.name: base})))
-
-
-class TestSystems:
-    @pytest.mark.usefixtures('alias_catalog')
-    def test_prints_public_ids_with_conditions_and_display_names(self) -> None:
-        result = CliRunner().invoke(cli.app, ['systems', 'comparison'])
-
-        assert result.exit_code == 0, result.output
-        assert result.stdout.splitlines() == [
-            'comparison/acme-large-medium\tdefault\tAcme Large',
-            'comparison/acme-large-medium\tprompted\tAcme Large with Instructions',
-        ]
-
-
-@pytest.mark.usefixtures('alias_catalog')
-class TestAliasSelectors:
-    @pytest.fixture
-    def prepared(self, families_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
-        context = Mock(
-            spec=RunContext, public_root=families_dir.parent, root=families_dir.parent
-        )
-        context.reconcile_publications.return_value = []
-        monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(context))
-        monkeypatch.setattr(canaries, 'prepare', Mock(return_value=[]))
-        prepare = Mock(return_value=[])
-        monkeypatch.setattr(cli, '_prepare', prepare)
-        return prepare
-
-    @pytest.mark.parametrize(
-        ('command', 'selectors', 'expected'),
-        [
-            pytest.param(
-                'run',
-                ['--system', 'comparison/acme-large-medium'],
-                [('comparison', ['acme-large-medium', 'acme-large-prompted'])],
-                id='qualified-system-selects-both-conditions-in-one-family',
-            ),
-            pytest.param(
-                'run',
-                ['--system', 'acme-large-medium', '--condition', 'default'],
-                [
-                    ('comparison', ['acme-large-medium']),
-                    ('writing', ['acme-large-medium']),
-                ],
-                id='bare-system-selects-default-condition-across-families',
-            ),
-            pytest.param(
-                'spend',
-                [
-                    'comparison',
-                    '--system',
-                    'comparison/acme-large-medium',
-                    '--condition',
-                    'prompted',
-                ],
-                [('comparison', ['acme-large-prompted'])],
-                id='spend-selects-requested-condition',
-            ),
-            pytest.param(
-                'run',
-                ['comparison', '--condition', 'prompted'],
-                [('comparison', ['acme-large-prompted'])],
-                id='run-family-condition-without-system',
-            ),
-            pytest.param(
-                'spend',
-                ['comparison', '--condition', 'prompted'],
-                [('comparison', ['acme-large-prompted'])],
-                id='spend-family-condition-without-system',
-            ),
-        ],
-    )
-    def test_selects_the_requested_bindings(
-        self,
-        prepared: Mock,
-        command: str,
-        selectors: list[str],
-        expected: list[tuple[str, list[str]]],
-    ) -> None:
-        result = CliRunner().invoke(cli.app, [command, *selectors])
-
-        assert result.exit_code == 0, result.output
-        prepared.assert_called_once()
-        targets = prepared.call_args.args[0]
-        assert [
-            (target.family.name, [system.name for system in target.selected])
-            for target in targets
-        ] == expected
-
-    @pytest.mark.parametrize(
-        ('selectors', 'message'),
-        [
-            (
-                ['--system', 'comparison/acme-large-prompted'],
-                'Family `comparison` does not list `comparison/acme-large-prompted`.',
-            ),
-            (
-                ['writing', '--system', 'comparison/acme-large-medium'],
-                'No selected family lists `comparison/acme-large-medium`.',
-            ),
-            (
-                ['--system', 'writing/acme-large-medium', '--condition', 'prompted'],
-                'No system with condition `prompted` matches '
-                '`writing/acme-large-medium`.',
-            ),
-            (
-                ['writing', '--condition', 'prompted'],
-                'Family `writing` has no system with condition `prompted`.',
-            ),
-            (
-                ['--condition', 'nonexistent'],
-                'No family lists a system with condition `nonexistent`.',
-            ),
-            (
-                [
-                    'comparison',
-                    'writing',
-                    '--system',
-                    'acme-large-medium',
-                    '--condition',
-                    'prompted',
-                ],
-                'Family `writing` has no system with condition `prompted` matching '
-                '`acme-large-medium`.',
-            ),
-        ],
-    )
-    def test_refuses_unknown_or_out_of_scope_bindings(
-        self, prepared: Mock, selectors: list[str], message: str
-    ) -> None:
-        result = CliRunner().invoke(
-            cli.app, ['run', *selectors], env={'COLUMNS': '200'}
-        )
-
-        assert result.exit_code == 2, result.output
-        assert message in Text.from_ansi(result.stderr).plain
-        prepared.assert_not_called()
-
-    def test_projects_a_pending_alias_under_its_public_id(
-        self, run_context: RunContext, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(run_context))
-
-        result = CliRunner().invoke(
-            cli.app,
-            [
-                'spend',
-                '--system',
-                'comparison/acme-large-medium',
-                '--condition',
-                'prompted',
-            ],
-        )
-
-        assert result.exit_code == 0, result.output
-        assert result.stdout.splitlines() == [
-            'System `comparison/acme-large-medium` (condition `prompted`): '
-            '1 pending trial with no usage to estimate a cost from.',
-            'Family `comparison`: $0.00 spent and projected.',
-        ]
-
-    def test_formats_budget_problem_with_public_id_and_condition(
-        self,
-        families_dir: Path,
-        private_store: SQLiteDatabase,
-        run_context: RunContext,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        config = families_dir / 'comparison' / 'family.toml'
-        config.write_text('budget_usd = 1\n' + config.read_text())
-        system = make_system(name='acme-large-prompted')
-        accounting = Accounting.of(system)
-        entry = Entry(
-            trial='c__1',
-            system=system.name,
-            fingerprint='fp',
-            started_at=START,
-            finished_at=START,
-            responses=[MeasuredUsage(1_000_000, 0, 0, 100_000, None)],
-            job='job-1',
-            price=accounting.price,
-            ceiling_usd=accounting.ceiling_usd,
-        )
-        insert_attempt_entry(private_store, 'comparison', entry)
-        monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(run_context))
-
-        result = CliRunner().invoke(
-            cli.app,
-            [
-                'spend',
-                '--system',
-                'comparison/acme-large-medium',
-                '--condition',
-                'prompted',
-            ],
-        )
-
-        assert result.exit_code == 0, result.output
-        assert (
-            'over its `budget_usd` of $1.00: `comparison/acme-large-medium` '
-            '(condition `prompted`)'
-        ) in result.stdout
-
-
-class TestResetCanary:
-    def test_clears_only_the_named_systems_contexts_and_preserves_history(
-        self,
-        private_store: SQLiteDatabase,
-        private_state: State,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        pointers: list[tuple[str, str, str]] = []
-        for index, name in enumerate(('model_a', 'model_a', 'modelXa')):
-            system = make_system(name=name)
-            label = fingerprint(system)
-            identity = SystemIdentity.model_validate(system.model_dump())
-            usage = MeasuredUsage(100, 20, 0, 5, None)
-            with accounted_trial(
-                private_state, system=name, fingerprint=label, scope='canaries'
-            ) as recorder:
-                recorder.begin(START + timedelta(seconds=index))
-                request = asyncio.run(recorder.admit('openai-chat-completions'))
-                asyncio.run(
-                    recorder.confirm(
-                        request,
-                        RequestReceipt(
-                            api='openai-chat-completions',
-                            outcome='completed',
-                            http_status=200,
-                            usage=usage,
-                        ),
-                    )
-                )
-                recorder.finish(START + timedelta(seconds=index + 1))
-                attempt = recorder.attempt()
-                assert attempt is not None
-                claim = private_state.get_claim(recorder.claim_id)
-                parent = private_state.run(claim.run_id)
-                entry = Entry(
-                    **attempt.model_dump(), job=parent.job, price=None, ceiling_usd=None
-                )
-                private_state.record_entry(claim.id, entry.model_dump_json())
-                record = canaries.Record(
-                    system=name,
-                    job=parent.job,
-                    trial=claim.trial,
-                    time=attempt.started_at,
-                    original_identity=identity,
-                    source_generate_identity=identity,
-                    actual_probe_identity=identity,
-                    source_generate_fingerprint=label,
-                    actual_probe_fingerprint=label,
-                    probe_protocol_digest=f'{index:064x}',
-                    usage=usage,
-                    response_models=['model-snapshot'],
-                    output='READY',
-                    finish_reason='stop',
-                    latency_sec=0.1,
-                    error=None,
-                )
-                private_state.append_canary(parent.id, record.model_dump_json())
-                key = json.dumps([label, record.probe_protocol_digest])
-                assert private_state.establish_baseline(name, key, parent.id)
-                pointers.append((name, key, record.model_dump_json()))
-        tables = (
-            'canary_records',
-            'attempt_entries',
-            'request_admissions',
-            'request_receipts',
-        )
-        history = {
-            table: private_store.execute(f'SELECT * FROM {table} ORDER BY rowid').rows
-            for table in tables
-        }
-
-        @contextmanager
-        def connect(target: str) -> Generator[SQLiteDatabase]:
-            assert target == 'private'
-            yield private_store
-
-        monkeypatch.setattr(cli, 'connect', connect)
-        materialize = Mock(side_effect=AssertionError('Reset materialized sources.'))
-        monkeypatch.setattr(cli, 'open_context', materialize)
-
-        result = CliRunner().invoke(cli.app, ['reset-canary', 'model_a'])
-        assert result.exit_code == 0, result.output
-
-        assert (
-            result.output == 'System `model_a`: cleared 2 canary baseline contexts.\n'
-        )
-        for name, key, value in pointers:
-            assert private_state.baseline(name, key) == (
-                None if name == 'model_a' else value
-            )
-        assert {
-            table: private_store.execute(f'SELECT * FROM {table} ORDER BY rowid').rows
-            for table in tables
-        } == history
-        repeated = CliRunner().invoke(cli.app, ['reset-canary', 'model_a'])
-        assert repeated.exit_code == 0, repeated.output
-        assert (
-            repeated.output == 'System `model_a`: cleared 0 canary baseline contexts.\n'
-        )
-        materialize.assert_not_called()
-
-    @pytest.mark.usefixtures('alias_catalog')
-    def test_clears_only_the_selected_source_of_a_qualified_system(
-        self,
-        private_store: SQLiteDatabase,
-        private_state: State,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        records: dict[tuple[str, str], tuple[str, bool]] = {}
-        for run_id, system in (
-            ('default', make_system(name='acme-large-medium')),
-            (
-                'current',
-                make_system(name='acme-large-prompted', prompt=ALIAS_PROMPT),
-            ),
-            (
-                'other',
-                make_system(name='acme-large-prompted', prompt='Another instruction.'),
-            ),
-        ):
-            private_state.create_run(
-                Run(
-                    id=run_id,
-                    scope='canaries',
-                    job=run_id,
-                    code_revision=None,
-                    case_revision=None,
-                    created_at=START.isoformat(),
-                )
-            )
-            source = fingerprint(system)
-            record = json.dumps(
-                {'system': system.name, 'source_generate_fingerprint': source}
-            )
-            context_key = json.dumps([source, run_id])
-            private_state.append_canary(run_id, record)
-            assert private_state.establish_baseline(system.name, context_key, run_id)
-            records[system.name, context_key] = (record, run_id == 'current')
-        monkeypatch.setattr(
-            cli, 'connect', Mock(return_value=nullcontext(private_store))
-        )
-
-        result = CliRunner().invoke(
-            cli.app,
-            ['reset-canary', 'comparison/acme-large-medium', '--condition', 'prompted'],
-        )
-
-        assert result.exit_code == 0, result.output
-        assert result.stdout == (
-            'System `comparison/acme-large-medium` (condition `prompted`): '
-            'cleared 1 canary baseline context.\n'
-        )
-        for (key, context), (record, cleared) in records.items():
-            assert private_state.baseline(key, context) == (None if cleared else record)
-            assert record in private_state.records(key)
-
-    @pytest.mark.usefixtures('alias_catalog')
-    def test_refuses_condition_with_bare_storage_key(self) -> None:
-        result = CliRunner().invoke(
-            cli.app,
-            ['reset-canary', 'acme-large-medium', '--condition', 'prompted'],
-            env={'COLUMNS': '200'},
-        )
-
-        assert result.exit_code == 2, result.output
-        assert (
-            'Specify a family/model-effort ID with this option.'
-            in Text.from_ansi(result.stderr).plain
-        )
-
-    @pytest.mark.usefixtures('alias_catalog')
-    def test_reports_system_argument_hint_for_invalid_qualified_id(self) -> None:
-        result = CliRunner().invoke(
-            cli.app,
-            ['reset-canary', 'comparison/acme-large-prompted'],
-            env={'COLUMNS': '200'},
-        )
-
-        assert result.exit_code == 2, result.output
-        stderr = Text.from_ansi(result.stderr).plain
-        assert "Invalid value for 'SYSTEM':" in stderr
-        assert (
-            'Family `comparison` does not list `comparison/acme-large-prompted`.'
-            in stderr
-        )

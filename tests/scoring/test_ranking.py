@@ -1,30 +1,16 @@
+from collections.abc import Generator
+from contextlib import contextmanager
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
 from scipy import optimize
 from statsmodels.discrete.discrete_model import Logit
 
+from assistant_bench.scoring import ranking
 from assistant_bench.scoring.ranking import Comparison, Matchups, fit
-
-
-STRENGTHS = {'large': 0.8, 'medium': 0.3, 'small': -0.4}
-
-
-def simulate(
-    n: int, seed: int = 0, position: float = 0.25, cases: int = 40
-) -> list[Comparison]:
-    """Draw votes from Bradley-Terry with a left-side advantage and 20% ties."""
-    rng = np.random.default_rng(seed)
-    names = list(STRENGTHS)
-    comparisons: list[Comparison] = []
-    for _ in range(n):
-        left, right = rng.choice(names, size=2, replace=False)
-        p = 1 / (1 + np.exp(-(STRENGTHS[left] - STRENGTHS[right] + position)))
-        score = 0.5 if rng.random() < 0.2 else float(rng.random() < p)
-        case = f'case-{rng.integers(cases)}'
-        comparisons.append(Comparison(str(left), str(right), score, case))
-    return comparisons
+from support import simulate
 
 
 class TestMatchups:
@@ -212,3 +198,29 @@ class TestFit:
 
         with pytest.raises(RuntimeError, match='did not converge: iteration limit'):
             fit(matchups)
+
+    def test_fits_on_one_blas_thread(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        thread_limit = 8
+        threads: list[int] = []
+        minimize = optimize.minimize
+
+        @contextmanager
+        def limit_threads(*, limits: int, user_api: str) -> Generator[None]:
+            nonlocal thread_limit
+            assert user_api == 'blas'
+            previous, thread_limit = thread_limit, limits
+            try:
+                yield
+            finally:
+                thread_limit = previous
+
+        def recording(*args: Any, **kwargs: Any) -> Any:
+            threads.append(thread_limit)
+            return minimize(*args, **kwargs)
+
+        monkeypatch.setattr(ranking, 'threadpool_limits', limit_threads)
+        monkeypatch.setattr(optimize, 'minimize', recording)
+
+        fit(Matchups.build(simulate(60)))
+
+        assert threads == [1]

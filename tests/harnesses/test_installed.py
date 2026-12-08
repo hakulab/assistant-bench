@@ -207,6 +207,29 @@ class TestInstalled:
         assert fallbacks <= configured.keys()
         assert options.version == '1.2.3'
 
+    @pytest.mark.parametrize(
+        'agent_type', [ClaudeCode, Codex], ids=['claude-code', 'codex']
+    )
+    def test_defaults_binary_digest_and_resolves_claude_output_limit_env(
+        self, logs_dir: Path, agent_type: type[ClaudeCode] | type[Codex]
+    ) -> None:
+        claude = agent_type is ClaudeCode
+        system = make_system(
+            api='anthropic-messages' if claude else 'openai-responses',
+            harness='claude-code' if claude else 'codex',
+            version='1.2.3',
+            max_output_tokens=16384,
+            context_window=131072,
+        )
+
+        agent = agent_type(logs_dir=logs_dir, **agent_kwargs(system))
+
+        assert agent.binary_sha256 is None
+        if claude:
+            assert agent.resolve_env_vars() == {
+                'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '16384'
+            }
+
 
 class TestDiscardSessionKeys:
     def test_removes_only_recognized_controls_and_remembers_their_credentials(

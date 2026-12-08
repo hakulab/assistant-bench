@@ -1003,6 +1003,45 @@ describe('VoteApp', () => {
     expect(api.casts).toEqual([{ pair: pairId(1), choice: 'a', defects: { a: ['scope'], b: [] } }]);
   });
 
+  test('keeps the retry button disabled without flashing browser verification while retrying the next pair', async () => {
+    const api = stubApi();
+    const user = await startVoting();
+    override(
+      api,
+      '/api/pair',
+      () => Promise.resolve(Response.json({ error: 'rate_limited' }, { status: 429 })),
+      { once: true },
+    );
+
+    await user.keyboard('a{Enter}');
+    const retry = await screen.findByRole('button', { name: 'Retry next pair' });
+
+    const pending = Promise.withResolvers<undefined>();
+    override(
+      api,
+      '/api/pair',
+      async (fallback) => {
+        await pending.promise;
+        return fallback();
+      },
+      { once: true },
+    );
+
+    await user.click(retry);
+
+    expect(screen.getByRole('button', { name: 'Retry next pair' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(screen.queryByText('Checking your browser...')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Vote saved' })).toBeDefined();
+
+    await act(async () => {
+      pending.resolve(undefined);
+    });
+    await screen.findByText('Output A2');
+  });
+
   test.each([
     ['rate_limited', 429, 'Too many requests. Wait a moment, then retry.'],
     ['no_round', 404, 'This family has no outputs available to vote on.'],

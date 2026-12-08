@@ -281,36 +281,67 @@ describe('reportSchema', () => {
   });
 
   test.each([
-    ['a substitute anchor', ['anchor'], 'acme-mini'],
-    ['a score outside the net scale', ['standings', 0, 'score'], 2],
-    ['an Elo interval', ['standings', 0, 'interval'], { lower: -0.3, upper: 0.1 }],
-    ['an Elo decision', ['decision'], { leader: 'acme-pro', tied: [] }],
-    ['Elo rules', ['rules'], { preliminary_half_width: 50 }],
+    ['a substitute anchor', ['anchor'], 'acme-mini', 'Net scores require the configured reference'],
+    [
+      'a score outside the net scale',
+      ['standings', 0, 'score'],
+      2,
+      'Net scores require point estimates from -1 to 1',
+    ],
+    [
+      'an Elo interval',
+      ['standings', 0, 'interval'],
+      { lower: -0.3, upper: 0.1 },
+      'Net scores require point estimates from -1 to 1',
+    ],
+    [
+      'an Elo decision',
+      ['decision'],
+      { leader: 'acme-pro', tied: [] },
+      'Net scores require point estimates from -1 to 1',
+    ],
+    [
+      'Elo rules',
+      ['rules'],
+      { preliminary_half_width: 50 },
+      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
+    ],
+    [
+      'Elo cutoffs',
+      ['cutoffs'],
+      { production: { id: 1, votes: 1 }, private: null },
+      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
+    ],
     [
       'a public-held-out split',
       ['public_held_out'],
-      { public_cases: 1, held_out_cases: 1, unavailable: 'too_few_cases', scores: [] },
+      { public_cases: 1, held_out_cases: 1, unavailable: 'insufficient_cases', scores: [] },
+      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
     ],
     [
       'length diagnostics',
       ['length'],
-      {
-        votes: 1,
-        longer_share: 0.5,
-        shorter_share: 0.5,
-        equal_share: 0,
-        difference: 0,
-        interval: null,
-      },
+      0.5,
+      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
     ],
-    ['split-half tau', ['split_half_tau'], 0.5],
-  ] satisfies [string, (string | number)[], unknown][])(
+    [
+      'split-half tau',
+      ['split_half_tau'],
+      0.5,
+      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
+    ],
+  ] satisfies [string, (string | number)[], unknown, string][])(
     'rejects %s on a net report',
-    async (_name, path, value) => {
+    async (_name, path, value, message) => {
       const payload = netReport(await readReport('report', 'votes'));
       replaceField(payload, ['results', ...path], value);
 
-      expect(reportSchema.safeParse(payload).success).toBe(false);
+      const parsed = reportSchema.safeParse(payload);
+
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) {
+        expect(parsed.error.issues.map((issue) => issue.message)).toContain(message);
+      }
     },
   );
 

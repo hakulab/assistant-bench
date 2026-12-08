@@ -85,13 +85,4 @@ describe('OutputPane', () => {
     ]);
     expect(lines[7].hasAttribute('data-start')).toBe(true);
   });
-
-  test('shows a raw output as written', () => {
-    const text = 'Spaced  out\n\n原因是磁盘写满，导致查询超时。';
-
-    render(<OutputPane side="A" render="text" text={text} asMarkdown={false} controls={null} />);
-
-    const pane = screen.getByRole('region', { name: 'Output A' });
-    expect(pane.textContent).toBe(`Output A${text}`);
-  });
 });

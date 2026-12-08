@@ -1083,6 +1083,7 @@ describe('deployment base', () => {
   test("links the forge's repository and leaves out the vote page on Pages", async () => {
     const url = 'https://forge.example.com/team/project';
     vi.resetModules();
+    cachedContainer = null;
     vi.doMock(import('astro:env/client'), () => ({
       CI_PAGES_URL: 'https://site.example/team/project',
       CI_PROJECT_URL: url,

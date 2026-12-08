@@ -1,10 +1,14 @@
 """Builders and the stub endpoint shared by the tests."""
 
 import asyncio
+import gzip
+import ipaddress
 import json
 import os
 import shutil
+import socket
 import sqlite3
+import ssl
 import subprocess
 import textwrap
 import threading
@@ -13,17 +17,20 @@ from collections.abc import (
     AsyncGenerator,
     Generator,
     Iterable,
+    Iterator,
     Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager, closing, contextmanager
+from contextlib import asynccontextmanager, closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
+import numpy as np
 import tomli_w
 from harbor.job import Job
 from harbor.job_diff import DiffAction, compare_job_trials, load_source_trials
@@ -92,6 +99,7 @@ from assistant_bench.jobs import PluginSpec, runnable_systems
 from assistant_bench.outputs import Output
 from assistant_bench.paths import FAMILIES_DIR, data_dir
 from assistant_bench.runtime import RunContext
+from assistant_bench.scoring.ranking import Comparison
 from assistant_bench.spend import Accounting, Entry
 from assistant_bench.state import Claim, Run, State
 from assistant_bench.tasks import render_task_config
@@ -1056,7 +1064,7 @@ class StubEndpoint:
     requests: list[Request] = field(default_factory=list)
     status: int = 200
     statuses: list[int] = field(default_factory=list)
-    response_headers: dict[str, str] = field(default_factory=dict)
+    response_headers: dict[str, str | None] = field(default_factory=dict)
     content_type: str | None = None
     response: dict[str, Any] = field(default_factory=completion)
     responses: list[dict[str, Any]] = field(default_factory=list)
@@ -1079,6 +1087,115 @@ class StubEndpoint:
             KEY_FILE_VAR: str(self.key_file),
             HEADERS_VAR: '{"x-trace": "bench"}',
         }
+
+
+class IPv6Server(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
+def serve_stub(
+    tmp_path: Path,
+    context: ssl.SSLContext | None = None,
+    ca_file: Path | None = None,
+    host: str = '127.0.0.1',
+) -> Iterator[StubEndpoint]:
+    """Serve the stub endpoint on `host` until the generator resumes."""
+    key_file = tmp_path / 'api-key'
+    key_file.write_text('test-key\n')
+    stub: StubEndpoint
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers['Content-Length'])
+            stub.requests.append(
+                Request(
+                    path=self.path,
+                    headers={k.lower(): v for k, v in self.headers.items()},
+                    body=json.loads(self.rfile.read(length)),
+                )
+            )
+            stub.request_received.set()
+            if (
+                stub.response_gate is not None
+                and len(stub.requests) > stub.response_gate_after
+            ):
+                stub.response_waiting.set()
+                stub.response_gate.wait()
+            reply = stub.responses.pop(0) if stub.responses else stub.response
+            stream = stub.streams.pop(0) if stub.streams else stub.stream
+            payload = (
+                b''.join(stream) if stream is not None else json.dumps(reply).encode()
+            )
+            if stub.gzip:
+                payload = gzip.compress(payload)
+            self.send_response(stub.statuses.pop(0) if stub.statuses else stub.status)
+            content_type = (
+                stub.content_type
+                if stub.content_type is not None
+                else ('text/event-stream' if stream is not None else 'application/json')
+            )
+            if content_type:
+                self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(payload)))
+            if stub.gzip:
+                self.send_header('Content-Encoding', 'gzip')
+            headers: dict[str, str] = {
+                'x-request-id': 'req-1',
+                'request-id': 'req-1',
+            }
+            for name, value in stub.response_headers.items():
+                key = next(
+                    (
+                        existing
+                        for existing in headers
+                        if existing.lower() == name.lower()
+                    ),
+                    name,
+                )
+                if value is None:
+                    headers.pop(key, None)
+                else:
+                    headers[key] = value
+            for name, value in headers.items():
+                self.send_header(name, value)
+            with suppress(BrokenPipeError, ConnectionResetError):
+                self.end_headers()
+                chunks = [payload] if stub.gzip else stream or [payload]
+                for index, chunk in enumerate(chunks):
+                    if stub.stream_gate is not None and index == stub.stream_gate_after:
+                        stub.stream_waiting.set()
+                        stub.stream_gate.wait()
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    ipv6 = ipaddress.ip_address(host).version == 6
+    server = (IPv6Server if ipv6 else ThreadingHTTPServer)((host, 0), Handler)
+    scheme = 'http'
+    if context is not None:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        scheme = 'https'
+    stub = StubEndpoint(
+        url=f'{scheme}://{f"[{host}]" if ipv6 else host}:{server.server_port}',
+        key_file=key_file,
+        ca_file=ca_file,
+    )
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True
+    )
+    thread.start()
+    try:
+        yield stub
+    finally:
+        if stub.response_gate is not None:
+            stub.response_gate.set()
+        if stub.stream_gate is not None:
+            stub.stream_gate.set()
+        server.shutdown()
+        thread.join()
+        server.server_close()
 
 
 # ── Arena ──
@@ -1313,3 +1430,25 @@ def accounted_trial(
         yield recorder
     finally:
         reset_trial(token)
+
+
+# ── Scoring ──
+
+
+STRENGTHS = {'large': 0.8, 'medium': 0.3, 'small': -0.4}
+
+
+def simulate(
+    n: int, seed: int = 0, position: float = 0.25, cases: int = 40
+) -> list[Comparison]:
+    """Draw votes from Bradley-Terry with a left-side advantage and 20% ties."""
+    rng = np.random.default_rng(seed)
+    names = list(STRENGTHS)
+    comparisons: list[Comparison] = []
+    for _ in range(n):
+        left, right = rng.choice(names, size=2, replace=False)
+        p = 1 / (1 + np.exp(-(STRENGTHS[left] - STRENGTHS[right] + position)))
+        score = 0.5 if rng.random() < 0.2 else float(rng.random() < p)
+        case = f'case-{rng.integers(cases)}'
+        comparisons.append(Comparison(str(left), str(right), score, case))
+    return comparisons

@@ -613,6 +613,52 @@ describe('VotesBoard', () => {
     expect(firstRow.textContent).toContain('Acme Pro');
   });
 
+  test('allows Shift+click multi-sort after sorting by rank and switching to an unranked category', async () => {
+    const report = await load();
+    const messageBoard = report.results.categories.find((board) => board.category === 'message');
+    if (messageBoard === undefined) {
+      throw new Error('Expected the message category board');
+    }
+    for (const row of messageBoard.standings) {
+      if (row.system === 'acme-small' || row.system === 'acme-flash') {
+        row.score = 1000;
+      }
+    }
+    const user = userEvent.setup();
+    renderInDom(<VotesBoard base={BOARD} round={report} labels={CASES} />);
+    const leaderboard = within(screen.getAllByRole('table')[0]);
+
+    await user.click(leaderboard.getByRole('button', { name: 'Rank' }));
+    await user.selectOptions(screen.getByLabelText<HTMLSelectElement>('Category'), 'message');
+
+    const systemButton = leaderboard.getByRole('button', { name: 'System' });
+    await user.keyboard('{Shift>}');
+    await user.click(systemButton);
+    await user.keyboard('{/Shift}');
+
+    expect(
+      leaderboard.getByRole('columnheader', { name: /^Score/ }).getAttribute('aria-sort'),
+    ).toBe('descending');
+    expect(
+      leaderboard.getByRole('columnheader', { name: /^System/ }).getAttribute('aria-sort'),
+    ).toBe('ascending');
+    const names = () =>
+      leaderboard
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.querySelector('a')?.textContent);
+    expect(names().indexOf('Acme Flash')).toBeLessThan(names().indexOf('Acme Small'));
+
+    await user.keyboard('{Shift>}');
+    await user.click(systemButton);
+    await user.keyboard('{/Shift}');
+
+    expect(
+      leaderboard.getByRole('columnheader', { name: /^System/ }).getAttribute('aria-sort'),
+    ).toBe('descending');
+    expect(names().indexOf('Acme Small')).toBeLessThan(names().indexOf('Acme Flash'));
+  });
+
   test('renders public and held-out comparison inside a closed Disclosure that opens on click', async () => {
     const report = await load();
     report.results.public_held_out = {
