@@ -28,6 +28,7 @@ from support import (
     make_trial,
     make_votes_family,
     record_vote,
+    stage_and_activate,
     with_settings,
 )
 
@@ -94,15 +95,6 @@ class RecordingDatabase:
         if self.fails(sql):
             raise Interrupted(sql)
         return self.database.execute(sql, params)
-
-
-def stage_and_activate(
-    database: SQLiteDatabase | RecordingDatabase,
-    published: Publication,
-    now: datetime,
-) -> bool:
-    publication.stage(database, published, now)
-    return publication.activate(database, published.id, now)
 
 
 class TestPrepare:
@@ -248,7 +240,7 @@ class TestPrepare:
         cases = [make_case('open')]
         outputs = [make_trial('open', system) for system in ARENA_SYSTEMS]
 
-        with pytest.raises(ValueError, match='sets no `public_voting`'):
+        with pytest.raises(InputError, match='sets no `public_voting`'):
             prepare(family, cases, outputs)
 
     def test_publishes_task_diffs_with_verdicts_from_the_tests_gate(self) -> None:
@@ -426,7 +418,7 @@ class TestPrepare:
     def test_refuses_outputs_it_cannot_publish(
         self, outputs: list[Output], message: str
     ) -> None:
-        with pytest.raises(ValueError, match=message):
+        with pytest.raises(InputError, match=message):
             prepare(make_votes_family(), [make_case('c')], outputs)
 
     def test_checks_only_the_outputs_it_publishes_for_several_models(self) -> None:
@@ -446,7 +438,7 @@ class TestPrepare:
     def test_refuses_cases_a_voter_could_not_tell_apart(self) -> None:
         twin = make_case('first').model_copy(update={'id': 'twin'})
 
-        with pytest.raises(ValueError, match='Cases `first`, `twin` share'):
+        with pytest.raises(InputError, match='Cases `first`, `twin` share'):
             prepare(make_votes_family(), [make_case('first'), twin], [])
 
 
@@ -862,7 +854,7 @@ class TestStageAndActivate:
         draft = published.model_copy(update={'cases': cases})
         private = draft.model_copy(update={'id': draft.identity()})
 
-        with pytest.raises(ValueError, match='cannot enter production'):
+        with pytest.raises(InputError, match='cannot enter production'):
             stage_and_activate(database, private, NOW)
 
         assert rows(database, 'SELECT count(*) FROM publications') == [(0,)]

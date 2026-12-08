@@ -110,3 +110,111 @@ class TestTerminus:
         built = options.terminus(system)
 
         assert built == kwargs
+
+
+class TestClaudeCode:
+    @pytest.mark.parametrize(
+        ('fields', 'kwargs'),
+        [
+            (
+                {
+                    'api': 'anthropic-messages',
+                    'harness': 'claude-code',
+                    'version': '2.1.319',
+                    'effort': 'high',
+                    'max_output_tokens': 32768,
+                    'context_window': 131072,
+                },
+                {
+                    'version': '2.1.319',
+                    'reasoning_effort': 'high',
+                    'disable_web_search': True,
+                    'max_turns': None,
+                    'max_thinking_tokens': None,
+                    'max_output_tokens': 32768,
+                },
+            ),
+            (
+                {
+                    'api': 'anthropic-messages',
+                    'harness': 'claude-code',
+                    'version': '2.1.319',
+                    'effort': None,
+                    'max_output_tokens': 16384,
+                    'context_window': 131072,
+                },
+                {
+                    'version': '2.1.319',
+                    'reasoning_effort': None,
+                    'disable_web_search': True,
+                    'max_turns': None,
+                    'max_thinking_tokens': None,
+                    'max_output_tokens': 16384,
+                },
+            ),
+        ],
+        ids=['with-effort', 'without-effort'],
+    )
+    def test_builds_the_kwargs_from_the_identity(
+        self, fields: dict[str, Any], kwargs: dict[str, Any]
+    ) -> None:
+        system = make_system(**fields)
+
+        built = options.claude_code(system)
+
+        assert built == kwargs
+
+
+class TestCodex:
+    @pytest.mark.parametrize(
+        ('fields', 'kwargs'),
+        [
+            (
+                {
+                    'api': 'openai-responses',
+                    'harness': 'codex',
+                    'version': '0.167.0',
+                    'effort': 'high',
+                    'max_output_tokens': 32768,
+                    'context_window': 131072,
+                },
+                {
+                    'version': '0.167.0',
+                    'reasoning_effort': 'high',
+                    'disable_web_search': True,
+                    'config': {
+                        'model_context_window': 131072,
+                        'model_max_output_tokens': 32768,
+                    },
+                },
+            ),
+            (
+                {
+                    'api': 'openai-responses',
+                    'harness': 'codex',
+                    'version': '0.167.0',
+                    'effort': None,
+                    'max_output_tokens': 16384,
+                    'context_window': 65536,
+                },
+                {
+                    'version': '0.167.0',
+                    'reasoning_effort': None,
+                    'disable_web_search': True,
+                    'config': {
+                        'model_context_window': 65536,
+                        'model_max_output_tokens': 16384,
+                    },
+                },
+            ),
+        ],
+        ids=['with-effort', 'without-effort'],
+    )
+    def test_builds_the_kwargs_from_the_identity(
+        self, fields: dict[str, Any], kwargs: dict[str, Any]
+    ) -> None:
+        system = make_system(**fields)
+
+        built = options.codex(system)
+
+        assert built == kwargs

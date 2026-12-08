@@ -126,58 +126,41 @@ describe('next', () => {
 });
 
 describe('GET /api/pair', () => {
-  test.each([
-    '00000000-0000-4000-8000-000000000001',
-    '00000000-0000-4000-8000-000000000017',
-  ] as const)(
-    'draws the lowest-ranked distinct-content sample pair for actor %s',
-    async (actor) => {
-      await publish(SYNTHETIC, {
-        first: {
-          'acme-large': ['shared', 'large first', 'large second'],
-          'acme-small': ['shared', 'small first', 'small second'],
-        },
-      });
-      const random = vi.spyOn(crypto, 'randomUUID').mockReturnValue(actor);
-      const from = await admitted();
-      random.mockRestore();
-      const rank = ranker('test-actor-key', await actorOf(from), SYNTHETIC);
-      const outputs = (
-        await env.DB.prepare(
-          "SELECT output_key, system, content_digest FROM outputs WHERE verdict = 'pass' AND publication_id = ?",
-        )
-          .bind(`${SYNTHETIC}-publication`)
-          .all<{ output_key: string; system: string; content_digest: string }>()
-      ).results;
-      const ranked = await Promise.all(
-        outputs
-          .filter(({ system }) => system === 'acme-large')
-          .flatMap((a) =>
-            outputs
-              .filter((b) => b.system === 'acme-small' && b.content_digest !== a.content_digest)
-              .map(async (b) => ({ a, b, rank: await rank('sample', a.output_key, b.output_key) })),
-          ),
-      );
-      ranked.sort((a, b) => a.rank.localeCompare(b.rank));
-      const expected = ranked[0];
-      const swapped = Number.parseInt(expected.rank.slice(-1), 16) & 1;
+  test('draws deterministic distinct-content samples and varies sample choice and side across actors', async () => {
+    await publish(SYNTHETIC, {
+      first: {
+        'acme-large': ['shared', 'large first', 'large second'],
+        'acme-small': ['shared', 'small first', 'small second'],
+      },
+    });
+    const drawnPairs = new Set<string>();
+    const sideASystems = new Set<string>();
 
-      const state = await pairOf(from, SYNTHETIC);
-      const actual = await env.DB.prepare('SELECT a_output, b_output FROM pairs WHERE id = ?')
-        .bind(state.pair?.id)
-        .first();
-
-      expect(actual).toEqual({
-        a_output: (swapped ? expected.b : expected.a).output_key,
-        b_output: (swapped ? expected.a : expected.b).output_key,
-      });
-      expect(state.pair?.render).toBe('text');
-      if (state.pair?.render !== 'text') {
+    for (let index = 1; index <= 8; index++) {
+      const from = await admitted(`192.0.2.${index}`);
+      const first = await pairOf(from, SYNTHETIC);
+      expect(first.pair?.render).toBe('text');
+      if (first.pair?.render !== 'text') {
         throw new Error('Expected a text pair.');
       }
-      expect(state.pair.a).not.toBe(state.pair.b);
-    },
-  );
+      expect(first.pair.a).not.toBe(first.pair.b);
+      const row = await pendingRow(first.pair.id);
+      expect(row).not.toBeNull();
+      drawnPairs.add(`${first.pair.a}|${first.pair.b}`);
+      sideASystems.add(row?.a_system ?? '');
+
+      await env.DB.prepare('DELETE FROM pairs WHERE id = ?').bind(first.pair.id).run();
+      const redrawn = await pairOf(from, SYNTHETIC);
+      expect(redrawn.pair?.render).toBe('text');
+      if (redrawn.pair?.render !== 'text') {
+        throw new Error('Expected a text pair.');
+      }
+      expect([redrawn.pair.a, redrawn.pair.b]).toEqual([first.pair.a, first.pair.b]);
+    }
+
+    expect(sideASystems).toEqual(new Set(['acme-large', 'acme-small']));
+    expect(drawnPairs.size).toBeGreaterThan(1);
+  });
 
   test('draws the system pair with the fewest counted votes in the family', async () => {
     await publish(SYNTHETIC, threeWay(3));
@@ -555,6 +538,43 @@ describe('POST /api/pair/skip', () => {
 
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'stale_pair' });
+  });
+
+  test('refreshes votes, remaining count, and undo when another comparison is voted during skip', async () => {
+    await publish(SYNTHETIC, {
+      first: {
+        'acme-large': ['First large.'],
+        'acme-pro': ['First pro.'],
+        'acme-small': ['First small.'],
+      },
+      second: {
+        'acme-large': ['Second large.'],
+        'acme-pro': ['Second pro.'],
+        'acme-small': ['Second small.'],
+      },
+    });
+    const from = await admitted();
+    const actor = await actorOf(from);
+    const { pair } = await pairOf(from, SYNTHETIC);
+    const initial = await pendingRow(pair?.id ?? '');
+    const initialSystems = systemsOf(initial);
+    expect(initialSystems).not.toBeNull();
+    const otherSystems: [string, string] =
+      initialSystems?.[0] === 'acme-large' && initialSystems[1] === 'acme-pro'
+        ? ['acme-large', 'acme-small']
+        : ['acme-large', 'acme-pro'];
+    duringPlacement(async () => {
+      await seedVote(SYNTHETIC, 'first', otherSystems, { actor });
+    });
+
+    const response = await call(from, 'POST', '/pair/skip', { pair: pair?.id });
+
+    expect(response.status).toBe(200);
+    const skipped = pairState.parse(await response.json());
+    expect(skipped.pair?.id).not.toBe(pair?.id);
+    expect(skipped.votes).toBe(1);
+    expect(skipped.remaining).toBe(5);
+    expect(skipped.undo).toEqual(expect.any(String));
   });
 
   test("answers stale_pair for another actor's pair", async () => {

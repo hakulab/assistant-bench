@@ -119,6 +119,8 @@ describe('reportSchema', () => {
     ['a leader tied with itself', ['decision', 'tied'], ['acme-pro']],
     ['intervals without a decision', ['decision'], null],
     ['a decision without every interval', ['standings', 0, 'interval'], null],
+    ['negative public split cases', ['public_held_out', 'public_cases'], -1],
+    ['negative held-out split cases', ['public_held_out', 'held_out_cases'], -1],
   ] satisfies [string, (string | number)[], unknown][])(
     'rejects votes rounds with %s',
     async (_, path, value) => {
@@ -128,6 +130,22 @@ describe('reportSchema', () => {
       expect(reportSchema.safeParse(payload).success).toBe(false);
     },
   );
+
+  test('rejects votes rounds with mixed null and non-null intervals when decision is null', async () => {
+    const payload = await readFixture();
+    replaceField(payload, ['results', 'decision'], null);
+    replaceField(payload, ['results', 'standings', 0, 'interval'], null);
+
+    expect(reportSchema.safeParse(payload).success).toBe(false);
+  });
+
+  test('rejects votes rounds with duplicate category boards', async () => {
+    const payload = await readFixture();
+    const results = payload.results as { categories: unknown[] };
+    results.categories.push(results.categories[0]);
+
+    expect(reportSchema.safeParse(payload).success).toBe(false);
+  });
 
   test('parses the tests round the pydantic models write', async () => {
     const payload = await readFixture('report-tests');
@@ -267,6 +285,25 @@ describe('reportSchema', () => {
     ['a score outside the net scale', ['standings', 0, 'score'], 2],
     ['an Elo interval', ['standings', 0, 'interval'], { lower: -0.3, upper: 0.1 }],
     ['an Elo decision', ['decision'], { leader: 'acme-pro', tied: [] }],
+    ['Elo rules', ['rules'], { preliminary_half_width: 50 }],
+    [
+      'a public-held-out split',
+      ['public_held_out'],
+      { public_cases: 1, held_out_cases: 1, unavailable: 'too_few_cases', scores: [] },
+    ],
+    [
+      'length diagnostics',
+      ['length'],
+      {
+        votes: 1,
+        longer_share: 0.5,
+        shorter_share: 0.5,
+        equal_share: 0,
+        difference: 0,
+        interval: null,
+      },
+    ],
+    ['split-half tau', ['split_half_tau'], 0.5],
   ] satisfies [string, (string | number)[], unknown][])(
     'rejects %s on a net report',
     async (_name, path, value) => {

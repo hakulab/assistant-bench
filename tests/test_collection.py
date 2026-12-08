@@ -32,6 +32,7 @@ from assistant_bench.families import (
 )
 from assistant_bench.harnesses import fingerprint
 from assistant_bench.harnesses.usage import MeasuredUsage
+from assistant_bench.messages import InputError
 from assistant_bench.outputs import read_outputs
 from assistant_bench.paths import FAMILIES_DIR, data_dir as bench_data_dir
 from assistant_bench.runtime import RunContext
@@ -1146,13 +1147,16 @@ class TestCollect:
             workspace={'greeting.txt': 'hello\n'},
             family=family,
         )
-        for job, trial in (('job-2', 'echo__first'), ('job-3', 'echo__second')):
+        for job, trial, reward in (
+            ('job-2', 'echo__first', 1.0),
+            ('job-3', 'echo__second', 0.0),
+        ):
             record_trial(
                 data_dir / 'jobs' / 'f' / job,
                 trial,
                 agent,
                 task='f/echo',
-                reward=1.0,
+                reward=reward,
                 instruction=None,
                 version='1.1.0',
                 workspace={'greeting.txt': 'hello\n'},
@@ -1163,12 +1167,12 @@ class TestCollect:
         diff = Mock(wraps=workspace_diff)
         monkeypatch.setattr(collection, 'workspace_diff', diff)
 
-        outputs = self.collect(family, {'acme-large': make_system()}).outputs
+        forward = self.collect(family, {'acme-large': make_system()}).outputs
 
-        assert [(output.job, output.trial) for output in outputs] == [
+        assert [(output.job, output.trial) for output in forward] == [
             ('job-1', 'echo__origin')
         ]
-        assert (outputs[0].text, outputs[0].reward, outputs[0].gate_failures) == (
+        assert (forward[0].text, forward[0].reward, forward[0].gate_failures) == (
             GREETING_DIFF,
             1.0,
             [],
@@ -1177,6 +1181,16 @@ class TestCollect:
             case_task(family, 'echo') / 'environment' / 'app',
             data_dir / 'jobs' / 'f' / 'job-1' / 'echo__origin' / 'artifacts' / 'app',
         )
+
+        ordered = self.context.sources(family)
+
+        def reversed_sources(
+            _self: RunContext, _family: Family
+        ) -> list[tuple[SourceJobConfig, Path]]:
+            return list(reversed(ordered))
+
+        monkeypatch.setattr(RunContext, 'sources', reversed_sources)
+        assert self.collect(family, {'acme-large': make_system()}).outputs == forward
 
     def test_prefers_the_current_request_of_a_task_family_under_its_harness(
         self, families_dir: Path, data_dir: Path
@@ -1300,7 +1314,7 @@ class TestCollect:
         family = with_settings(voted_tasks(families_dir), harness='unknown')
         system = make_system()
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             self.collect(family, {system.name: system})
 
         assert str(error.value) == (

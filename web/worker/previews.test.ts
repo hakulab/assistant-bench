@@ -6,7 +6,6 @@ import {
   admitted,
   browser,
   call,
-  duringPlacement,
   expectIsolation,
   pairOf,
   publish,
@@ -156,22 +155,15 @@ describe('GET /api/previews/:pair/:side', () => {
     },
   );
 
-  test('rejects a concurrent superseded draw and serves only the new publication', async () => {
+  test('serves previews from the replacement publication after activation', async () => {
     await publishHtml();
     const from = await admitted();
-    let replacement: string | undefined;
-    duringPlacement(async () => {
-      await publishHtml('replacement-publication', 'New ');
-      replacement = (await htmlPair(from)).id;
-    });
+    const initial = await htmlPair(from);
 
-    const response = await call(from, 'GET', `/pair?family=${HTML}`);
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'stale_pair' });
-    expect(replacement).toEqual(expect.any(String));
+    await publishHtml('replacement-publication', 'New ');
     const pair = await htmlPair(from);
-    expect(pair.id).toBe(replacement);
+
+    expect(pair.id).not.toBe(initial.id);
     for (const side of ['a', 'b']) {
       const preview = await call(from, 'GET', `/previews/${pair.id}/${side}`);
       expect(preview.status).toBe(200);

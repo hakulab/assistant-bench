@@ -595,12 +595,56 @@ class TestRun:
             Mock(side_effect=InputError('The run could not be recorded.')),
         )
 
-        with pytest.raises(InputError):
+        with pytest.raises(InputError, match='The run could not be recorded.'):
             canaries.run([probe], run_context)
 
         launch.assert_not_called()
         assert _read_records(probe.original.name, run_context.state) == []
         assert read_ledger('canaries', run_context.state) == []
+
+    def test_attaches_secondary_record_failure_as_note_without_masking_error(
+        self,
+        tmp_path: Path,
+        run_context: RunContext,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        probe = prepare_probe(make_system(), tmp_path)
+
+        def fail(
+            context: RunContext,
+            config: JobConfig,
+            accounting: dict[str, object],
+            *,
+            scope: str,
+            run_id: str,
+            expected_source_revision: int,
+            log: Path | None = None,
+        ) -> Run:
+            context.state.create_run(
+                Run(
+                    id=run_id,
+                    scope=scope,
+                    job=config.job_name,
+                    code_revision=context.code_revision,
+                    case_revision=context.case_revision,
+                    created_at=START.isoformat(),
+                )
+            )
+            raise InputError('Primary execution failure.')
+
+        monkeypatch.setattr(execution, 'execute', fail)
+        monkeypatch.setattr(
+            run_context.state,
+            'append_canary',
+            Mock(side_effect=RuntimeError('Record write failed.')),
+        )
+
+        with pytest.raises(InputError, match='Primary execution failure.') as error:
+            canaries.run([probe], run_context)
+
+        assert (
+            'Canary record also failed: Record write failed.' in error.value.__notes__
+        )
 
     @pytest.mark.parametrize('failure', ['interrupt', 'harbor-error'])
     def test_keeps_a_failed_outcome_on_its_run_when_another_run_arrives(

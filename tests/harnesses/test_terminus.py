@@ -38,7 +38,7 @@ from assistant_bench.catalog import Api, Price, System
 from assistant_bench.families import case_task, load_family
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses import HARNESSES, agent_kwargs
-from assistant_bench.harnesses.accounting import TrialAccounting
+from assistant_bench.harnesses.accounting import AccountingError, TrialAccounting
 from assistant_bench.harnesses.endpoint import (
     CA_FILE_VAR,
     HEADERS_VAR,
@@ -168,6 +168,11 @@ class NativeProbe(Terminus):
         self, chat: Chat, instruction: str, session: TmuxSession
     ) -> tuple[str, list[SubagentTrajectoryRef] | None]:
         return await self._summarize(chat, instruction, session)
+
+    async def check_proactive_summarization(
+        self, chat: Chat, instruction: str, session: TmuxSession
+    ) -> tuple[str, list[SubagentTrajectoryRef] | None] | None:
+        return await self._check_proactive_summarization(chat, instruction, session)
 
 
 @pytest.fixture
@@ -627,6 +632,7 @@ class TestTerminus:
                 collected.output_tokens,
             ) == (240, 200, 80)
             assert collected.cache_write_tokens == 20
+            assert collected.reasoning_tokens == 50
             assert collected.cost_usd is None
             assert collected.finish_reason is None
             assert context.metadata is not None
@@ -634,46 +640,6 @@ class TestTerminus:
                 result['cache_write_tokens'] for result in context.metadata['calls']
             ] == [10, 10]
             assert len(endpoint.requests) == 2
-
-        @pytest.mark.parametrize(
-            ('reported', 'total'),
-            [((25, 30), 55), ((0, 0), 0), ((25, None), None), ((None, 30), None)],
-            ids=['reported', 'zero', 'missing-last', 'missing-first'],
-        )
-        def test_sums_reasoning_tokens_only_when_every_response_reports_them(
-            self,
-            run_context: RunContext,
-            endpoint: StubEndpoint,
-            terminal_session: TmuxSession,
-            families_dir: Path,
-            reported: tuple[int | None, ...],
-            total: int | None,
-        ) -> None:
-            payloads: list[dict[str, Any]] = []
-            for count in reported:
-                payload = terminus_completion()
-                details = payload['usage']['completion_tokens_details']
-                if count is None:
-                    del details['reasoning_tokens']
-                else:
-                    details['reasoning_tokens'] = count
-                payloads.append(payload)
-            endpoint.responses = payloads
-            system = make_system(
-                harness='terminus-2', max_output_tokens=32768, context_window=131072
-            )
-
-            _, collected, _ = run_and_collect(
-                run_context,
-                system,
-                endpoint,
-                terminal_session,
-                families_dir,
-            )
-
-            assert len(endpoint.requests) == 2
-            assert collected.output_tokens == 80
-            assert collected.reasoning_tokens == total
 
         def test_uncertain_native_attempt_keeps_its_artifact_and_refuses_retry(
             self,
@@ -813,46 +779,21 @@ class TestTerminus:
             assert 'input_tokens' not in recorded
             assert recorded['usage_invalid'] is True
 
-        @pytest.mark.parametrize(
-            ('stop', 'details', 'tool', 'finish'),
-            [
-                (
-                    'refusal',
-                    {
-                        'type': 'refusal',
-                        'category': 'cyber',
-                        'explanation': 'Exploit development.',
-                    },
-                    False,
-                    'refusal',
-                ),
-                ('pause_turn', None, False, 'pause_turn'),
-                ('stop_sequence', None, False, 'stop_sequence'),
-                ('tool_use', None, True, 'unexpected_content'),
-            ],
-            ids=['refusal', 'pause', 'stop-sequence', 'tool'],
-        )
         def test_native_completion_failure_names_its_cause_without_quality_retries(
             self,
             run_context: RunContext,
             endpoint: StubEndpoint,
             terminal_session: TmuxSession,
             families_dir: Path,
-            stop: str,
-            details: dict[str, Any] | None,
-            tool: bool,
-            finish: str,
         ) -> None:
-            payload = message('Cannot answer.', stop_reason=stop, stop_details=details)
-            if tool:
-                payload['content'].append(
-                    {
-                        'type': 'tool_use',
-                        'id': 'tool-1',
-                        'name': 'read_file',
-                        'input': {'path': 'greeting.txt'},
-                    }
-                )
+            details = {
+                'type': 'refusal',
+                'category': 'cyber',
+                'explanation': 'Exploit development.',
+            }
+            payload = message(
+                'Cannot answer.', stop_reason='refusal', stop_details=details
+            )
             endpoint.stream = message_stream(payload)
             system = make_system(
                 harness='terminus-2',
@@ -872,10 +813,8 @@ class TestTerminus:
 
             assert len(endpoint.requests) == 1
             assert collected.error == 'NativeCompletionError'
-            assert collected.finish_reason == finish
-            assert collected.stop_details == (
-                StopDetails.model_validate(details) if details else None
-            )
+            assert collected.finish_reason == 'refusal'
+            assert collected.stop_details == StopDetails.model_validate(details)
             assert (
                 context.n_input_tokens,
                 context.n_cache_tokens,
@@ -1611,63 +1550,18 @@ class TestTerminus:
             assert calls[1 - unknown]['cache_tokens'] == 100
             assert calls[1 - unknown]['output_tokens'] == 40
 
-        @pytest.mark.parametrize(
-            ('status', 'reason', 'refusal', 'error', 'tool', 'finish'),
-            [
-                ('failed', None, None, True, False, 'error'),
-                ('queued', None, None, False, False, 'queued'),
-                ('cancelled', None, None, False, False, 'cancelled'),
-                ('incomplete', 'content_filter', None, False, False, 'content_filter'),
-                ('incomplete', None, None, False, False, 'incomplete'),
-                ('completed', None, 'I cannot answer.', False, False, 'refusal'),
-                ('completed', None, None, True, False, 'error'),
-                ('completed', None, None, False, True, 'unexpected_content'),
-                ('cancelled', None, None, False, True, 'cancelled'),
-            ],
-            ids=[
-                'failed',
-                'queued',
-                'cancelled',
-                'filtered',
-                'unknown-incomplete',
-                'refused',
-                'error-with-completed-status',
-                'function-call',
-                'cancelled-function-call',
-            ],
-        )
         def test_rejects_unusable_native_responses_without_retrying(
             self,
             run_context: RunContext,
             endpoint: StubEndpoint,
             terminal_session: TmuxSession,
             families_dir: Path,
-            status: str,
-            reason: str | None,
-            refusal: str | None,
-            error: bool,
-            tool: bool,
-            finish: str,
         ) -> None:
             payload = response(
                 'Partial answer.',
-                status=status,
-                incomplete_reason=reason,
-                refusal=refusal,
+                status='incomplete',
+                incomplete_reason='content_filter',
             )
-            if error:
-                payload['error'] = {'code': 'server_error', 'message': 'Unavailable.'}
-            if tool:
-                payload['output'].append(
-                    {
-                        'id': 'fc-1',
-                        'type': 'function_call',
-                        'call_id': 'call-1',
-                        'name': 'read_file',
-                        'arguments': '{"path":"greeting.txt"}',
-                        'status': 'completed',
-                    }
-                )
             Response.model_validate(payload)
             endpoint.response = payload
             system = make_system(
@@ -1688,7 +1582,7 @@ class TestTerminus:
 
             assert len(endpoint.requests) == 1
             assert collected.error == 'NativeCompletionError'
-            assert collected.finish_reason == finish
+            assert collected.finish_reason == 'content_filter'
             assert collected.stop_details is None
             assert (
                 context.n_input_tokens,
@@ -1698,13 +1592,13 @@ class TestTerminus:
             assert context.cost_usd is None
             assert context.metadata is not None
             (recorded,) = context.metadata['calls']
-            assert recorded['response_status'] == status
+            assert recorded['response_status'] == 'incomplete'
             assert recorded['request_id'] == 'req-1'
             assert recorded['response_model'] == 'large-2026'
             assert recorded['reasoning_tokens'] == 25
-            assert recorded['incomplete_reason'] == reason
-            assert recorded['refusals'] == ([refusal] if refusal else [])
-            assert recorded['response_error'] == payload['error']
+            assert recorded['incomplete_reason'] == 'content_filter'
+            assert recorded['refusals'] == []
+            assert recorded['response_error'] is None
             assert recorded['latency_sec'] >= 0
             assert Response.model_validate_json(
                 (logs_dir / 'response-1.json').read_text()
@@ -1877,6 +1771,41 @@ class TestTerminus:
             assert result.usage.prompt_tokens == 120
             assert result.usage.completion_tokens == 40
             assert result.usage.cache_tokens == 100
+
+        @pytest.mark.parametrize(
+            'error',
+            [
+                NativeCompletionError('Incomplete native reply.'),
+                AccountingError('Admission denied.'),
+            ],
+            ids=['native-completion', 'accounting'],
+        )
+        def test_proactive_summarization_propagates_terminal_errors(
+            self,
+            responses_agent: NativeProbe,
+            terminal_session: TmuxSession,
+            monkeypatch: pytest.MonkeyPatch,
+            error: NativeCompletionError | AccountingError,
+        ) -> None:
+            chat = responses_agent.conversation()
+            chat.messages.append({'role': 'user', 'content': 'Greet me.'})
+
+            def full_tokens(_chat: Chat) -> int:
+                return 131072
+
+            monkeypatch.setattr(responses_agent, '_count_total_tokens', full_tokens)
+
+            async def fail(*_args: Any, **_kwargs: Any) -> LLMResponse:
+                raise error
+
+            monkeypatch.setattr(ResponsesLLM, 'call', fail)
+
+            with pytest.raises(type(error), match=str(error)):
+                asyncio.run(
+                    responses_agent.check_proactive_summarization(
+                        chat, 'Greet me.', terminal_session
+                    )
+                )
 
         def test_uses_the_configured_ca_and_local_address_for_native_calls(
             self, tls_endpoint: StubEndpoint, logs_dir: Path

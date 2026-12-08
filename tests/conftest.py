@@ -1,11 +1,16 @@
+import gzip
+import ipaddress
 import json
 import os
 import shutil
+import socket
 import ssl
 import sys
+import threading
 from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Literal
 
@@ -32,13 +37,13 @@ from support import (
     MODELS_FILE,
     START,
     PrivateRepository,
+    Request,
     StubEndpoint,
     accounted_trial,
     arena_database,
     git,
     make_system,
     private_database,
-    serve_stub,
 )
 
 
@@ -367,6 +372,100 @@ def families_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def models() -> dict[str, CatalogModel]:
     return load_models(MODELS_FILE)
+
+
+class IPv6Server(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
+def serve_stub(
+    tmp_path: Path,
+    context: ssl.SSLContext | None = None,
+    ca_file: Path | None = None,
+    host: str = '127.0.0.1',
+) -> Iterator[StubEndpoint]:
+    """Serve the stub endpoint on `host` until the generator resumes."""
+    key_file = tmp_path / 'api-key'
+    key_file.write_text('test-key\n')
+    stub: StubEndpoint
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers['Content-Length'])
+            stub.requests.append(
+                Request(
+                    path=self.path,
+                    headers={k.lower(): v for k, v in self.headers.items()},
+                    body=json.loads(self.rfile.read(length)),
+                )
+            )
+            stub.request_received.set()
+            if (
+                stub.response_gate is not None
+                and len(stub.requests) > stub.response_gate_after
+            ):
+                stub.response_waiting.set()
+                stub.response_gate.wait()
+            reply = stub.responses.pop(0) if stub.responses else stub.response
+            stream = stub.streams.pop(0) if stub.streams else stub.stream
+            payload = (
+                b''.join(stream) if stream is not None else json.dumps(reply).encode()
+            )
+            if stub.gzip:
+                payload = gzip.compress(payload)
+            self.send_response(stub.statuses.pop(0) if stub.statuses else stub.status)
+            content_type = (
+                stub.content_type
+                if stub.content_type is not None
+                else ('text/event-stream' if stream is not None else 'application/json')
+            )
+            if content_type:
+                self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(payload)))
+            self.send_header('x-request-id', 'req-1')
+            self.send_header('request-id', 'req-1')
+            if stub.gzip:
+                self.send_header('Content-Encoding', 'gzip')
+            for name, value in stub.response_headers.items():
+                self.send_header(name, value)
+            with suppress(BrokenPipeError, ConnectionResetError):
+                self.end_headers()
+                chunks = [payload] if stub.gzip else stream or [payload]
+                for index, chunk in enumerate(chunks):
+                    if stub.stream_gate is not None and index == stub.stream_gate_after:
+                        stub.stream_waiting.set()
+                        stub.stream_gate.wait()
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    ipv6 = ipaddress.ip_address(host).version == 6
+    server = (IPv6Server if ipv6 else ThreadingHTTPServer)((host, 0), Handler)
+    scheme = 'http'
+    if context is not None:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        scheme = 'https'
+    stub = StubEndpoint(
+        url=f'{scheme}://{f"[{host}]" if ipv6 else host}:{server.server_port}',
+        key_file=key_file,
+        ca_file=ca_file,
+    )
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True
+    )
+    thread.start()
+    try:
+        yield stub
+    finally:
+        if stub.response_gate is not None:
+            stub.response_gate.set()
+        if stub.stream_gate is not None:
+            stub.stream_gate.set()
+        server.shutdown()
+        thread.join()
+        server.server_close()
 
 
 @pytest.fixture

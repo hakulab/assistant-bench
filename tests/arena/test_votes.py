@@ -34,20 +34,12 @@ from support import (
     make_trial,
     make_votes_family,
     record_vote,
+    stage_and_activate,
 )
 
 
 NOW = datetime(2026, 10, 29, 12, tzinfo=UTC)
 FAMILY = make_votes_family()
-
-
-def stage_and_activate(
-    database: SQLiteDatabase,
-    published: publication.Publication,
-    now: datetime,
-) -> bool:
-    publication.stage(database, published, now)
-    return publication.activate(database, published.id, now)
 
 
 def check_pair_counts(database: SQLiteDatabase) -> None:
@@ -654,7 +646,7 @@ class TestExclude:
     ) -> None:
         database, _ = moderated_store
 
-        with pytest.raises(ValueError, match='Give a reason'):
+        with pytest.raises(InputError, match='Give a reason'):
             votes.exclude(
                 database, FAMILY.name, Selector(column='actor_id', values=('x',)), ' '
             )
@@ -1281,6 +1273,53 @@ class TestVotingInput:
             production=Cutoff(id=101, votes=101), private=Cutoff(id=2, votes=2)
         )
         assert dict(analysis.splits) == {'public': 'public', 'held': 'held-out'}
+
+    def test_deduplicated_cross_store_receipts_do_not_inflate_dropped_votes(
+        self,
+    ) -> None:
+        a, b = fact('a', 'public', 'acme-large'), fact('b', 'public', 'acme-small')
+        c, d = fact('c', 'held', 'acme-large'), fact('d', 'held', 'acme-small')
+        shared = vote(1, a, b).model_copy(
+            update={
+                'pair_id': 'shared-receipt',
+                'publication': votes.BallotPublication(
+                    id='shared-pub',
+                    case=CaseFacts(key='public', category='docs', split='public'),
+                    a=a,
+                    b=b,
+                    a_name=ARENA_NAMES['acme-large'],
+                    b_name=ARENA_NAMES['acme-small'],
+                ),
+            }
+        )
+        production = snapshot((a, b), (shared,)).production
+        private = snapshot((c, d), (shared,)).production
+        assert production is not None and private is not None
+        private = private.model_copy(
+            update={
+                'inventory': private.inventory.model_copy(
+                    update={
+                        'cases': (
+                            CaseFacts(key='held', category='docs', split='held-out'),
+                        ),
+                    }
+                )
+            }
+        )
+        merged = Snapshot(
+            family=FAMILY.name,
+            taken_at=NOW,
+            closed_at=NOW,
+            category_order=('docs',),
+            closing_revision=None,
+            production=production,
+            private=private,
+        )
+
+        analysis = votes.voting_input(merged, {})
+
+        assert len(analysis.ordinary) == 1
+        assert analysis.dropped == 0
 
     @pytest.mark.parametrize(
         'mismatch',

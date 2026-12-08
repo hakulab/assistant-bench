@@ -1,10 +1,26 @@
 import asyncio
 
 import httpx
+import httpx2
 import pytest
 
 
 class TestNetworkGuard:
+    @pytest.mark.parametrize(
+        'client_type',
+        [httpx.AsyncClient, httpx2.AsyncClient],
+        ids=['httpx', 'httpx2'],
+    )
+    def test_blocks_non_loopback_requests_before_network_io(
+        self, client_type: type[httpx.AsyncClient] | type[httpx2.AsyncClient]
+    ) -> None:
+        async def request() -> None:
+            async with client_type() as client:
+                await client.get('https://example.com/v1/responses')
+
+        with pytest.raises(pytest.fail.Exception, match='non-loopback.*example.com'):
+            asyncio.run(request())
+
     @pytest.mark.parametrize(
         ('method', 'url'),
         [

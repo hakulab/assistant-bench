@@ -4,8 +4,45 @@ import pytest
 
 from assistant_bench.catalog import Api
 from assistant_bench.harnesses.usage import (
+    MeasuredUsage,
+    MessagesUsage,
+    combined_usage,
     measured_usage,
 )
+
+
+class TestCombinedUsage:
+    @pytest.mark.parametrize(
+        ('reported', 'total'),
+        [((25, 30), 55), ((0, 0), 0), ((25, None), None), ((None, 30), None)],
+        ids=['reported', 'zero', 'missing-last', 'missing-first'],
+    )
+    def test_sums_reasoning_tokens_only_when_every_response_reports_them(
+        self, reported: tuple[int | None, ...], total: int | None
+    ) -> None:
+        responses = [MeasuredUsage(120, 100, 0, 40, count) for count in reported]
+
+        combined = combined_usage(responses)
+
+        assert combined is not None
+        assert combined.output_tokens == 80
+        assert combined.reasoning_tokens == total
+
+
+class TestMessagesUsage:
+    def test_accumulates_start_and_delta_and_requires_delta_for_final_payload(
+        self,
+    ) -> None:
+        tracker = MessagesUsage()
+        tracker.start({'input_tokens': 20, 'cache_read_input_tokens': 100})
+        assert tracker.final_payload is None
+
+        tracker.delta({'input_tokens': None, 'output_tokens': 40})
+        assert tracker.final_payload == {
+            'input_tokens': 20,
+            'cache_read_input_tokens': 100,
+            'output_tokens': 40,
+        }
 
 
 class TestMeasuredUsage:

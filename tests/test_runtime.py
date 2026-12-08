@@ -1,8 +1,10 @@
+import subprocess
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest.mock import Mock
 
 import httpx
@@ -10,14 +12,17 @@ import pytest
 import tomli_w
 from typer.testing import CliRunner
 
-from assistant_bench import cli, runtime
+from assistant_bench import canaries, cli, report, runtime
 from assistant_bench.artifacts import ArtifactRepository
 from assistant_bench.catalog import CatalogModel, System
+from assistant_bench.families import load_family
+from assistant_bench.harnesses import fingerprint
 from assistant_bench.messages import InputError
 from assistant_bench.outputs import write_outputs
 from assistant_bench.runtime import RunContext
 from assistant_bench.state import Run
 from support import (
+    REPORT_FIXTURE,
     PrivateRepository,
     commit_all,
     git,
@@ -318,6 +323,60 @@ class TestImplementationRevision:
             with pytest.raises(InputError):
                 runtime.implementation_revision()
 
+    def test_distinguishes_local_checkout_errors_from_remote_fetch_errors(
+        self,
+        canonical_repository: CanonicalRepository,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        non_repo = tmp_path / 'not-a-repo'
+        non_repo.mkdir()
+        monkeypatch.setattr(runtime, 'REPO_ROOT', non_repo)
+        with pytest.raises(
+            InputError, match='Runtime commands require a Git implementation checkout.'
+        ):
+            runtime.implementation_revision()
+
+        monkeypatch.setattr(runtime, 'REPO_ROOT', canonical_repository.root)
+        monkeypatch.setattr(
+            runtime, 'PUBLIC_REPOSITORY', str(tmp_path / 'missing-remote.git')
+        )
+        with pytest.raises(
+            InputError,
+            match='The canonical implementation main could not be fetched from GitHub.',
+        ):
+            runtime.implementation_revision()
+
+    @pytest.mark.parametrize(
+        'ls_remote_output',
+        [
+            'no-tab-separator',
+            f'{REVISION}\trefs/heads/main\textra',
+            'not-a-sha\trefs/heads/main',
+        ],
+        ids=['missing-tab', 'extra-tab', 'invalid-sha'],
+    )
+    def test_refuses_malformed_ls_remote_output_as_unverified_canonical_main(
+        self,
+        canonical_repository: CanonicalRepository,
+        monkeypatch: pytest.MonkeyPatch,
+        ls_remote_output: str,
+    ) -> None:
+        original = subprocess.check_output
+
+        def fake_check_output(command: list[str], **kwargs: Any) -> str:
+            if 'ls-remote' in command:
+                return f'{ls_remote_output}\n'
+            return cast(str, original(command, **kwargs))
+
+        monkeypatch.setattr(subprocess, 'check_output', fake_check_output)
+
+        with pytest.raises(
+            InputError,
+            match='The canonical implementation main could not be verified.',
+        ):
+            runtime.implementation_revision()
+
 
 class TestClosingSources:
     def test_fetches_the_frozen_public_case_from_the_canonical_repository(
@@ -345,3 +404,89 @@ class TestClosingSources:
 
         assert [case.instruction for case in sources.cases] == ['Pinned greeting.']
         assert document.read_text() == expected
+
+
+class TestPinnedReports:
+    @pytest.mark.parametrize(
+        ('pinned_matches', 'live_exists'),
+        [(True, True), (True, False), (False, True), (False, False)],
+        ids=[
+            'pinned-matches-live-edited',
+            'pinned-matches-live-deleted',
+            'pinned-mismatch-live-edited',
+            'pinned-mismatch-live-deleted',
+        ],
+    )
+    def test_uses_pinned_reports_after_live_history_changes(
+        self,
+        families_dir: Path,
+        run_context: RunContext,
+        monkeypatch: pytest.MonkeyPatch,
+        pinned_matches: bool,
+        live_exists: bool,
+    ) -> None:
+        system = make_system()
+        current = fingerprint(system)
+        write_votes_family(families_dir, [system.name], {'greeting': 'message'})
+        family = load_family('f')
+        closed = report.Report.model_validate_json(REPORT_FIXTURE.read_text())
+        metadata = closed.systems[system.name]
+        pinned_fingerprint = current if pinned_matches else 'fp-pinned'
+        closed = closed.model_copy(
+            update={
+                'family': family.name,
+                'systems': closed.systems
+                | {
+                    system.name: metadata.model_copy(
+                        update={'fingerprint': pinned_fingerprint}
+                    )
+                },
+            }
+        )
+        live = report.write_report(closed)
+        pinned = run_context.public_root / 'reports' / family.name / live.name
+        pinned.parent.mkdir(parents=True)
+        pinned.write_bytes(live.read_bytes())
+        live_fingerprint = 'fp-live' if pinned_matches else current
+        if live_exists:
+            report.write_report(
+                closed.model_copy(
+                    update={
+                        'systems': closed.systems
+                        | {
+                            system.name: metadata.model_copy(
+                                update={'fingerprint': live_fingerprint}
+                            )
+                        }
+                    }
+                )
+            )
+        else:
+            live.unlink()
+        monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(run_context))
+
+        def load_systems(
+            models: Mapping[str, CatalogModel] | None = None,
+            *,
+            root: Path | None = None,
+        ) -> dict[str, System]:
+            return {system.name: system}
+
+        monkeypatch.setattr(cli, 'load_systems', load_systems)
+        prepare = Mock(side_effect=RuntimeError('Reached canary preparation.'))
+        monkeypatch.setattr(canaries, 'prepare', prepare)
+
+        if pinned_matches:
+            with pytest.raises(RuntimeError, match='Reached canary preparation'):
+                cli.run([family.name])
+        else:
+            with pytest.raises(InputError, match='`fp-pinned`'):
+                cli.run([family.name])
+
+        assert prepare.call_count == int(pinned_matches)
+        assert report.reported_fingerprints(family.name) == (
+            {name: item.fingerprint for name, item in closed.systems.items()}
+            | {system.name: live_fingerprint}
+            if live_exists
+            else {}
+        )

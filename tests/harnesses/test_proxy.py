@@ -16,7 +16,7 @@ from assistant_bench.harnesses.endpoint import (
 from assistant_bench.harnesses.proxy import ProxyApi, connect
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.state import State
-from support import StubEndpoint, message, message_stream, response
+from support import StubEndpoint, message, message_stream, response, response_stream
 
 
 class TestConnect:
@@ -49,11 +49,10 @@ class TestConnect:
         payload = message() if api == 'anthropic-messages' else response()
         if usage_case == 'missing':
             payload['usage'] = None
-        event = {'type': 'response.completed', 'response': payload}
         stream = (
             message_stream(payload)
             if api == 'anthropic-messages'
-            else [f'data: {json.dumps(event)}\n\n'.encode()]
+            else response_stream(payload)
         )
         if api == 'anthropic-messages' and usage_case != 'missing':
             delta = json.loads(stream[-2].split(b'data: ', 1)[1])
@@ -451,3 +450,73 @@ class TestConnect:
         assert saved.outcome == 'completed'
         assert saved.usage is None
         assert not begun_trial.fatal
+
+    def test_snapshots_api_key_at_connect_and_tracks_anthropic_request_id(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+    ) -> None:
+        original_key = endpoint.key_file.read_text().strip()
+        endpoint.stream = message_stream(message())
+        endpoint.response_headers['request-id'] = 'anthropic-req-42'
+        endpoint.response_headers['x-request-id'] = 'fallback-req'
+        configured = Endpoint.read(endpoint.env.get, 'anthropic-messages')
+
+        async def request() -> None:
+            async with connect(
+                configured, 'anthropic-messages', 'acme/large', recorder=begun_trial
+            ) as connection:
+                endpoint.key_file.write_text('rotated-after-connect')
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + '/v1/messages',
+                        json={'model': 'acme/large', 'stream': True},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                    assert reply.status_code == 200
+
+        asyncio.run(request())
+
+        (sent,) = endpoint.requests
+        assert sent.headers['authorization'] == f'Bearer {original_key}'
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.provider_request_id == 'req-1, anthropic-req-42'
+
+    def test_leaves_anthropic_stream_usage_unknown_when_message_delta_is_missing(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+    ) -> None:
+        stream = message_stream(message())
+        endpoint.stream = [chunk for chunk in stream if b'message_delta' not in chunk]
+        configured = Endpoint.read(endpoint.env.get, 'anthropic-messages')
+
+        async def request() -> list[dict[str, Any]]:
+            async with connect(
+                configured, 'anthropic-messages', 'acme/large', recorder=begun_trial
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + '/v1/messages',
+                        json={'model': 'acme/large', 'stream': True},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                    assert reply.status_code == 200
+                return connection.calls
+
+        calls = asyncio.run(request())
+
+        assert len(calls) == 1
+        assert calls[0].get('input_tokens') is None
+        assert calls[0].get('output_tokens') is None
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.outcome == 'completed'
+        assert saved.usage is None

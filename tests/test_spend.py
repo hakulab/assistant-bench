@@ -28,6 +28,7 @@ from assistant_bench.state import AttemptStart, Claim, RequestAdmission, Run, St
 from support import (
     START,
     VOTES,
+    insert_attempt_entry,
     make_system,
     private_database,
     with_settings,
@@ -148,20 +149,7 @@ class TestReadLedger:
             ),
         )
         raw = historical.model_dump_json(indent=2)
-        private_store.execute(
-            """
-            INSERT INTO attempt_entries (
-                scope, job, trial, started_at, claim_id, attempt_id, entry_json
-            ) VALUES (?, ?, ?, ?, NULL, NULL, ?)
-            """,
-            (
-                'f',
-                historical.job,
-                historical.trial,
-                historical.started_at.isoformat(),
-                raw,
-            ),
-        )
+        insert_attempt_entry(private_store, 'f', historical, raw_json=raw)
         current = entry(job='new-job')
         owner, start = started(private_state, current, 'new')
         admitted(private_state, start, 'new-request', USAGE)

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { CategoryForests } from '@/components/charts/CategoryForests';
 import {
+  ForestPlot,
   forestPlotHeight,
   forestPlotOptions,
   type ForestPlotRow,
@@ -126,6 +127,22 @@ describe('forestPlotOptions', () => {
     );
 
     expect(references).toHaveLength(ruled);
+  });
+});
+
+describe('ForestPlot', () => {
+  beforeEach(() => {
+    stubPlotFrame();
+  });
+
+  afterEach(cleanup);
+
+  test('renders nothing when labels is empty', () => {
+    const { container } = render(
+      <ForestPlot rows={[]} labels={[]} domain={[600, 1100]} anchorScore={1000} />,
+    );
+
+    expect(container.firstChild).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 import ast
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -7,7 +8,7 @@ import subprocess
 import sys
 import textwrap
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from shlex import quote
 from types import ModuleType
@@ -24,7 +25,14 @@ from assistant_bench.cli import app
 from assistant_bench.families import Case, case_task, load_cases, load_family
 from assistant_bench.paths import REPO_ROOT
 from assistant_bench.tasks import check_tasks
-from support import MANIFEST_FILE, current_fingerprints, render_manifest
+from support import current_fingerprints
+
+
+MANIFEST_FILE = 'fingerprints.json'
+
+
+def render_manifest(fingerprints: Mapping[str, str]) -> str:
+    return f'{json.dumps(fingerprints, indent=2, sort_keys=True)}\n'
 
 
 CODING = REPO_ROOT / 'families' / 'coding-repo'

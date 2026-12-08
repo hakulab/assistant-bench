@@ -105,7 +105,7 @@ class TestConnect:
     def test_names_the_create_command_for_a_target_without_an_id(
         self, config: Path
     ) -> None:
-        with pytest.raises(ValueError) as raised, d1.connect('production'):
+        with pytest.raises(InputError) as raised, d1.connect('production'):
             pass
 
         assert str(raised.value) == (
@@ -123,7 +123,7 @@ class TestConnect:
             monkeypatch.setenv(d1.TOKEN_FILE_VAR, 'token-file')
             monkeypatch.setenv(d1.ENV_FILE_VAR, 'dotenv-file')
 
-        with pytest.raises(ValueError) as raised, d1.connect('staging'):
+        with pytest.raises(InputError) as raised, d1.connect('staging'):
             pass
 
         assert str(raised.value) == (
@@ -143,7 +143,7 @@ class TestConnect:
         token = tmp_path / 'd1-token'
         monkeypatch.setenv(variable, str(token))
 
-        with pytest.raises(ValueError) as raised, d1.connect('staging'):
+        with pytest.raises(InputError) as raised, d1.connect('staging'):
             pass
 
         assert str(raised.value) == (
@@ -188,7 +188,7 @@ class TestConnect:
         monkeypatch.setenv(variable, str(token))
         monkeypatch.setenv('CLOUDFLARE_API_TOKEN', 'ambient-token')
 
-        with pytest.raises(ValueError) as raised, d1.connect('staging'):
+        with pytest.raises(InputError) as raised, d1.connect('staging'):
             pass
 
         assert str(raised.value) == (

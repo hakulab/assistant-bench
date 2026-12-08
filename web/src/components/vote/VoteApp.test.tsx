@@ -207,15 +207,23 @@ function stubApi({
 function override(
   api: ReturnType<typeof stubApi>,
   path: string,
-  answer: () => Promise<Response> | undefined,
+  answer: (fallback: () => Promise<Response>) => Promise<Response> | undefined,
+  options: { once?: boolean } = {},
 ) {
   const fetch = api.fetch.getMockImplementation();
-  api.fetch.mockImplementation(
-    (url, init) =>
-      (url === path || url.startsWith(`${path}?`) ? answer() : undefined) ??
-      fetch?.(url, init) ??
-      Promise.reject(new Error('No stub')),
-  );
+  let used = false;
+  api.fetch.mockImplementation((url, init) => {
+    const fallback = () => fetch?.(url, init) ?? Promise.reject(new Error('No stub'));
+    const matches = url === path || url.startsWith(`${path}?`);
+    if (matches && (!options.once || !used)) {
+      const result = answer(fallback);
+      if (result !== undefined) {
+        used = true;
+        return result;
+      }
+    }
+    return fallback();
+  });
 }
 
 function stubReload() {
@@ -328,32 +336,24 @@ describe('VoteApp', () => {
     expect(screen.queryByText(message)).toBeNull();
   });
 
-  test('asks for a solve only once the challenge needs one', async () => {
+  test.each([
+    ['interactive', () => widget().onBeforeInteractive?.(), 'Verify you are human to continue.'],
+    [
+      'unsupported',
+      () => widget().onUnsupported?.(),
+      'This browser cannot complete verification. Try another browser.',
+    ],
+  ])('reports when the challenge becomes %s without offering a retry', async (_, trigger, text) => {
     stubApi({ admitted: false });
     history.replaceState(null, '', `/vote/?family=${FAMILY.family}`);
     render(<VoteApp />);
     await screen.findByTestId('turnstile');
 
     act(() => {
-      widget().onBeforeInteractive?.();
+      trigger();
     });
 
-    expect(screen.getByText('Verify you are human to continue.')).toBeDefined();
-  });
-
-  test('sends a browser that cannot run the challenge elsewhere, with nothing to retry', async () => {
-    stubApi({ admitted: false });
-    history.replaceState(null, '', `/vote/?family=${FAMILY.family}`);
-    render(<VoteApp />);
-    await screen.findByTestId('turnstile');
-
-    act(() => {
-      widget().onUnsupported?.();
-    });
-
-    expect(
-      screen.getByText('This browser cannot complete verification. Try another browser.'),
-    ).toBeDefined();
+    expect(screen.getByText(text)).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Retry verification' })).toBeNull();
   });
 
@@ -515,6 +515,30 @@ describe('VoteApp', () => {
     },
   );
 
+  test('clamps negative scroll offsets so overscroll does not drop the draft on reload', async () => {
+    stubApi();
+    const user = await startVoting();
+    await user.keyboard('a');
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(-24);
+    const scroller = pane('A').lastElementChild;
+    if (scroller === null) {
+      throw new Error('Expected the scroll container of output A');
+    }
+    scroller.scrollTop = -5;
+    window.dispatchEvent(new Event('pagehide'));
+    cleanup();
+    scrollTo.mockClear();
+
+    render(<VoteApp />);
+    await screen.findByText('Output A1');
+
+    expect(screen.getByRole('radio', { name: 'A is better' })).toHaveProperty(
+      'ariaChecked',
+      'true',
+    );
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 0 });
+  });
+
   test('shows more prompt content only while it remains below the reading position', async () => {
     stubApi();
     await startVoting();
@@ -643,17 +667,28 @@ describe('VoteApp', () => {
     );
   });
 
-  test('keeps the pair and reports a skip that fails', async () => {
+  test('keeps the pair, clears stale saved state on skip failure, and clears the error on recovery', async () => {
     const api = stubApi();
     const user = await startVoting();
-    override(api, '/api/pair/skip', () => Promise.reject(new TypeError('Failed to fetch')));
+    await user.keyboard('a{Enter}');
+    await screen.findByText('Output A2');
+    expect(screen.getByText('Saved')).toBeDefined();
+    override(api, '/api/pair/skip', () => Promise.reject(new TypeError('Failed to fetch')), {
+      once: true,
+    });
 
     await user.keyboard('s');
 
     expect((await screen.findByRole('alert')).textContent).toBe(
       'The voting service is unavailable. Try again.',
     );
-    expect(screen.getByText('Output A1')).toBeDefined();
+    expect(screen.queryByText('Saved')).toBeNull();
+    expect(screen.getByText('Output A2')).toBeDefined();
+
+    await user.keyboard('s');
+    await screen.findByText('Output A3');
+
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   test('keeps the pair and says so when a skip finds no other case', async () => {
@@ -669,14 +704,8 @@ describe('VoteApp', () => {
   test('keeps the original ballot on an unconfirmed pending pair until an explicit retry', async () => {
     const api = stubApi();
     const user = await startVoting();
-    const fetch = api.fetch.getMockImplementation();
-    let lost = true;
-    api.fetch.mockImplementation((path, init) => {
-      if (path === '/api/votes' && lost) {
-        lost = false;
-        return Promise.reject(new TypeError('The vote response was lost'));
-      }
-      return fetch?.(path, init) ?? Promise.reject(new Error('No stub'));
+    override(api, '/api/votes', () => Promise.reject(new TypeError('The vote response was lost')), {
+      once: true,
     });
     await user.keyboard('b1{Enter}');
     await screen.findByRole('button', { name: 'Retry vote' });
@@ -706,11 +735,15 @@ describe('VoteApp', () => {
   ])('confirms a saved vote after %s without resending it', async (_, failure) => {
     const api = stubApi();
     const user = await startVoting();
-    const fetch = api.fetch.getMockImplementation();
-    api.fetch.mockImplementationOnce(async (path, init) => {
-      await fetch?.(path, init);
-      return failure();
-    });
+    override(
+      api,
+      '/api/votes',
+      async (fallback) => {
+        await fallback();
+        return failure();
+      },
+      { once: true },
+    );
 
     await user.keyboard('b1{Enter}');
     await screen.findByText('Output A2');
@@ -873,12 +906,9 @@ describe('VoteApp', () => {
     await user.keyboard('a{Enter}');
     await screen.findByText('Output A2');
     const response = Promise.withResolvers<undefined>();
-    const original = api.fetch.getMockImplementation();
-    api.fetch.mockImplementation(async (url, init) => {
-      if (url === path) {
-        await response.promise;
-      }
-      return original?.(url, init) ?? Promise.reject(new Error('No stub'));
+    override(api, path, async (fallback) => {
+      await response.promise;
+      return fallback();
     });
 
     await user.click(screen.getByRole('button', { name: new RegExp(action) }));
@@ -918,14 +948,8 @@ describe('VoteApp', () => {
   test('unlocks the ballot when a retried vote finds its pair gone', async () => {
     const api = stubApi();
     const user = await startVoting();
-    const fetch = api.fetch.getMockImplementation();
-    let lost = true;
-    api.fetch.mockImplementation((path, init) => {
-      if (path === '/api/votes' && lost) {
-        lost = false;
-        return Promise.reject(new TypeError('The vote response was lost'));
-      }
-      return fetch?.(path, init) ?? Promise.reject(new Error('No stub'));
+    override(api, '/api/votes', () => Promise.reject(new TypeError('The vote response was lost')), {
+      once: true,
     });
     await user.keyboard('b{Enter}');
     await screen.findByRole('button', { name: 'Retry vote' });
@@ -1043,17 +1067,15 @@ describe('VoteApp', () => {
   test('keeps the choice for a fresh submit after a vote refused for admission', async () => {
     const api = stubApi();
     const user = await startVoting();
-    const fetch = api.fetch.getMockImplementation();
-    let refused = false;
-    api.fetch.mockImplementation((path, init) => {
-      if (path === '/api/votes' && !refused) {
-        refused = true;
-        return Promise.resolve(
+    override(
+      api,
+      '/api/votes',
+      () =>
+        Promise.resolve(
           Response.json({ error: 'admission_required', sitekey: SITEKEY }, { status: 401 }),
-        );
-      }
-      return fetch?.(path, init) ?? Promise.reject(new Error('No stub'));
-    });
+        ),
+      { once: true },
+    );
     await user.keyboard('a{Enter}');
     await screen.findByTestId('turnstile');
 
@@ -1116,11 +1138,15 @@ describe('VoteApp', () => {
     await screen.findByText('Output A2');
     await user.keyboard('b{Enter}');
     await screen.findByText('Output A3');
-    const fetch = api.fetch.getMockImplementation();
-    api.fetch.mockImplementationOnce(async (url, init) => {
-      await fetch?.(url, init);
-      throw new Error('Connection closed');
-    });
+    override(
+      api,
+      '/api/votes/undo',
+      async (fallback) => {
+        await fallback();
+        throw new Error('Connection closed');
+      },
+      { once: true },
+    );
 
     await user.keyboard('u');
     await screen.findByText('The voting service is unavailable. Try again.');
@@ -1287,9 +1313,11 @@ describe('VoteApp', () => {
     );
   });
 
-  test('submits the verdict picked and the vote sent by pointer', async () => {
+  test('submits the verdict picked by pointer and opens the next pair at the top in fresh panes', async () => {
     const api = stubApi();
     const user = await startVoting();
+    scrollTo.mockClear();
+    const firstPane = pane('A');
 
     expect(screen.queryByTestId('turnstile')).toBeNull();
 
@@ -1298,6 +1326,8 @@ describe('VoteApp', () => {
     await screen.findByText('Output A2');
 
     expect(api.casts.map((cast) => cast.choice)).toEqual(['b']);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+    expect(pane('A')).not.toBe(firstPane);
   });
 
   test('leaves Enter and Space on an issue checkbox to the checkbox', async () => {
@@ -1386,13 +1416,10 @@ describe('VoteApp', () => {
     const user = await startVoting();
     await user.keyboard('t{Enter}');
     await screen.findByText('Output A2');
-    const fetch = api.fetch.getMockImplementation();
     const pending = Promise.withResolvers<undefined>();
-    api.fetch.mockImplementation(async (path, init) => {
-      if (path === '/api/votes') {
-        await pending.promise;
-      }
-      return fetch?.(path, init) ?? Promise.reject(new Error('No stub'));
+    override(api, '/api/votes', async (fallback) => {
+      await pending.promise;
+      return fallback();
     });
     await user.keyboard('a');
 
@@ -1511,26 +1538,13 @@ describe('VoteApp', () => {
     expect(screen.queryByText('message')).toBeNull();
   });
 
-  test('opens the next pair at the top of the page in fresh output panes', async () => {
-    stubApi();
-    const user = await startVoting();
-    scrollTo.mockClear();
-    const firstPane = pane('A');
-
-    await user.keyboard('a{Enter}');
-    await screen.findByText('Output A2');
-
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
-    expect(pane('A')).not.toBe(firstPane);
-  });
-
   const digitSides = [
     ['A', '12345'],
     ['B', '67890'],
   ] as const;
 
   test.each(digitSides)(
-    'tags output %s issues in order with digit keys on the first five',
+    'tags output %s issues in order with digit keys on the first five and describes each issue',
     async (side, digits) => {
       stubApi();
       const user = await startVoting();
@@ -1556,24 +1570,13 @@ describe('VoteApp', () => {
         ['Formulaic', null, 'false'],
         ['Too long', null, 'false'],
       ]);
+      expect(
+        boxes.map(
+          (box) => document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent,
+        ),
+      ).toEqual(WRITING_DEFECTS.map((defect) => defectTerms[defect].definition));
     },
   );
-
-  test('describes each issue in the Issues popover', async () => {
-    stubApi();
-    const user = await startVoting();
-
-    await user.click(within(pane('A')).getByRole('button', { name: 'Issues' }));
-
-    const boxes = within(screen.getByRole('dialog', { name: 'Issues in output A' })).getAllByRole(
-      'checkbox',
-    );
-    expect(
-      boxes.map(
-        (box) => document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent,
-      ),
-    ).toEqual(WRITING_DEFECTS.map((defect) => defectTerms[defect].definition));
-  });
 
   test('toggles issues in the popover by keyboard and counts them on its button', async () => {
     stubApi();

@@ -141,6 +141,9 @@ class TestExtractHtml:
             '<a href="https://example.com" href="#local">Continue</a>',
             '<a href="#local" target="_blank">Continue</a>',
             '<svg><a xlink:href="https://example.com">Continue</a></svg>',
+            '<math><mi href="https://example.com">x</mi></math>',
+            '<math><mi xlink:href="https://example.com">x</mi></math>',
+            '<math><mi href="/escape">x</mi></math>',
             '<noscript><link rel="dns-prefetch" href="//example.com"></noscript>',
             '<noscript><meta http-equiv="refresh" content="0;url=/next"></noscript>',
             '<noscript><a href="/next">Continue</a></noscript>',
@@ -158,6 +161,9 @@ class TestExtractHtml:
             'first-duplicate-wins',
             'new-target',
             'svg-navigation',
+            'math-href',
+            'math-xlink-href',
+            'math-relative-href',
             'noscript-hint',
             'noscript-refresh',
             'noscript-navigation',
@@ -177,6 +183,7 @@ class TestExtractHtml:
             '<details><summary>More</summary><p id="local">Details</p></details>'
             '<a href="#local" href="https://example.com" target="_self">Jump</a>'
             '<svg><a href="#local">Jump</a></svg>'
+            '<math><mi href="#local">x</mi></math>'
             '<img alt="Dot" src="data:image/gif;base64,'
             'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">',
         )

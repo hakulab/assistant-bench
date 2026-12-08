@@ -69,3 +69,74 @@ class TestResponseInput:
         ]
         with pytest.raises(NativeCompletionError, match='function call'):
             result.check(complete=True)
+
+
+class TestResponseResult:
+    @pytest.mark.parametrize(
+        ('status', 'reason', 'refusal', 'error', 'tool', 'finish'),
+        [
+            ('failed', None, None, True, False, 'error'),
+            ('queued', None, None, False, False, 'queued'),
+            ('cancelled', None, None, False, False, 'cancelled'),
+            ('incomplete', 'content_filter', None, False, False, 'content_filter'),
+            ('incomplete', None, None, False, False, 'incomplete'),
+            ('completed', None, 'I cannot answer.', False, False, 'refusal'),
+            ('completed', None, None, True, False, 'error'),
+            ('completed', None, None, False, True, 'unexpected_content'),
+            ('cancelled', None, None, False, True, 'cancelled'),
+        ],
+        ids=[
+            'failed',
+            'queued',
+            'cancelled',
+            'filtered',
+            'unknown-incomplete',
+            'refused',
+            'error-with-completed-status',
+            'function-call',
+            'cancelled-function-call',
+        ],
+    )
+    def test_classifies_unusable_responses_and_records_diagnostics(
+        self,
+        status: str,
+        reason: str | None,
+        refusal: str | None,
+        error: bool,
+        tool: bool,
+        finish: str,
+    ) -> None:
+        payload = response(
+            'Partial answer.',
+            status=status,
+            incomplete_reason=reason,
+            refusal=refusal,
+        )
+        if error:
+            payload['error'] = {'code': 'server_error', 'message': 'Unavailable.'}
+        if tool:
+            payload['output'].append(
+                {
+                    'id': 'fc-1',
+                    'type': 'function_call',
+                    'call_id': 'call-1',
+                    'name': 'read_file',
+                    'arguments': '{"path":"greeting.txt"}',
+                    'status': 'completed',
+                }
+            )
+        sdk = Response.model_validate(payload)
+        result = ResponseResult(sdk, 'req-1')
+
+        with pytest.raises(NativeCompletionError):
+            result.check(complete=True)
+
+        details = result.details
+        assert details['finish_reason'] == finish
+        assert details['response_status'] == status
+        assert details['request_id'] == 'req-1'
+        assert details['response_model'] == 'large-2026'
+        assert details['reasoning_tokens'] == 25
+        assert details['incomplete_reason'] == reason
+        assert details['refusals'] == ([refusal] if refusal else [])
+        assert details['response_error'] == payload['error']

@@ -26,6 +26,7 @@ from support import (
     message_stream,
     reasoned_response,
     response,
+    response_stream,
     review_publications,
     run_host_job,
     terminus_completion,
@@ -383,23 +384,9 @@ def test_installed_cli_preserves_native_trace_usage_and_task_diff(
             }
         ]
         final = response('Done.', response_id='resp-final')
-        endpoint.streams = []
-        for payload in (first, final):
-            events: list[dict[str, Any]] = [
-                {'type': 'response.created', 'response': {**payload, 'output': []}},
-                *[
-                    {
-                        'type': 'response.output_item.done',
-                        'output_index': index,
-                        'item': item,
-                    }
-                    for index, item in enumerate(payload['output'])
-                ],
-                {'type': 'response.completed', 'response': payload},
-            ]
-            endpoint.streams.append(
-                [f'data: {json.dumps(event)}\n\n'.encode() for event in events]
-            )
+        endpoint.streams = [
+            response_stream(payload, include_items=True) for payload in (first, final)
+        ]
     endpoint.stream = endpoint.streams[-1]
     system = make_system(
         api=api,
