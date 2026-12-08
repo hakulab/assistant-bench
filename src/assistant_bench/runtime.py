@@ -134,19 +134,32 @@ class RunContext:
         if collection.code_revision is None or collection.case_revision is None:
             raise InputError(
                 'This collection has no verified source revisions. '
-                'Collect the family again before closing a tests round.'
+                'Collect the family again before closing or publishing.'
             )
         root = self.root / 'closing' / collection_id
-        source = root / 'public'
-        if not source.exists():
-            materialize_implementation(collection.code_revision, source)
-        private = root / 'private'
-        if not private.exists():
-            self.artifacts.source(collection.case_revision, private)
+        if (
+            collection.code_revision == self.code_revision
+            and self.public_root.is_relative_to(self.root)
+        ):
+            source = self.public_root
+        else:
+            source = root / 'public'
+            if not source.exists():
+                materialize_implementation(collection.code_revision, source)
+        if (
+            collection.case_revision == self.case_revision
+            and self.private_root.is_dir()
+        ):
+            private_cases = self.private_root
+        else:
+            private = root / 'private'
+            if not private.exists():
+                self.artifacts.source(collection.case_revision, private)
+            private_cases = private / 'cases'
         family = load_family(collection.family, root=source / 'families')
         return ClosingSources(
             family=family,
-            cases=tuple(load_cases(family, private_root=private / 'cases')),
+            cases=tuple(load_cases(family, private_root=private_cases)),
         )
 
 
@@ -162,7 +175,7 @@ def open_context() -> Generator[RunContext]:
     with tempfile.TemporaryDirectory(prefix='bench-run-') as temporary:
         root = Path(temporary)
         public = root / 'public'
-        materialize_implementation(revision, public)
+        _materialize_implementation(revision, public, fetch=False)
         with _open_sources() as (sources, repository), connect('private') as database:
             execute_sql(database, select(literal(1)))
             yield RunContext(
@@ -215,9 +228,15 @@ def implementation_revision() -> str:
                 'Runtime commands require committed implementation inputs. '
                 'Commit the tracked changes before running this command.'
             )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise InputError(
+            'Runtime commands require a Git implementation checkout.'
+        ) from error
+
+    try:
         remote = git('ls-remote', '--exit-code', PUBLIC_REPOSITORY, 'refs/heads/main')
-        head, reference = remote.split('\t')
-        if reference != 'refs/heads/main' or not _is_commit_sha(head):
+        head, separator, reference = remote.partition('\t')
+        if not separator or reference != 'refs/heads/main' or not _is_commit_sha(head):
             raise InputError('The canonical implementation main could not be verified.')
         _fetch_public(head, environment)
         reachable = subprocess.run(
@@ -235,26 +254,33 @@ def implementation_revision() -> str:
             stderr=subprocess.DEVNULL,
             check=False,
         )
-        if reachable.returncode:
-            raise InputError(
-                'Runtime commands require code retained by canonical GitHub main. '
-                'Merge it before creating persistent runs or collections.'
-            )
     except (OSError, subprocess.CalledProcessError) as error:
         raise InputError(
-            'Runtime commands require a Git implementation checkout.'
+            'The canonical implementation main could not be fetched from GitHub.'
         ) from error
+    if reachable.returncode:
+        raise InputError(
+            'Runtime commands require code retained by canonical GitHub main. '
+            'Merge it before creating persistent runs or collections.'
+        )
     return revision
 
 
 def materialize_implementation(revision: str, destination: Path) -> None:
+    _materialize_implementation(revision, destination, fetch=True)
+
+
+def _materialize_implementation(
+    revision: str, destination: Path, *, fetch: bool
+) -> None:
     if not _is_commit_sha(revision):
         raise InputError(
             'A collection implementation revision must be a Git commit SHA.'
         )
     environment = git_environment()
     try:
-        _fetch_public(revision, environment)
+        if fetch:
+            _fetch_public(revision, environment)
         archive = subprocess.check_output(
             ['git', '-C', str(REPO_ROOT), 'archive', revision],
             env=environment,

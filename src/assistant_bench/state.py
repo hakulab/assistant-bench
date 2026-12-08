@@ -688,13 +688,13 @@ class State:
             path,
             manifest_digest,
         )
-        existing = next(
-            (row for row in self.pending_artifacts(run_id) if row.trial_id == trial_id),
-            None,
+        pending = schema.PendingTrialArtifacts
+        lookup = select(pending).where(
+            pending.run_id == run_id, pending.trial_id == trial_id
         )
-        if existing is None:
-            pending = schema.PendingTrialArtifacts
-            execute(
+        row = fetch_one(self._database, lookup, PendingArtifact)
+        if row is None:
+            inserted = execute(
                 self._database,
                 sqlite.insert(pending)
                 .values(
@@ -707,19 +707,24 @@ class State:
                 )
                 .on_conflict_do_nothing(
                     index_elements=[pending.run_id, pending.trial_id]
-                ),
-            )
-        row = next(
-            row for row in self.pending_artifacts(run_id) if row.trial_id == trial_id
-        )
+                )
+                .returning(pending.run_id),
+            ).rows
+            if inserted:
+                return
+            row = fetch_one(self._database, lookup, PendingArtifact)
         if (
-            row.run_id,
-            row.trial_id,
-            row.source_trial_id,
-            row.staged_commit_sha,
-            row.path,
-            row.manifest_digest,
-        ) != expected:
+            row is None
+            or (
+                row.run_id,
+                row.trial_id,
+                row.source_trial_id,
+                row.staged_commit_sha,
+                row.path,
+                row.manifest_digest,
+            )
+            != expected
+        ):
             raise InputError(
                 f'Trial `{trial_id}` already has different pending artifacts.'
             )
@@ -739,20 +744,30 @@ class State:
     def pending_runs(self) -> tuple[Run, ...]:
         pending = schema.PendingTrialArtifacts
         runs = schema.Runs
-        rows = execute(
-            self._database,
-            select(pending.run_id)
-            .distinct()
-            .join(runs, runs.id == pending.run_id)
-            .where(
-                or_(
-                    pending.canonical_commit_sha.is_(None),
-                    runs.status != 'complete',
+        return tuple(
+            fetch_all(
+                self._database,
+                select(
+                    runs.id,
+                    runs.scope,
+                    runs.job,
+                    runs.code_revision,
+                    runs.case_revision,
+                    runs.created_at,
+                    runs.max_requests,
                 )
+                .distinct()
+                .join(pending, pending.run_id == runs.id)
+                .where(
+                    or_(
+                        pending.canonical_commit_sha.is_(None),
+                        runs.status != 'complete',
+                    )
+                )
+                .order_by(runs.id),
+                Run,
             )
-            .order_by(pending.run_id),
-        ).rows
-        return tuple(self.run(str(row['run_id'])) for row in rows)
+        )
 
     def run_systems(self, run_id: str) -> tuple[str, ...]:
         claims = schema.AttemptClaims
@@ -944,6 +959,18 @@ class State:
 
     def run(self, run_id: str) -> Run:
         return self._run(run_id)
+
+    def find_run(self, run_id: str) -> Run | None:
+        stored = fetch_one(
+            self._database,
+            select(schema.Runs).where(schema.Runs.id == run_id),
+            _StoredRun,
+        )
+        return (
+            None
+            if stored is None
+            else Run.model_validate(stored.model_dump(exclude={'status'}))
+        )
 
     # ── Output Generations ──
 

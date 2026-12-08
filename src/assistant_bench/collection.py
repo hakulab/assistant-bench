@@ -160,6 +160,8 @@ def collect(
             not candidate.graded,
             candidate.job,
             candidate.name,
+            candidate.trial.trial_dir.parent.name,
+            candidate.trial.result.trial_name,
         )
     )
 

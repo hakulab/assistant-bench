@@ -30,7 +30,7 @@ from assistant_bench.messages import InputError
 from assistant_bench.paths import REPO_ROOT
 from assistant_bench.runtime import RunContext
 from assistant_bench.spend import Accounting
-from assistant_bench.state import Run, State
+from assistant_bench.state import Run
 from assistant_bench.tasks import render_task_config
 
 
@@ -170,6 +170,8 @@ def run(probes: list[Probe], context: RunContext) -> list[Record]:
         key = context_key(probe)
         run_id = str(uuid4())
         run_error: str | None = 'InterruptedProbe'
+        failure: BaseException | None = None
+        record: Record | None = None
         try:
             execution.execute(
                 context,
@@ -191,10 +193,21 @@ def run(probes: list[Probe], context: RunContext) -> list[Record]:
             run_error = None
         except subprocess.CalledProcessError as error:
             run_error = type(error).__name__
+        except BaseException as error:
+            failure = error
+            raise
         finally:
-            record = _record(probe, run_error, context, context.state.run(run_id))
-            context.state.append_canary(run_id, record.model_dump_json())
+            try:
+                recorded = context.state.find_run(run_id)
+                if recorded is not None:
+                    record = _record(probe, run_error, context, recorded)
+                    context.state.append_canary(run_id, record.model_dump_json())
+            except Exception as error:
+                if failure is None:
+                    raise
+                failure.add_note(f'Canary record also failed: {error}')
 
+        assert record is not None
         records.append(record)
         if not record.success:
             problems.append(
@@ -221,10 +234,6 @@ def context_key(probe: Probe) -> str:
         [fingerprint(probe.source_generate), probe.protocol_digest],
         separators=(',', ':'),
     )
-
-
-def read_records(system: str, state: State) -> list[Record]:
-    return [Record.model_validate_json(value) for value in state.records(system)]
 
 
 def _record(
@@ -254,6 +263,7 @@ def _record(
     audited = result is not None and state.trial_registered(
         run.id, result.trial_name, str(result.id)
     )
+    verified: tuple[Path, str] | None = None
     if pending is not None and result is not None:
         artifact_id = pending.path.split('/')[-1]
         snapshot = context.root / 'snapshots' / artifact_id / run.job
@@ -272,14 +282,7 @@ def _record(
             raise InputError(
                 'The canary snapshot differs from its audited pending receipt.'
             )
-        frozen = TrialResult.model_validate_json(
-            (snapshot / result.trial_name / 'result.json').read_text()
-        )
-        if frozen.id != result.id or frozen.trial_name != result.trial_name:
-            raise InputError('The canary result differs from its pending identity.')
-        result = frozen
-        directory = snapshot
-        audited = True
+        verified = (snapshot, 'pending')
     elif audited and result is not None:
         row = state.trial_artifact(run.id, result.trial_name)
         archive = context.artifacts.materialize(
@@ -298,13 +301,16 @@ def _record(
             raise InputError(
                 'The canary artifact has a conflicting execution identity.'
             )
+        verified = (archive.job, 'registered')
+    if verified is not None and result is not None:
+        directory, label = verified
         frozen = TrialResult.model_validate_json(
-            (archive.job / result.trial_name / 'result.json').read_text()
+            (directory / result.trial_name / 'result.json').read_text()
         )
         if frozen.id != result.id or frozen.trial_name != result.trial_name:
-            raise InputError('The canary result differs from its registered identity.')
+            raise InputError(f'The canary result differs from its {label} identity.')
         result = frozen
-        directory = archive.job
+        audited = True
     receipts = (
         [
             parse_receipt(cast(str | None, row['receipt_json']))

@@ -276,7 +276,9 @@ def fit(
     with threadpool_limits(limits=1, user_api='blas'):
         if identify_position:
             observed = x[matchups.weight > 0, : len(matchups.systems) + 1]
-            if np.linalg.matrix_rank(observed) < len(matchups.systems):
+            if np.linalg.matrix_rank(observed) <= np.linalg.matrix_rank(
+                observed[:, :-1]
+            ):
                 x[:, len(matchups.systems)] = 0
         if covariate is not None:
             observed = x[matchups.weight > 0]

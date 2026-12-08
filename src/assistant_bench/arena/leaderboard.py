@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -64,6 +64,8 @@ def capture(
     production: Database,
     families: Sequence[Family],
     started_at: datetime,
+    *,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> None:
     for family in families:
         snapshot = settlement.capture(
@@ -84,7 +86,7 @@ def capture(
             family.name,
             closed,
             started_at,
-            datetime.now(UTC),
+            max(now(), started_at),
             cutoffs=cutoffs,
             has_archive=closed is None
             and any((REPORTS_DIR / family.name).glob('*.json')),

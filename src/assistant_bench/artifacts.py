@@ -210,19 +210,15 @@ class MaterializedTrial:
 
 def snapshot_trial(source_job_dir: Path, destination: Path, trial_name: str) -> None:
     """Freeze the selected bytes and modes once into an empty scratch job tree."""
-    destination.mkdir(parents=True, exist_ok=False)
-    for directory in _selected_directories(source_job_dir, trial_name):
-        (destination / directory.removeprefix('job/')).mkdir(
-            parents=True, exist_ok=True
-        )
-    for entry, content in _selected_files(source_job_dir, trial_name):
-        path = destination / entry.path.removeprefix('job/')
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if entry.mode == '120000':
-            path.symlink_to(os.fsdecode(content))
-        else:
-            path.write_bytes(content)
-            path.chmod(0o755 if entry.mode == '100755' else 0o644)
+    directories, files = _selected(source_job_dir, trial_name)
+    _restore(
+        destination,
+        {
+            entry.path.removeprefix('job/'): (entry.mode, content)
+            for entry, content in files
+        },
+        directories=[directory.removeprefix('job/') for directory in directories],
+    )
 
 
 def build_manifest(
@@ -243,6 +239,7 @@ def build_manifest(
     their names and bytes, including lockfiles and database fixtures. Only the
     caches already excluded from workspace diffs are omitted.
     """
+    directories, files = _selected(source_job_dir, trial_name)
     try:
         return TrialManifest(
             scope=scope,
@@ -253,10 +250,8 @@ def build_manifest(
             trial_name=trial_name,
             code_revision=code_revision,
             case_revision=case_revision,
-            directories=tuple(_selected_directories(source_job_dir, trial_name)),
-            files=tuple(
-                entry for entry, _ in _selected_files(source_job_dir, trial_name)
-            ),
+            directories=directories,
+            files=tuple(entry for entry, _ in files),
         )
     except ValidationError as error:
         raise InputError(
@@ -337,15 +332,12 @@ class ArtifactRepository:
             manifest = archive.manifest
             if manifest.path in expected:
                 raise InputError('A publication batch must name distinct trial paths.')
-            selected = list(_selected_files(archive.job, manifest.trial_name))
+            directories, selected = _selected(archive.job, manifest.trial_name)
             if tuple(entry for entry, _ in selected) != manifest.files:
                 raise InputError(
                     'The selected trial files differ from their audited manifest.'
                 )
-            if (
-                tuple(_selected_directories(archive.job, manifest.trial_name))
-                != manifest.directories
-            ):
+            if directories != manifest.directories:
                 raise InputError(
                     'The selected trial directories differ from their audited manifest.'
                 )
@@ -800,10 +792,16 @@ def _selected_path(parts: tuple[str, ...], trial_name: str) -> bool:
     )
 
 
-def _selected_files(root: Path, trial_name: str) -> Iterator[tuple[FileEntry, bytes]]:
+def _selected(
+    root: Path, trial_name: str
+) -> tuple[tuple[str, ...], tuple[tuple[FileEntry, bytes], ...]]:
+    directories: list[str] = []
+    files: list[tuple[FileEntry, bytes]] = []
     for path in _selected_paths(root, trial_name):
+        relative = f'job/{path.relative_to(root).as_posix()}'
         mode = path.lstat().st_mode
         if stat.S_ISDIR(mode):
+            directories.append(relative)
             continue
         if stat.S_ISLNK(mode):
             git_mode: GitMode = '120000'
@@ -813,20 +811,17 @@ def _selected_files(root: Path, trial_name: str) -> Iterator[tuple[FileEntry, by
             content = path.read_bytes()
         else:
             raise InputError('Trial artifacts must be regular files or symlinks.')
-        yield (
-            FileEntry(
-                path=f'job/{path.relative_to(root).as_posix()}',
-                mode=git_mode,
-                sha256=sha256(content).hexdigest(),
-            ),
-            content,
+        files.append(
+            (
+                FileEntry(
+                    path=relative,
+                    mode=git_mode,
+                    sha256=sha256(content).hexdigest(),
+                ),
+                content,
+            )
         )
-
-
-def _selected_directories(root: Path, trial_name: str) -> Iterator[str]:
-    for path in _selected_paths(root, trial_name):
-        if not path.is_symlink() and path.is_dir():
-            yield f'job/{path.relative_to(root).as_posix()}'
+    return tuple(directories), tuple(files)
 
 
 def _selected_paths(root: Path, trial_name: str) -> Iterator[Path]:
@@ -834,27 +829,34 @@ def _selected_paths(root: Path, trial_name: str) -> Iterator[Path]:
         raise InputError('A trial name must be a single path component.')
     if root.is_symlink() or not root.is_dir():
         raise InputError('The source job must be a regular directory.')
-    paths = [
-        root / name
-        for name in JOB_FILES
-        if (root / name).exists() or (root / name).is_symlink()
-    ]
+    paths: list[Path] = []
+    for name in JOB_FILES:
+        entry = root / name
+        if entry.is_symlink() or entry.exists():
+            if not entry.is_symlink() and entry.is_dir():
+                raise InputError('Selected job and trial files cannot be directories.')
+            paths.append(entry)
     trial = root / trial_name
     if trial.is_symlink() or not trial.is_dir():
         raise InputError('The selected trial must be a regular directory.')
-    paths += [
-        trial / name
-        for name in TRIAL_FILES
-        if (trial / name).exists() or (trial / name).is_symlink()
-    ]
+    for name in TRIAL_FILES:
+        entry = trial / name
+        if entry.is_symlink() or entry.exists():
+            if not entry.is_symlink() and entry.is_dir():
+                raise InputError('Selected job and trial files cannot be directories.')
+            paths.append(entry)
     for name in TRIAL_DIRECTORIES:
         directory = trial / name
         if directory.is_symlink():
             raise InputError('A selected trial artifact directory cannot be a symlink.')
         if directory.exists():
+            if not directory.is_dir():
+                raise InputError(
+                    'A selected trial artifact directory must be a regular directory.'
+                )
             paths.append(directory)
             paths.extend(_walk(directory))
-    yield from sorted(paths)
+    yield from sorted(paths, key=lambda path: path.relative_to(root).as_posix())
 
 
 def _walk(root: Path) -> Iterator[Path]:

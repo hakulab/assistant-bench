@@ -225,7 +225,7 @@ class TestDriftedSystems:
         )
 
         drifted = jobs.drifted_systems(
-            VOTES, [self.CURRENT], [jobs.job_source(data_dir / 'jobs' / 'f' / 'job-1')]
+            [self.CURRENT], [jobs.job_source(data_dir / 'jobs' / 'f' / 'job-1')]
         )
 
         assert drifted == expected
@@ -251,7 +251,7 @@ class TestDriftedSystems:
             )
 
         drifted = jobs.drifted_systems(
-            VOTES, [small, large], [jobs.job_source(data_dir / 'jobs' / 'f' / 'job-1')]
+            [small, large], [jobs.job_source(data_dir / 'jobs' / 'f' / 'job-1')]
         )
 
         assert drifted == [
@@ -633,11 +633,11 @@ class TestRunJob:
         harbor.chmod(0o755)
         monkeypatch.setenv('STUB_HARBOR_EXIT_CODE', str(exit_code))
         environment = jobs.harbor_environment()
-        monkeypatch.setattr(
-            jobs,
-            'harbor_environment',
-            lambda: environment | {'STUB_HARBOR_EXIT_CODE': str(exit_code)},
-        )
+
+        def stub_environment(extra_vars: object = ()) -> dict[str, str]:
+            return environment | {'STUB_HARBOR_EXIT_CODE': str(exit_code)}
+
+        monkeypatch.setattr(jobs, 'harbor_environment', stub_environment)
         monkeypatch.setattr(sys, 'executable', str(directory / 'python'))
         return harbor
 

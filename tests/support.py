@@ -15,7 +15,14 @@ import textwrap
 import threading
 import tomllib
 from collections import defaultdict
-from collections.abc import AsyncGenerator, Generator, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager, closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -96,7 +103,7 @@ from assistant_bench.harnesses.endpoint import (
     KEY_FILE_VAR,
 )
 from assistant_bench.harnesses.generate import OUTPUT_FILE
-from assistant_bench.jobs import runnable_systems
+from assistant_bench.jobs import PluginSpec, runnable_systems
 from assistant_bench.outputs import Output
 from assistant_bench.paths import FAMILIES_DIR, data_dir
 from assistant_bench.runtime import RunContext
@@ -557,17 +564,20 @@ def run_host_job(
     config: JobConfig,
     *,
     log: Path | None = None,
-    plugin_context: Path | None = None,
+    plugin: PluginSpec | None = None,
+    extra_env_vars: Iterable[str] = (),
     source_root: Path | None = None,
 ) -> Path:
     """Replace only the Harbor subprocess, retaining its job and cloud plugin."""
-    assert plugin_context is not None
+    assert plugin is not None
+    assert plugin.import_path == 'assistant_bench.execution:ExecutionPlugin'
+    context_file = plugin.kwargs['context_file']
     if source_root is not None:
         assert (source_root / 'src' / 'assistant_bench').is_dir()
 
     async def run() -> None:
         job = await Job.create(config)
-        plugin = ExecutionPlugin(context_file=str(plugin_context))
+        loaded = ExecutionPlugin(context_file=context_file)
         result = JobResult(
             id=job.id,
             started_at=datetime.now(UTC),
@@ -575,10 +585,10 @@ def run_host_job(
             stats=JobStats(),
         )
         try:
-            await plugin.on_job_start(job)
+            await loaded.on_job_start(job)
             result = await job.run()
         finally:
-            await plugin.on_job_end(result)
+            await loaded.on_job_end(result)
 
     asyncio.run(run())
     return config.jobs_dir / config.job_name

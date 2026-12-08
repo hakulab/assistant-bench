@@ -292,7 +292,8 @@ def submitted(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> list[JobConfig
         job: JobConfig,
         *,
         log: Path | None = None,
-        plugin_context: Path | None = None,
+        plugin: jobs.PluginSpec | None = None,
+        extra_env_vars: object = (),
         source_root: Path | None = None,
     ) -> Path:
         configs.append(job)
@@ -867,7 +868,8 @@ class TestCheck:
             job: JobConfig,
             *,
             log: Path | None = None,
-            plugin_context: Path | None = None,
+            plugin: jobs.PluginSpec | None = None,
+            extra_env_vars: object = (),
             source_root: Path | None = None,
         ) -> Path:
             failed.append(job)
@@ -1107,7 +1109,8 @@ class TestRun:
             config: JobConfig,
             *,
             log: Path | None = None,
-            plugin_context: Path | None = None,
+            plugin: jobs.PluginSpec | None = None,
+            extra_env_vars: object = (),
             source_root: Path | None = None,
         ) -> Path:
             events.append(config.jobs_dir.name)
@@ -1587,7 +1590,8 @@ class TestRun:
             job: JobConfig,
             *,
             log: Path | None = None,
-            plugin_context: Path | None = None,
+            plugin: jobs.PluginSpec | None = None,
+            extra_env_vars: object = (),
             source_root: Path | None = None,
         ) -> Path:
             submitted.append(job)
@@ -1623,13 +1627,15 @@ class TestRun:
             job: JobConfig,
             *,
             log: Path | None = None,
-            plugin_context: Path | None = None,
+            plugin: jobs.PluginSpec | None = None,
+            extra_env_vars: tuple[str, ...] = (),
             source_root: Path | None = None,
         ) -> Path:
             run_host_job(
                 job,
                 log=log,
-                plugin_context=plugin_context,
+                plugin=plugin,
+                extra_env_vars=extra_env_vars,
                 source_root=source_root,
             )
             raise subprocess.CalledProcessError(3, 'harbor')

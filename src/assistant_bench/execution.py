@@ -21,7 +21,12 @@ from harbor.trial.hooks import TrialHookEvent
 from pydantic import BaseModel, ConfigDict
 
 from assistant_bench import jobs
-from assistant_bench.arena.d1 import connect, token as d1_token
+from assistant_bench.arena.d1 import (
+    ENV_FILE_VAR,
+    TOKEN_FILE_VAR,
+    connect,
+    token as d1_token,
+)
 from assistant_bench.artifacts import (
     ArtifactRepository,
     MaterializedTrial,
@@ -41,6 +46,16 @@ from assistant_bench.messages import InputError
 from assistant_bench.runtime import REPOSITORY_VAR, RunContext
 from assistant_bench.spend import Accounting, Entry
 from assistant_bench.state import Claim, Run, State
+
+
+_EXECUTION_PLUGIN = f'{__name__}:ExecutionPlugin'
+EXECUTION_ENV_VARS = (
+    'GH_TOKEN',
+    'GITHUB_TOKEN',
+    REPOSITORY_VAR,
+    TOKEN_FILE_VAR,
+    ENV_FILE_VAR,
+)
 
 
 class ExecutionInput(BaseModel):
@@ -85,7 +100,11 @@ def execute(
     failure: BaseException | None = None
     try:
         jobs.run_job(
-            config, log=log, plugin_context=path, source_root=context.public_root
+            config,
+            log=log,
+            plugin=jobs.PluginSpec(_EXECUTION_PLUGIN, {'context_file': str(path)}),
+            extra_env_vars=EXECUTION_ENV_VARS,
+            source_root=context.public_root,
         )
     except BaseException as error:
         failure = error

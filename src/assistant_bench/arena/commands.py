@@ -6,14 +6,13 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 import typer
-from pydantic import TypeAdapter, ValidationError
 
 from assistant_bench.arena import d1, publication, votes
 from assistant_bench.arguments import FamilyArgument, OptionalFamilyArgument
 from assistant_bench.database import Database
 from assistant_bench.families import Choice
-from assistant_bench.messages import InputError, code, count_of, error_lines
-from assistant_bench.outputs import Output, read_outputs
+from assistant_bench.messages import InputError, code, count_of
+from assistant_bench.outputs import Output, collection_system_names, read_outputs
 from assistant_bench.runtime import open_context
 from assistant_bench.state import State
 
@@ -53,17 +52,7 @@ def prepare(family: FamilyArgument, target: publication.VotingTarget) -> None:
         if generation.id is None:
             raise InputError(f'Family `{family}` has no sealed output collection.')
         metadata = context.state.collection(generation.id)
-        if metadata.system_names_json is None:
-            raise InputError(
-                f'Collection `{generation.id}` has no frozen system names. '
-                f'Collect `{family}` again before preparing a publication.'
-            )
-        try:
-            names = TypeAdapter(dict[str, str]).validate_json(
-                metadata.system_names_json
-            )
-        except ValidationError as error:
-            raise InputError(error_lines(error, 'Collection system names')) from error
+        names = collection_system_names(metadata)
         sources = context.closing_sources(generation.id)
         outputs = read_outputs(family, context.state, generation=generation)
         prepared = publication.prepare(

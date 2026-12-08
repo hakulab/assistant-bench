@@ -1055,6 +1055,7 @@ def voting_input(
     outputs = [output for _, cut in cuts for output in cut.inventory.outputs]
     counted: list[_CountedVote] = []
     receipts: dict[str, _CountedVote] = {}
+    ineligible = 0
     for store, cut in cuts:
         published = {output.key: output for output in cut.inventory.outputs}
         published_cases = {case.key: case for case in cut.inventory.cases}
@@ -1066,6 +1067,7 @@ def voting_input(
                 a, b = vote.publication.a, vote.publication.b
                 case = vote.publication.case
             if a is None or b is None or not _counts(vote, a, b):
+                ineligible += 1
                 continue
 
             row = _CountedVote(vote, f'{store}:{vote.actor}', a, b, case)
@@ -1150,7 +1152,7 @@ def voting_input(
         ordinary=ordinary,
         settlements=_settlements(outputs),
         outputs=tuple(_measurement(row, measured.get(row.key)) for row in outputs),
-        dropped=sum(len(cut.votes) + cut.excluded for _, cut in cuts) - len(counted),
+        dropped=sum(cut.excluded for _, cut in cuts) + ineligible,
         splits=tuple((case.key, case.split) for case in cases),
     )
 

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Literal, NamedTuple
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from assistant_bench.families import Family, Gate
 from assistant_bench.messages import InputError, count_of, error_lines, series
@@ -213,6 +213,22 @@ def read_outputs(
             f'{error_lines(error, f"Outputs of `{family}`")}\n'
             f'Run `uv run bench collect {family}` to rewrite it.'
         ) from error
+
+
+_SYSTEM_NAMES = TypeAdapter(dict[str, str])
+
+
+def collection_system_names(collection: Collection) -> dict[str, str]:
+    """Decode the frozen public system names recorded on a sealed collection."""
+    if collection.system_names_json is None:
+        raise InputError(
+            f'Collection `{collection.id}` has no frozen system names. '
+            f'Collect `{collection.family}` again before continuing.'
+        )
+    try:
+        return _SYSTEM_NAMES.validate_json(collection.system_names_json)
+    except ValidationError as error:
+        raise InputError(error_lines(error, 'Collection system names')) from error
 
 
 def write_outputs(

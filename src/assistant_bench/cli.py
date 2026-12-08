@@ -16,7 +16,6 @@ from uuid import uuid4
 import typer
 from dotenv import find_dotenv, load_dotenv
 from harbor.models.job.config import JobConfig
-from pydantic import TypeAdapter
 from typer.core import TyperGroup
 
 from assistant_bench import canaries, collection, execution, jobs, report
@@ -52,7 +51,13 @@ from assistant_bench.families import (
 from assistant_bench.harnesses import fingerprint
 from assistant_bench.harnesses.endpoint import SDK_HEADERS_VAR
 from assistant_bench.messages import InputError, code, count_of
-from assistant_bench.outputs import Output, pool_conflicts, read_outputs, tests_pass
+from assistant_bench.outputs import (
+    Output,
+    collection_system_names,
+    pool_conflicts,
+    read_outputs,
+    tests_pass,
+)
 from assistant_bench.runtime import (
     RunContext,
     implementation_revision,
@@ -81,7 +86,6 @@ from assistant_bench.tasks import (
 
 
 SYSTEMS_DOC = 'docs/guide/authoring.md#systems'
-HARBOR_DOC = 'docs/research/harbor.md#quirks-of-the-pinned-release'
 SYSTEM_RENAME_GUIDE = (
     'Assign a new family key in each affected family and keep the old alias '
     f'or table while other families list it, as `{SYSTEMS_DOC}` describes.'
@@ -326,7 +330,10 @@ def _run_families(
                 pending = context.reconcile_publications(scopes=[family.name])
                 if pending:
                     _echo_publications(pending)
-                else:
+                elif (
+                    failure is None
+                    or context.state.artifact_generation(family.name).artifacts
+                ):
                     context.refresh_sources(family)
                     _echo_conflicts(
                         family, _collect(family, systems, models, context).outputs
@@ -536,14 +543,19 @@ def _close_votes(family: str, identity: str) -> report.Report:
 
 def _close_tests(family: Family) -> report.Report:
     with open_context() as context:
+        pending = context.reconcile_publications(scopes=[family.name])
+        if pending:
+            urls = code([publication.url for publication in pending])
+            raise InputError(
+                f'Family `{family.name}` has pending artifact publications '
+                f'awaiting review at {urls}. Merge them before closing.'
+            )
         family = load_family(family.name, root=context.public_root / 'families')
         models, systems = _catalog(context.public_root)
         collected = _collect(family, systems, models, context)
         sources = context.closing_sources(collected.generation)
         metadata = context.state.collection(collected.generation)
-        if metadata.system_names_json is None:
-            raise InputError('The collection has no frozen public system names.')
-        names = TypeAdapter(dict[str, str]).validate_json(metadata.system_names_json)
+        names = collection_system_names(metadata)
         generation = context.state.collection_generation(collected.generation)
         close_round = (
             report.close_checkers
@@ -870,11 +882,7 @@ def _refuse_drift(family: Family, systems: list[System], context: RunContext) ->
             if system.name in frozen and frozen[system.name] != fingerprint(system)
         ]
     )
-    drifted = (
-        jobs.drifted_systems(family, checked, context.sources(family))
-        if checked
-        else []
-    )
+    drifted = jobs.drifted_systems(checked, context.sources(family)) if checked else []
     moved = _moved(frozen, systems)
     if not drifted and not moved:
         return

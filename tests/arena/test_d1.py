@@ -78,7 +78,9 @@ class TestConnect:
 
         def handle(request: httpx.Request) -> httpx.Response:
             requests.append(request)
-            return httpx.Response(200, json={'success': True, 'result': [{}]})
+            return httpx.Response(
+                200, json={'success': True, 'result': [{'success': True}]}
+            )
 
         client = httpx.Client
 

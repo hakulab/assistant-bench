@@ -386,7 +386,7 @@ class TestHarborEnvironment:
         for name, value in values.items():
             monkeypatch.setenv(name, value)
 
-        environment = jobs.harbor_environment()
+        environment = jobs.harbor_environment(('GH_TOKEN', 'GITHUB_TOKEN'))
 
         for name in (
             'PATH',

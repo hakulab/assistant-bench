@@ -18,6 +18,8 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    ValidationError,
+    field_validator,
     model_validator,
 )
 from scipy.stats import bootstrap
@@ -32,7 +34,7 @@ from assistant_bench.families import (
     Family,
     FamilyName,
 )
-from assistant_bench.messages import InputError
+from assistant_bench.messages import InputError, error_lines
 from assistant_bench.outputs import (
     Output,
     Verdict,
@@ -67,6 +69,13 @@ class PublicSystem(_Model):
 
     fingerprint: str | None
     """Configuration provenance, unknown when null."""
+
+    @field_validator('display_name')
+    @classmethod
+    def _non_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError('Public display names must contain text.')
+        return value
 
 
 class Distribution(_Model):
@@ -245,8 +254,8 @@ class SplitScoreDifference(_Model):
 class SplitDiagnostic(_Model):
     """Descriptive public-minus-held-out scores centered on the common field mean."""
 
-    public_cases: int
-    held_out_cases: int
+    public_cases: Annotated[int, Field(ge=0)]
+    held_out_cases: Annotated[int, Field(ge=0)]
     unavailable: ranking.SplitUnavailable | None
     scores: list[SplitScoreDifference]
 
@@ -303,13 +312,18 @@ class VotesResults(_Model):
     def validate_decision(self) -> VotesResults:
         match self.method:
             case ExpectedNetMethod():
+                if self.anchor != self.reference:
+                    raise ValueError('Net scores require the configured reference.')
                 if (
-                    self.anchor != self.reference
-                    or self.rules is not None
+                    self.rules is not None
                     or self.cutoffs is not None
                     or self.public_held_out is not None
+                    or self.length is not None
+                    or self.split_half_tau is not None
                 ):
-                    raise ValueError('Net scores require the configured reference.')
+                    raise ValueError(
+                        'Net scores cannot include Elo rules, cutoffs, or diagnostics.'
+                    )
                 if (
                     self.decision is not None
                     or any(
@@ -328,9 +342,9 @@ class VotesResults(_Model):
                     self.rules is None
                     or self.cutoffs is None
                     or self.public_held_out is None
-                    or (
-                        (self.decision is None)
-                        != any(row.interval is None for row in self.standings)
+                    or any(
+                        (row.interval is None) != (self.decision is None)
+                        for row in self.standings
                     )
                 ):
                     raise ValueError(
@@ -338,6 +352,9 @@ class VotesResults(_Model):
                     )
             case _:
                 assert_never(self.method)
+        categories = [board.category for board in self.categories]
+        if len(set(categories)) != len(categories):
+            raise ValueError('Categories must be unique.')
         if self.decision is not None:
             _validate_decision(self.decision, self.standings)
         return self
@@ -837,7 +854,7 @@ def _report(
 def write_report(report: Report) -> Path:
     path = REPORTS_DIR / report.family / f'{report.round}.json'
     if path.exists() and isinstance(report.results, VotesResults):
-        previous = Report.model_validate_json(path.read_text()).results
+        previous = _read_report(path).results
         if isinstance(previous, VotesResults) and type(previous.method) is not type(
             report.results.method
         ):
@@ -875,10 +892,17 @@ def reported_fingerprints(
     return frozen
 
 
+def _read_report(path: Path) -> Report:
+    try:
+        return Report.model_validate_json(path.read_text())
+    except ValidationError as error:
+        raise InputError(error_lines(error, f'Report `{path.name}`')) from error
+
+
 def _closed(family: str, root: Path) -> list[Report]:
     reports: list[Report] = []
     for path in sorted((root / family).glob('*.json')):
-        report = Report.model_validate_json(path.read_text())
+        report = _read_report(path)
         if report.family != family or report.round != path.stem:
             raise InputError(
                 f'Report `{path.name}` does not match its family and round path.'

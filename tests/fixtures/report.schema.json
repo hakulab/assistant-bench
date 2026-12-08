@@ -664,10 +664,12 @@
       "description": "Descriptive public-minus-held-out scores centered on the common field mean.",
       "properties": {
         "public_cases": {
+          "minimum": 0,
           "title": "Public Cases",
           "type": "integer"
         },
         "held_out_cases": {
+          "minimum": 0,
           "title": "Held Out Cases",
           "type": "integer"
         },

@@ -8,10 +8,11 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
 from harbor.job_diff import (
@@ -49,6 +50,7 @@ from assistant_bench.families import (
 from assistant_bench.harnesses import (
     HARNESSES,
     HOST_ENVIRONMENT,
+    INSTALLED_DOCKER_ENVIRONMENT,
     agent_kwargs,
     fingerprint,
 )
@@ -264,7 +266,6 @@ def runnable_systems(systems: Mapping[str, System]) -> dict[str, list[System]]:
 
 
 def drifted_systems(
-    family: Family,
     systems: list[System],
     sources: list[tuple[SourceJobConfig, Path]],
 ) -> list[tuple[str, str, str]]:
@@ -352,21 +353,20 @@ def job(
 def _environment(
     systems: list[System], source_root: Path | None = None
 ) -> trial_config.EnvironmentConfig:
-    if all(HARNESSES[system.harness].single_call for system in systems):
+    if systems and all(HARNESSES[system.harness].single_call for system in systems):
         return trial_config.EnvironmentConfig(
             import_path=HOST_ENVIRONMENT, kwargs={'auto_mounting': True}
         )
     if any(HARNESSES[system.harness].installed for system in systems):
+        overlay = (
+            source_root / 'src' / 'assistant_bench' / 'harnesses' / HOST_OVERLAY.name
+            if source_root is not None
+            else None
+        )
         return trial_config.EnvironmentConfig(
-            import_path='assistant_bench.harnesses.docker:InstalledDocker',
+            import_path=INSTALLED_DOCKER_ENVIRONMENT,
             extra_docker_compose=[
-                source_root
-                / 'src'
-                / 'assistant_bench'
-                / 'harnesses'
-                / HOST_OVERLAY.name
-                if source_root is not None
-                else HOST_OVERLAY
+                overlay if overlay is not None and overlay.is_file() else HOST_OVERLAY
             ],
         )
     return trial_config.EnvironmentConfig(type=EnvironmentType.DOCKER)
@@ -671,11 +671,20 @@ def job_path(config: JobConfig) -> Path:
     return config.jobs_dir / config.job_name
 
 
+@dataclass(frozen=True)
+class PluginSpec:
+    """Harbor job plugin import path and string keyword arguments."""
+
+    import_path: str
+    kwargs: Mapping[str, str] = field(default_factory=dict[str, str])
+
+
 def run_job(
     config: JobConfig,
     *,
     log: Path | None = None,
-    plugin_context: Path | None = None,
+    plugin: PluginSpec | None = None,
+    extra_env_vars: Iterable[str] = (),
     source_root: Path | None = None,
 ) -> Path:
     """Run the job with the Harbor CLI and return the job directory.
@@ -690,12 +699,17 @@ def run_job(
         Harbor exited with an error.
     """
     harbor = Path(sys.executable).with_name('harbor')
+    installed_harnesses: dict[str, InstalledHarness] = {
+        harness.import_path: cast(InstalledHarness, name)
+        for name, harness in HARNESSES.items()
+        if harness.installed
+    }
     installed: set[tuple[InstalledHarness, str]] = set()
     for agent in config.agents:
-        if agent.import_path == 'assistant_bench.harnesses.installed:ClaudeCode':
-            installed.add(('claude-code', agent.kwargs['version']))
-        elif agent.import_path == 'assistant_bench.harnesses.installed:Codex':
-            installed.add(('codex', agent.kwargs['version']))
+        if agent.import_path in installed_harnesses:
+            installed.add(
+                (installed_harnesses[agent.import_path], agent.kwargs['version'])
+            )
     if installed:
         asyncio.run(check_local_context())
         architecture = subprocess.check_output(
@@ -709,21 +723,19 @@ def run_job(
         file.write(config.model_dump_json())
         file.close()
         command: list[str | Path] = [harbor, 'run', '--config', file.name, '--yes']
-        if plugin_context is not None:
-            command += [
-                '--plugin',
-                'assistant_bench.execution:ExecutionPlugin',
-                '--plugin-kwarg',
-                f'context_file={plugin_context}',
-            ]
-        environment = harbor_environment()
+        if plugin is not None:
+            command += ['--plugin', plugin.import_path]
+            for key, value in plugin.kwargs.items():
+                command += ['--plugin-kwarg', f'{key}={value}']
+        environment = harbor_environment(extra_env_vars)
         if source_root is not None:
             environment['PYTHONPATH'] = str(source_root / 'src')
         if log is None:
             subprocess.run(command, check=True, env=environment)
         else:
             log.parent.mkdir(parents=True, exist_ok=True)
-            with log.open('w') as output:
+            fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w') as output:
                 os.fchmod(output.fileno(), 0o600)
                 subprocess.run(
                     command,
@@ -736,7 +748,7 @@ def run_job(
     return job_path(config)
 
 
-def harbor_environment() -> dict[str, str]:
+def harbor_environment(extra_vars: Iterable[str] = ()) -> dict[str, str]:
     """Return the host tools and file-backed endpoint settings Harbor needs."""
     names = {
         'PATH',
@@ -744,13 +756,9 @@ def harbor_environment() -> dict[str, str]:
         'USER',
         'TMPDIR',
         'LANG',
-        'GH_TOKEN',
-        'GITHUB_TOKEN',
         'BENCH_DATA_DIR',
-        'BENCH_DATA_REPOSITORY',
-        'BENCH_D1_TOKEN_FILE',
-        'BENCH_D1_ENV_FILE',
         *ENDPOINT_VARS,
+        *extra_vars,
     }
     return {
         name: value
