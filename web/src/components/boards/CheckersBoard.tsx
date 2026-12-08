@@ -60,7 +60,7 @@ export function CheckersBoard({ round: { systems, results } }: { round: Checkers
               <TableHead>System</TableHead>
               <TableHead numeric>Pass rate</TableHead>
               <TableHead numeric>
-                <Hint term={terms.passInterval} />
+                <Hint term={terms.casePassInterval} />
               </TableHead>
               <TableHead numeric className={wide}>
                 Cases

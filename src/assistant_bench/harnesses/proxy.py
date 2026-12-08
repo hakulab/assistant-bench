@@ -28,9 +28,7 @@ type ProxyApi = Literal['anthropic-messages', 'openai-responses']
 _REQUEST = TypeAdapter(dict[str, Any])
 
 
-class _FrameDecoder(SSEDecoder):
-    def frames(self, chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
-        return self._aiter_chunks(chunks)
+# ── Proxy ──
 
 
 @dataclass(frozen=True)
@@ -78,12 +76,12 @@ async def connect(
                     status=upstream.status_code,
                     headers=response_headers,
                 )
-                await response.prepare(request)
 
                 admission_id = upstream.request.extensions.get(REQUEST_ID)
                 admitted = admission_id if isinstance(admission_id, str) else None
                 if is_event_stream(upstream):
                     await _forward_event_stream(
+                        request,
                         upstream,
                         response,
                         api=api,
@@ -92,6 +90,7 @@ async def connect(
                         calls=calls,
                     )
                 else:
+                    await response.prepare(request)
                     await _forward_body(
                         upstream,
                         response,
@@ -114,6 +113,14 @@ async def connect(
             yield Connection(f'http://host.docker.internal:{port}', token, calls)
         finally:
             await runner.cleanup()
+
+
+# ── Forwarding ──
+
+
+class _FrameDecoder(SSEDecoder):
+    def frames(self, chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+        return self._aiter_chunks(chunks)
 
 
 async def _validate_request(
@@ -164,6 +171,7 @@ def _upstream_request(
 
 
 async def _forward_event_stream(
+    request: web.Request,
     upstream: httpx2.Response,
     response: web.StreamResponse,
     *,
@@ -177,6 +185,7 @@ async def _forward_event_stream(
     message: dict[str, Any] = {}
     decoder = _FrameDecoder()
     try:
+        await response.prepare(request)
         async for frame in decoder.frames(upstream.aiter_bytes()):
             for event in decoder.iter_bytes(iter([frame])):
                 if not event.data or event.data == '[DONE]':

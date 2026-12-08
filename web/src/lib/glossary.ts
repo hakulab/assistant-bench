@@ -104,6 +104,11 @@ export const terms = {
     definition:
       'The range of pass rates on new tasks like these that the results support, from an exact Clopper-Pearson interval over tasks. More trials of the same tasks cannot narrow it.',
   },
+  casePassInterval: {
+    term: '95% interval',
+    definition:
+      'The range of pass rates on new cases like these that the results support, from an exact Clopper-Pearson interval over cases.',
+  },
   tasks: {
     term: 'Tasks',
     definition: 'The tasks the system ran, which set how wide its interval is.',

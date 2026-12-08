@@ -48,7 +48,7 @@ from assistant_bench.state import Claim, Run, State
 
 
 _EXECUTION_PLUGIN = f'{__name__}:ExecutionPlugin'
-EXECUTION_ENV_VARS = (
+_EXECUTION_ENV_VARS = (
     'GH_TOKEN',
     'GITHUB_TOKEN',
     REPOSITORY_VAR,
@@ -105,7 +105,7 @@ def execute(
             config,
             log=log,
             plugin=jobs.PluginSpec(_EXECUTION_PLUGIN, {'context_file': str(path)}),
-            extra_env_vars=EXECUTION_ENV_VARS,
+            extra_env_vars=_EXECUTION_ENV_VARS,
             source_root=context.public_root,
         )
     except BaseException as error:

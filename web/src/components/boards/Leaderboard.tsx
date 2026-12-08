@@ -38,6 +38,8 @@ import {
 import { terms, type Term } from '@/lib/glossary';
 import type { PassRate, ScoreInterval, Standing } from '@/lib/report';
 
+const DEFAULT_SORTING: SortingState = [{ id: 'score', desc: true }];
+
 /** Score fields belong to the selected overall or category fit. */
 export interface LeaderboardRow {
   system: string;
@@ -323,17 +325,22 @@ export function Leaderboard({
     gateFailures,
   ]);
 
-  const defaultSorting: SortingState = [{ id: 'score', desc: true }];
-  const [sorting, setSorting] = useState<SortingState>(defaultSorting);
-  const activeSorting =
-    !ranked && sorting.some((item) => item.id === 'rank') ? defaultSorting : sorting;
+  const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING);
+  const normalizeSorting = (current: SortingState) =>
+    !ranked && current.some((item) => item.id === 'rank') ? DEFAULT_SORTING : current;
+  const activeSorting = normalizeSorting(sorting);
 
   const table = useTable({
     features,
     columns,
     data: rows,
     state: { sorting: activeSorting },
-    onSortingChange: setSorting,
+    onSortingChange: (updater) => {
+      setSorting((prev) => {
+        const base = normalizeSorting(prev);
+        return typeof updater === 'function' ? updater(base) : updater;
+      });
+    },
   });
 
   return (

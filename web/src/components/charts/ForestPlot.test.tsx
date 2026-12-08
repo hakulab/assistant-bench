@@ -43,10 +43,11 @@ describe('forestPlotOptions', () => {
 
     const points = [...svg.querySelectorAll('g[aria-label="dot"] circle')];
 
-    expect(points.map((point) => point.getAttribute('fill'))).toEqual([
-      'var(--background)',
-      'var(--background)',
-    ]);
+    expect(
+      points.map(
+        (point) => point.getAttribute('fill') ?? point.parentElement?.getAttribute('fill'),
+      ),
+    ).toEqual(['var(--background)', 'var(--background)']);
   });
 
   test('draws a score below the axis start as an arrowhead on the start gridline, with its score past the arrowhead', () => {

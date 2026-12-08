@@ -273,7 +273,6 @@ export function useVoteSession() {
   /** Reloads the family's pair with the tab's draft, as after a failure or an admission. */
   const reconnect = () => {
     if (family !== undefined) {
-      setError(null);
       void act(() => load(family, { restore: true, afterVote: nextPairFailure !== null }));
     }
   };

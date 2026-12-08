@@ -224,7 +224,9 @@ export function VoteApp() {
     if (family !== undefined) {
       return (
         <Screen title={nextPairFailure === null ? 'Connecting to voting' : 'Vote saved'}>
-          {sitekey === null && error === null && <p role="status">Checking your browser...</p>}
+          {nextPairFailure === null && sitekey === null && error === null && (
+            <p role="status">Checking your browser...</p>
+          )}
           <ErrorAlert error={error} />
           <div className="flex flex-col items-start gap-2">{recovery}</div>
         </Screen>

@@ -167,6 +167,8 @@ const testsResults = z.strictObject({
   decision,
 });
 
+// ── Checkers Results ──
+
 const checkRule = z.enum(checkRules);
 
 const checkersStanding = z.strictObject({

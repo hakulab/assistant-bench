@@ -27,7 +27,7 @@ from tenacity import stop_after_attempt
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import AccountingError, current_trial
 from assistant_bench.harnesses.endpoint import Endpoint, preflight
-from assistant_bench.harnesses.messages import MessagesLLM
+from assistant_bench.harnesses.messages import MessagesLLM, MessageStreamError
 from assistant_bench.harnesses.native import (
     NativeChat,
     NativeCompletionError,
@@ -48,33 +48,14 @@ _RESPONSE = TypeAdapter(dict[str, Any])
 _guard_terminal: ContextVar[bool] = ContextVar('_guard_terminal', default=False)
 
 
-class _TerminalError(BaseException):
-    """Carry terminal errors past Harbor's broad `except Exception` handlers."""
-
-    def __init__(self, error: NativeCompletionError | AccountingError) -> None:
-        super().__init__(error)
-        self.error = error
+# ── Options ──
 
 
-async def _propagate_terminal[T](operation: Awaitable[T]) -> T:
-    if _guard_terminal.get():
-        return await operation
-    token = _guard_terminal.set(True)
-    try:
-        return await operation
-    except _TerminalError as wrapped:
-        raise wrapped.error from None
-    finally:
-        _guard_terminal.reset(token)
+class TerminusOptions(Terminus2Options, Labels, ApiOptions):
+    pass
 
 
-async def _guard_call[T](operation: Awaitable[T]) -> T:
-    try:
-        return await operation
-    except (NativeCompletionError, AccountingError) as error:
-        if _guard_terminal.get():
-            raise _TerminalError(error) from None
-        raise
+# ── LLM Adapters ──
 
 
 class _TerminusMessagesLLM(MessagesLLM):
@@ -103,10 +84,6 @@ class _TerminusResponsesLLM(ResponsesLLM):
         return await _guard_call(
             super().call(prompt, message_history, logging_path, **kwargs)
         )
-
-
-class TerminusOptions(Terminus2Options, Labels, ApiOptions):
-    pass
 
 
 class ChatCompletionsLLM(LiteLLM):
@@ -180,6 +157,9 @@ class ChatCompletionsLLM(LiteLLM):
         """Use original SDK counters before LiteLLM fills absent values."""
         usage = MeasuredUsage.from_details(self.calls[-1]) if self.calls else None
         return usage.harbor if usage is not None else None
+
+
+# ── Agent ──
 
 
 class Terminus(Terminus2):
@@ -384,3 +364,54 @@ class Terminus(Terminus2):
                 context.metadata['attempts'] = llm.attempts
             calls = llm.calls
             record_calls(context, calls)
+
+
+# ── Terminal Error Propagation ──
+
+
+class _TerminalError(BaseException):
+    """Carry terminal errors past Harbor's broad `except Exception` handlers."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__(error)
+        self.error = error
+
+
+async def _propagate_terminal[T](operation: Awaitable[T]) -> T:
+    if _guard_terminal.get():
+        return await operation
+    token = _guard_terminal.set(True)
+    try:
+        return await operation
+    except _TerminalError as wrapped:
+        raise wrapped.error from None
+    finally:
+        _guard_terminal.reset(token)
+
+
+async def _guard_call[T](operation: Awaitable[T]) -> T:
+    try:
+        return await operation
+    except Exception as error:
+        if _guard_terminal.get() and _is_terminal(error):
+            raise _TerminalError(error) from None
+        raise
+
+
+def _is_terminal(error: BaseException) -> bool:
+    seen: set[int] = set()
+    stack: list[BaseException] = [error]
+    while stack:
+        current = stack.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(
+            current, NativeCompletionError | MessageStreamError | AccountingError
+        ):
+            return True
+        if current.__cause__ is not None:
+            stack.append(current.__cause__)
+        if current.__context__ is not None:
+            stack.append(current.__context__)
+    return False

@@ -1,5 +1,9 @@
-const whole = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
-const percent = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 0 });
+const whole = new Intl.NumberFormat('en', { maximumFractionDigits: 0, signDisplay: 'negative' });
+const percent = new Intl.NumberFormat('en', {
+  style: 'percent',
+  maximumFractionDigits: 0,
+  signDisplay: 'negative',
+});
 
 const cost = new Intl.NumberFormat('en', {
   style: 'currency',
@@ -14,7 +18,11 @@ const seconds = new Intl.NumberFormat('en', {
   maximumFractionDigits: 1,
 });
 
-const tau = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const tau = new Intl.NumberFormat('en', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  signDisplay: 'negative',
+});
 const bias = new Intl.NumberFormat('en', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const penalty = new Intl.NumberFormat('en', { maximumSignificantDigits: 21 });
 

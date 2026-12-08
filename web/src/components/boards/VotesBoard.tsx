@@ -138,7 +138,15 @@ function scatterPoints(rows: LeaderboardRow[], x: (standing: Standing) => number
   });
 }
 
-function RoundSummary({ round, lengthBias }: { round: VotesReport; lengthBias: Term }) {
+function RoundSummary({
+  round,
+  names,
+  lengthBias,
+}: {
+  round: VotesReport;
+  names: SystemNames;
+  lengthBias: Term;
+}) {
   const { results } = round;
   const { length } = results;
   const net = isNetMethod(results.method);
@@ -215,7 +223,7 @@ function RoundSummary({ round, lengthBias }: { round: VotesReport; lengthBias: T
                 <TableBody>
                   {results.public_held_out.scores.map((row) => (
                     <TableRow key={row.system}>
-                      <TableCell>{systemName(reportNames(round.systems), row.system)}</TableCell>
+                      <TableCell>{systemName(names, row.system)}</TableCell>
                       <TableCell numeric>{formatScore(row.difference)}</TableCell>
                       <TableCell numeric>
                         {formatScore(row.interval.lower)} to {formatScore(row.interval.upper)}
@@ -321,7 +329,7 @@ export function VotesBoard({ base, round, labels }: VotesBoardProps) {
     <div className={stack}>
       {filter && <Filter {...filter} />}
 
-      <RoundSummary round={round} lengthBias={labels.lengthBias} />
+      <RoundSummary round={round} names={names} lengthBias={labels.lengthBias} />
 
       <div className="flex flex-col gap-4">
         {net && (

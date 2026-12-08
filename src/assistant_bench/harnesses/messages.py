@@ -15,7 +15,7 @@ from pydantic import TypeAdapter
 
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import REQUEST_ID, current_trial
-from assistant_bench.harnesses.endpoint import receipt
+from assistant_bench.harnesses.endpoint import receipt, request_id
 from assistant_bench.harnesses.native import (
     ITEMS_KEY,
     NativeCompletionError,
@@ -151,7 +151,9 @@ async def request_messages(
             else omit,
         ) as stream:
             streaming = True
-            result.request_id = stream.request_id
+            result.request_id = request_id(
+                'anthropic-messages', stream.response.headers
+            )
             async for event in stream:
                 if event.type == 'message_start':
                     result.message = event.message
@@ -175,7 +177,7 @@ async def request_messages(
                             if result.message is not None
                             else None,
                             stream.response.status_code,
-                            stream.request_id,
+                            request_id('anthropic-messages', stream.response.headers),
                         ),
                     )
                     stopped = True

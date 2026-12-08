@@ -16,6 +16,9 @@ _count = TypeAdapter(Annotated[int, Field(strict=True, ge=0)])
 _reported = TypeAdapter(dict[str, Any])
 
 
+# ── Measured Usage ──
+
+
 @dataclass(frozen=True)
 class MeasuredUsage:
     input_tokens: int
@@ -87,15 +90,7 @@ def combined_usage(responses: Sequence[MeasuredUsage | None]) -> MeasuredUsage |
     )
 
 
-def merge_messages_usage(
-    current: Mapping[str, Any], delta: Mapping[str, Any]
-) -> dict[str, Any]:
-    """Merge partial input counters and require the delta's output count."""
-    merged = dict(current) | {
-        key: value for key, value in delta.items() if value is not None
-    }
-    merged['output_tokens'] = delta.get('output_tokens')
-    return merged
+# ── Streaming Usage ──
 
 
 @dataclass
@@ -110,7 +105,13 @@ class MessagesUsage:
         self.final = False
 
     def delta(self, usage: BaseModel | Mapping[str, Any] | None) -> None:
-        self.current = merge_messages_usage(self.current, _usage_mapping(usage))
+        """Merge partial input counters and require the delta's output count."""
+        delta = _usage_mapping(usage)
+        merged = dict(self.current) | {
+            key: value for key, value in delta.items() if value is not None
+        }
+        merged['output_tokens'] = delta.get('output_tokens')
+        self.current = merged
         self.final = True
 
     @property
@@ -122,6 +123,9 @@ def _usage_mapping(usage: BaseModel | Mapping[str, Any] | None) -> Mapping[str, 
     if isinstance(usage, BaseModel):
         return usage.model_dump(mode='json', exclude_unset=True)
     return usage or {}
+
+
+# ── Recording and Parsing ──
 
 
 def measure(api: Api, reported: object) -> dict[str, Any]:
@@ -242,6 +246,9 @@ def measured_usage(api: Api, reported: object) -> MeasuredUsage | None:
         )
     except ValidationError:
         return None
+
+
+# ── Attempt Record ──
 
 
 class Attempt(BaseModel):

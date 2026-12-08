@@ -22,12 +22,6 @@ _MARKDOWN = MarkdownIt('commonmark')
 MARKDOWN_FENCES = frozenset({'markdown', 'md'})
 PROSE_FENCES = MARKDOWN_FENCES | frozenset({'text', 'txt'})
 
-
-def is_prose_fence(token: Token, fences: AbstractSet[str] = PROSE_FENCES) -> bool:
-    """Return whether a Markdown token is a fenced block with a prose info language."""
-    return token.type == 'fence' and (token.info.split() or [''])[0].lower() in fences
-
-
 # A URL, which ends at whitespace, Han characters, or Chinese punctuation.
 _URL = re.compile(f'https?://[^\\s{hanzi.characters}{re.escape(hanzi.punctuation)}]+')
 # A comment to the line's end, opened by `#` and whitespace or by `//` at line
@@ -170,6 +164,11 @@ def _collect(prose: _Prose, markdown: str) -> None:
                 prose.data(match.group(1))
             for match in _BLOCK_COMMENT.finditer(token.content):
                 prose.data(''.join(match.groups('')))
+
+
+def is_prose_fence(token: Token, fences: AbstractSet[str] = PROSE_FENCES) -> bool:
+    """Return whether a Markdown token is a fenced block with a prose info language."""
+    return token.type == 'fence' and (token.info.split() or [''])[0].lower() in fences
 
 
 def traditional_characters(text: str, source: str) -> list[str]:

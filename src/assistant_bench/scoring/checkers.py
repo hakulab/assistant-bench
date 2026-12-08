@@ -54,7 +54,7 @@ def evaluate(context: CheckContext, text: str | None, *, completed: bool) -> Che
         line
         for _, tokens in documents
         for token in tokens
-        if token.type in {'fence', 'code_block'}
+        if token.type in {'fence', 'code_block'} and not is_prose_fence(token, fences)
         for line in token.content.splitlines()
     ]
     has_content = any(span.strip() for span in prose) or (

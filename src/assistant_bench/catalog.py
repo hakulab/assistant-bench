@@ -203,7 +203,7 @@ class System(SystemIdentity):
 
 
 def format_system_label(name: str, condition: str | None = None) -> str:
-    """Format a backticked system identifier and optional non-default condition."""
+    """Format a backticked system identifier and optional condition."""
     label = f'`{name}`'
     return label if condition is None else f'{label} (condition `{condition}`)'
 

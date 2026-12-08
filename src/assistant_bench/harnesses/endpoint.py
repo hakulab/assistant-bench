@@ -64,6 +64,9 @@ _headers = TypeAdapter(dict[str, str], config=ConfigDict(hide_input_in_errors=Tr
 _AUTH_HEADERS = frozenset(('authorization', 'proxy-authorization', 'x-api-key'))
 
 
+# ── Configuration ──
+
+
 class HeaderSettings(BaseModel):
     """Configured headers and the explicit boundary for confidential values."""
 
@@ -211,6 +214,9 @@ class Endpoint(HeaderSettings):
         )
 
 
+# ── HTTP Client ──
+
+
 type _TraceCallback = Callable[
     [str, dict[str, object]], Coroutine[object, object, None]
 ]
@@ -317,8 +323,8 @@ class _Client(httpx2.AsyncClient):
         try:
             return await super().send(request, **kwargs)
         except BaseException as error:
-            request_id = request.extensions.get(REQUEST_ID)
-            if isinstance(request_id, str):
+            admission_id = request.extensions.get(REQUEST_ID)
+            if isinstance(admission_id, str):
                 recorder = self._accounting()
                 trace = request.extensions.get('trace')
                 if isinstance(trace, _DispatchTrace) and trace.proves_no_dispatch(
@@ -326,7 +332,7 @@ class _Client(httpx2.AsyncClient):
                 ):
                     try:
                         await recorder.confirm(
-                            request_id,
+                            admission_id,
                             NotDispatched(api=self._api, reason='connect_timeout'),
                         )
                     except AccountingError as accounting_error:
@@ -334,6 +340,9 @@ class _Client(httpx2.AsyncClient):
                 else:
                     await recorder.uncertain()
             raise
+
+
+# ── Receipts and Preflight ──
 
 
 def _parse_headers(value: str | bytes) -> dict[str, str]:

@@ -23,10 +23,9 @@ import { formatCountOf, formatScore } from '@/lib/format';
 import type { CategoryStanding } from '@/lib/report';
 
 interface ForestDatum {
-  y: string | number;
+  y: string;
   score: number;
   clipped: Clipped;
-  preliminary: boolean;
 }
 
 export interface ForestPlotRow {
@@ -77,8 +76,8 @@ function forestMarks(data: ForestDatum[], [start]: [number, number]): Plot.Marki
         x: (datum: ForestDatum) => datum.clipped.score,
         y: 'y',
         r: 6,
-        fill: (datum: ForestDatum) => (datum.preliminary ? SURFACE : SERIES),
-        stroke: (datum: ForestDatum) => (datum.preliminary ? SERIES : SURFACE),
+        fill: SURFACE,
+        stroke: SERIES,
         strokeWidth: 2,
       },
     ),
@@ -127,7 +126,6 @@ export function forestPlotOptions(
     y: label,
     score: refit.score,
     clipped: clip(refit, domain),
-    preliminary: true,
     refit,
   }));
 
@@ -168,7 +166,7 @@ export function forestPlotOptions(
           x: (datum: (typeof data)[number]) => datum.clipped.score,
           y: 'y',
           title: ({ y, refit }: (typeof data)[number]) =>
-            `${String(y)}\n${formatScore(refit.score)}\n${formatCountOf(refit.votes, 'vote')}`,
+            `${y}\n${formatScore(refit.score)}\n${formatCountOf(refit.votes, 'vote')}`,
         }),
       ),
     ],
