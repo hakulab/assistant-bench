@@ -381,12 +381,14 @@ async def _propagate_terminal[T](operation: Awaitable[T]) -> T:
     if _guard_terminal.get():
         return await operation
     token = _guard_terminal.set(True)
+    terminal: Exception | None = None
     try:
         return await operation
     except _TerminalError as wrapped:
-        raise wrapped.error from None
+        terminal = wrapped.error
     finally:
         _guard_terminal.reset(token)
+    raise terminal
 
 
 async def _guard_call[T](operation: Awaitable[T]) -> T:

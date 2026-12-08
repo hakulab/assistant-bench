@@ -1841,9 +1841,25 @@ class TestTerminus:
                 finally:
                     await agent.close()
 
-            with pytest.raises(expected):
+            with pytest.raises(expected) as raised:
                 asyncio.run(run())
 
+            chain: list[BaseException] = []
+            seen: set[int] = set()
+            pending: list[BaseException] = [raised.value]
+            while pending:
+                current = pending.pop()
+                if id(current) in seen:
+                    continue
+                seen.add(id(current))
+                chain.append(current)
+                if current.__cause__ is not None:
+                    pending.append(current.__cause__)
+                if current.__context__ is not None:
+                    pending.append(current.__context__)
+            assert all(type(item).__name__ != '_TerminalError' for item in chain)
+            if scenario == 'accounting':
+                assert any(isinstance(item, AccountingError) for item in chain)
             assert len(endpoint.requests) == (0 if scenario == 'accounting' else 1)
 
         def test_uses_the_configured_ca_and_local_address_for_native_calls(
