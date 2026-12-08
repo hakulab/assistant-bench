@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, assert_never
 
 from pydantic import (
     AfterValidator,
@@ -225,6 +225,7 @@ _SETTINGS = TypeAdapter[Settings](Settings)
 
 
 type CaseSource = Literal['synthetic', 'public', 'transcript', 'held-out']
+type CaseSplit = Literal['public', 'held-out', 'private']
 
 type CheckRule = Literal[
     'ellipsis',
@@ -400,41 +401,49 @@ def _check_source_settings(family: Family) -> None:
     settings = family.settings
     prefix = f'Family `{family.name}`'
     if family.source == 'cases':
-        if not isinstance(settings, (VotesSettings, CheckersSettings)):
-            raise InputError(
-                f'{prefix}: score a `cases.toml` family by `votes`, since only '
-                'a `tasks/` family has tests.'
-            )
-        if settings.harness is not None:
-            raise InputError(
-                f'{prefix}: a `cases.toml` family runs every system as `generate`, '
-                'so remove `harness`.'
-            )
-
-        if isinstance(settings, VotesSettings) and settings.render == 'diff':
-            raise InputError(
-                f'{prefix}: a `cases.toml` family yields replies, so set `render` '
-                'to `"text"` or `"html"`.'
-            )
+        match settings:
+            case TaskTestsSettings():
+                raise InputError(
+                    f'{prefix}: score a `cases.toml` family by `votes` or '
+                    '`checkers`, since only a `tasks/` family has tests.'
+                )
+            case VotesSettings() | CheckersSettings() if settings.harness is not None:
+                raise InputError(
+                    f'{prefix}: a `cases.toml` family runs every system as '
+                    '`generate`, so remove `harness`.'
+                )
+            case VotesSettings() if settings.render == 'diff':
+                raise InputError(
+                    f'{prefix}: a `cases.toml` family yields replies, so set `render` '
+                    'to `"text"` or `"html"`.'
+                )
+            case VotesSettings() | CheckersSettings():
+                pass
+            case _:
+                assert_never(settings)
         return
 
-    if isinstance(settings, CheckersSettings):
-        raise InputError(f'{prefix}: `checkers` requires a `cases.toml` family.')
-
-    if isinstance(settings, VotesSettings):
-        gate_keys = [
-            key for key in ('language', 'gates') if key in settings.model_fields_set
-        ]
-        if gate_keys:
-            raise InputError(
-                f"{prefix}: a `tasks/` family's tests are its only gate, so remove "
-                f'{code(gate_keys)}.'
-            )
-        if settings.render != 'diff':
-            raise InputError(
-                f'{prefix}: a `tasks/` family scored by `votes` yields diffs, so set '
-                '`render = "diff"`.'
-            )
+    match settings:
+        case CheckersSettings():
+            raise InputError(f'{prefix}: `checkers` requires a `cases.toml` family.')
+        case VotesSettings():
+            gate_keys = [
+                key for key in ('language', 'gates') if key in settings.model_fields_set
+            ]
+            if gate_keys:
+                raise InputError(
+                    f"{prefix}: a `tasks/` family's tests are its only gate, so remove "
+                    f'{code(gate_keys)}.'
+                )
+            if settings.render != 'diff':
+                raise InputError(
+                    f'{prefix}: a `tasks/` family scored by `votes` yields diffs, so '
+                    'set `render = "diff"`.'
+                )
+        case TaskTestsSettings():
+            pass
+        case _:
+            assert_never(settings)
 
     if settings.systems and settings.harness is None:
         raise InputError(
@@ -461,10 +470,17 @@ def load_cases(family: Family, *, private_root: Path | None = None) -> list[Case
         if family.source == 'tasks'
         else _case_entries(family, private_root)
     )
+    match family.settings:
+        case CheckersSettings():
+            needs_checks = True
+        case VotesSettings() | TaskTestsSettings():
+            needs_checks = False
+        case _:
+            assert_never(family.settings)
     cases: dict[str, Case] = {}
     locations: dict[str, str] = {}
     for location, case in entries:
-        if isinstance(family.settings, CheckersSettings) != (case.checks is not None):
+        if needs_checks != (case.checks is not None):
             raise InputError(
                 f'Family `{family.name}`: case `{case.id}` needs scoring context '
                 'exactly when its scorer is `checkers`.'

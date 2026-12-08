@@ -12,11 +12,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import assert_never, cast
 from uuid import UUID
 
 from harbor.job_diff import (
     DiffAction,
+    JobDiffResult,
     SourceTrial,
     compare_job_trials,
     load_source_trials,
@@ -42,6 +43,8 @@ from assistant_bench.catalog import (
 from assistant_bench.families import (
     CheckersSettings,
     Family,
+    TaskTestsSettings,
+    VotesSettings,
     case_task,
     family_names,
     load_cases,
@@ -171,21 +174,27 @@ def check_systems(family: Family, systems: list[System]) -> None:
         that it cannot send.
     """
     check_harness(family)
-    if isinstance(family.settings, CheckersSettings):
-        by_name = {system.name: system for system in systems}
-        fields = SystemIdentity.model_fields.keys() - {'prompt'}
-        for pair in family.settings.pairs:
-            bare, instructed = by_name[pair.bare], by_name[pair.prompted]
-            if (
-                bare.prompt is not None
-                or instructed.prompt is None
-                or bare.model_dump(include=fields)
-                != instructed.model_dump(include=fields)
-            ):
-                raise InputError(
-                    f'Family `{family.name}`: `{pair.bare}` and `{pair.prompted}` '
-                    'must differ only by the added prompt and public labels.'
-                )
+    match family.settings:
+        case CheckersSettings():
+            by_name = {system.name: system for system in systems}
+            fields = SystemIdentity.model_fields.keys() - {'prompt'}
+            for pair in family.settings.pairs:
+                bare, instructed = by_name[pair.bare], by_name[pair.prompted]
+                if (
+                    bare.prompt is not None
+                    or instructed.prompt is None
+                    or bare.model_dump(include=fields)
+                    != instructed.model_dump(include=fields)
+                ):
+                    raise InputError(
+                        f'Family `{family.name}`: `{pair.bare}` and '
+                        f'`{pair.prompted}` must differ only by the added prompt '
+                        'and public labels.'
+                    )
+        case VotesSettings() | TaskTestsSettings():
+            pass
+        case _:
+            assert_never(family.settings)
     for system in family_systems(family, systems):
         harness = HARNESSES[system.harness]
         if family.source != 'tasks' and not harness.single_call:
@@ -645,6 +654,29 @@ def _job(
     )
 
 
+async def diff_job(
+    config: JobConfig, *, job_id: UUID | None = None, local_only: bool = False
+) -> tuple[JobPlan, JobDiffResult]:
+    """Build Harbor's execution plan and classify its trials against diff sources."""
+    plan = await JobPlan.from_config(config.model_copy(deep=True), job_id=job_id)
+    if local_only:
+        local_sources: list[tuple[SourceJobConfig, Path]] = []
+        for source in config.source_jobs:
+            if source.type != 'local' or source.path is None:
+                raise InputError(
+                    'Cloud execution sources must be materialized local jobs.'
+                )
+            local_sources.append((source, source.path))
+        sources = load_source_trials(local_sources)
+    elif config.is_diff:
+        _, sources = await resolve_diff_sources(
+            config.source_jobs, jobs_dir=config.jobs_dir
+        )
+    else:
+        sources = []
+    return plan, compare_job_trials(plan, sources)
+
+
 def pending_trials(config: JobConfig) -> Counter[str]:
     """Count each system's trials that the job would run its agent for.
 
@@ -653,13 +685,7 @@ def pending_trials(config: JobConfig) -> Counter[str]:
     """
     if not config.tasks:
         return Counter()
-    plan = asyncio.run(JobPlan.from_config(config.model_copy(deep=True)))
-    _, sources = (
-        asyncio.run(resolve_diff_sources(config.source_jobs, jobs_dir=config.jobs_dir))
-        if config.is_diff
-        else ([], [])
-    )
-    diff = compare_job_trials(plan, sources)
+    plan, diff = asyncio.run(diff_job(config))
     return Counter(
         trial.agent.kwargs['system']
         for trial, action in zip(plan.trial_configs, diff.trials, strict=True)

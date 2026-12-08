@@ -9,16 +9,14 @@ import pytest
 from scipy import optimize
 from statsmodels.discrete.discrete_model import Logit
 
-from assistant_bench.scoring import ranking
-from assistant_bench.scoring.ranking import (
+from assistant_bench.scoring import elo, ranking
+from assistant_bench.scoring.elo import (
     ANCHOR,
-    Comparison,
-    Matchups,
-    fit,
     rank_agreement,
     rate_point,
     rate_root,
 )
+from assistant_bench.scoring.ranking import Comparison, Matchups, fit
 
 
 STRENGTHS = {'large': 0.8, 'medium': 0.3, 'small': -0.4}
@@ -39,7 +37,7 @@ class TestSplitDifference:
             for case in range(30)
         ]
 
-        compared = ranking.split_difference(public, held)
+        compared = elo.split_difference(public, held)
 
         result = compared.difference
         assert compared.unavailable is None and result is not None
@@ -50,20 +48,17 @@ class TestSplitDifference:
         assert result.half_width[0] == pytest.approx(result.half_width[1])
         assert 90 < result.half_width[0] < 105
 
-        duplicated = ranking.split_difference(public * 100, held * 100).difference
+        duplicated = elo.split_difference(public * 100, held * 100).difference
         assert duplicated is not None
         assert duplicated.half_width == pytest.approx(result.half_width, rel=0.01)
 
         repeated = [row._replace(case='same') for row in held]
         assert (
-            ranking.split_difference(public, repeated).unavailable
-            == 'insufficient_cases'
+            elo.split_difference(public, repeated).unavailable == 'insufficient_cases'
         )
         separated = [row._replace(score=1.0) for row in held]
-        assert (
-            ranking.split_difference(public, separated).unavailable == 'separated_fit'
-        )
-        identical = ranking.split_difference(public, public).difference
+        assert elo.split_difference(public, separated).unavailable == 'separated_fit'
+        identical = elo.split_difference(public, public).difference
         assert identical is not None
         assert identical.difference == pytest.approx([0, 0])
 
@@ -82,7 +77,7 @@ class TestSplitDifference:
             Comparison('a', 'd', 0.5, f'extra-{case}') for case in range(80)
         ]
 
-        result = ranking.split_difference(public, held)
+        result = elo.split_difference(public, held)
 
         assert result.cases == (common_cases, common_cases)
         assert result.unavailable == (
@@ -93,7 +88,7 @@ class TestSplitDifference:
         public = [Comparison('a', 'b', 0.5, f'public-{case}') for case in range(30)]
         held = [Comparison('c', 'd', 0.5, f'held-{case}') for case in range(17)]
 
-        result = ranking.split_difference(public, held)
+        result = elo.split_difference(public, held)
 
         assert result.cases == (30, 17)
         assert result.unavailable == 'no_common_field'
@@ -412,8 +407,8 @@ class TestUncertainty:
             component = rate_root(self.round(rng), (), 's0')
             assert component.uncertainty is not None
             score = component.ratings.score
-            estimate = (score - score.mean()) / ranking.ELO_PER_LOGIT
-            half = component.uncertainty.half_widths() / ranking.ELO_PER_LOGIT
+            estimate = (score - score.mean()) / elo.ELO_PER_LOGIT
+            half = component.uncertainty.half_widths() / elo.ELO_PER_LOGIT
             covered.append(np.abs(estimate - truth) <= half)
 
         assert 0.93 <= np.mean(covered) <= 0.97

@@ -2,7 +2,7 @@ from collections import defaultdict
 
 import pytest
 
-from assistant_bench.scoring.weighting import actor_weights
+from assistant_bench.scoring.elo import actor_weights
 
 
 class TestActorWeights:

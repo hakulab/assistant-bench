@@ -11,9 +11,8 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from harbor.job import Job
-from harbor.job_diff import DiffAction, compare_job_trials, load_source_trials
-from harbor.job_plan import JobPlan
-from harbor.models.job.config import JobConfig, SourceJobConfig
+from harbor.job_diff import DiffAction
+from harbor.models.job.config import JobConfig
 from harbor.models.job.plugin import BaseJobPlugin
 from harbor.models.job.result import JobResult
 from harbor.models.trial.config import TrialConfig
@@ -56,6 +55,9 @@ EXECUTION_ENV_VARS = (
     TOKEN_FILE_VAR,
     ENV_FILE_VAR,
 )
+
+
+# ── Execution ──
 
 
 class ExecutionInput(BaseModel):
@@ -126,6 +128,9 @@ def execute(
     return run
 
 
+# ── Harbor Plugin ──
+
+
 class ExecutionPlugin(BaseJobPlugin):
     def __init__(self, *, context_file: str, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -151,17 +156,7 @@ class ExecutionPlugin(BaseJobPlugin):
             raise InputError('The execution metadata differs from its cloud record.')
         await asyncio.to_thread(self._repository.head)
         self._job_dir = job.job_dir
-        plan = await JobPlan.from_config(
-            job.config.model_copy(deep=True), job_id=job.id
-        )
-        sources: list[tuple[SourceJobConfig, Path]] = []
-        for source in job.config.source_jobs:
-            if source.type != 'local' or source.path is None:
-                raise InputError(
-                    'Cloud execution sources must be materialized local jobs.'
-                )
-            sources.append((source, source.path))
-        diff = compare_job_trials(plan, load_source_trials(sources))
+        plan, diff = await jobs.diff_job(job.config, job_id=job.id, local_only=True)
         expected = [
             (index, config, change)
             for index, (config, change) in enumerate(

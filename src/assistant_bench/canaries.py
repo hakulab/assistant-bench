@@ -17,7 +17,7 @@ from pydantic_core import to_jsonable_python
 
 from assistant_bench import execution, jobs
 from assistant_bench.artifacts import ArtifactRef, build_manifest
-from assistant_bench.catalog import System, SystemIdentity
+from assistant_bench.catalog import System, SystemIdentity, system_label
 from assistant_bench.harnesses import fingerprint
 from assistant_bench.harnesses.accounting import (
     RequestReceipt,
@@ -27,6 +27,7 @@ from assistant_bench.harnesses.accounting import (
 from assistant_bench.harnesses.generate import OUTPUT_FILE
 from assistant_bench.harnesses.usage import MeasuredUsage, combined_usage
 from assistant_bench.messages import InputError
+from assistant_bench.outputs import within_token_tolerance
 from assistant_bench.paths import REPO_ROOT
 from assistant_bench.runtime import RunContext
 from assistant_bench.spend import Accounting
@@ -35,6 +36,9 @@ from assistant_bench.tasks import render_task_config
 
 
 CANARY_MAX_TOKENS = 2048
+
+
+# ── Records ──
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,9 @@ class Record(BaseModel):
             and self.finish_reason == 'stop'
             and self.usage is not None
         )
+
+
+# ── Preparation ──
 
 
 def source_generate(system: System) -> System:
@@ -162,6 +169,9 @@ def _canonical_config(value: Any) -> Any:
     return to_jsonable_python(value)
 
 
+# ── Execution ──
+
+
 def run(probes: list[Probe], context: RunContext) -> list[Record]:
     """Record every outcome and its spend before refusing a failed or changed probe."""
     records: list[Record] = []
@@ -211,7 +221,7 @@ def run(probes: list[Probe], context: RunContext) -> list[Record]:
         records.append(record)
         if not record.success:
             problems.append(
-                f'System {_system_label(probe.original)}: canary probe failed. '
+                f'System {system_label(probe.original)}: canary probe failed. '
                 'The run was refused. Inspect its canary records.'
             )
             continue
@@ -354,13 +364,6 @@ def _record(
     )
 
 
-def _system_label(system: System) -> str:
-    label = f'`{system.canonical_name}`'
-    if system.condition == 'default':
-        return label
-    return f'{label} (condition `{system.condition}`)'
-
-
 def _baseline_problem(system: System, record: Record, baseline: Record) -> str | None:
     if (
         not baseline.success
@@ -372,11 +375,11 @@ def _baseline_problem(system: System, record: Record, baseline: Record) -> str |
     assert baseline.usage is not None and record.usage is not None
     old_tokens, new_tokens = baseline.usage.input_tokens, record.usage.input_tokens
     models_changed = set(baseline.response_models) != set(record.response_models)
-    if abs(old_tokens - new_tokens) <= max(2, old_tokens * 0.02) and not models_changed:
+    if within_token_tolerance(old_tokens, new_tokens) and not models_changed:
         return None
     model_change = 'The reported model changed. ' if models_changed else ''
     return (
-        f'System {_system_label(system)}: canary differs from its baseline on '
+        f'System {system_label(system)}: canary differs from its baseline on '
         f'`{baseline.time.date()}`. Input tokens: `{old_tokens}` → `{new_tokens}`. '
         f'{model_change}The run was refused. Inspect its canary records. '
         'Give a changed system a new name. After verifying a benign route change, '

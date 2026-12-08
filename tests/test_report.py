@@ -28,9 +28,8 @@ from assistant_bench.report import (
     Report,
     write_report,
 )
-from assistant_bench.scoring import checkers, ranking
+from assistant_bench.scoring import checkers, elo, ranking
 from assistant_bench.scoring.pass_rates import clopper_pearson
-from assistant_bench.scoring.weighting import actor_weights
 from support import (
     AT,
     EARLY_REPORT_FIXTURE,
@@ -95,7 +94,11 @@ def make_evidence(
         length_a=length_a,
         length_b=length_b,
         comparison=ranking.Comparison(
-            *systems, ranking.LEFT_SCORE[choice], f'case-{index}', weight
+            *systems,
+            ranking.LEFT_SCORE[choice],
+            f'case-{index}',
+            weight,
+            both_bad=choice == 'both_bad',
         ),
     )
 
@@ -169,11 +172,6 @@ def make_capped_analysis() -> AnalysisInput:
         )
         for index in range(25)
     )
-    weights = actor_weights(('owner',) * 250 + ('visitor',) * 25)
-    weighted = tuple(
-        replace(row, comparison=row.comparison._replace(weight=weight))
-        for row, weight in zip(ordinary, weights, strict=True)
-    )
     categories: tuple[tuple[str, Category], ...] = tuple(
         (
             row.comparison.case,
@@ -183,14 +181,14 @@ def make_capped_analysis() -> AnalysisInput:
             if index < 10 or index in range(250, 255)
             else 'message',
         )
-        for index, row in enumerate(weighted)
+        for index, row in enumerate(ordinary)
     )
-    return make_analysis(weighted, dropped=1, categories=categories)
+    return make_analysis(ordinary, dropped=1, categories=categories)
 
 
 @pytest.fixture(scope='module')
 def capped_results() -> report.VotesResults:
-    return report.votes_results(make_capped_analysis())
+    return report.votes_results(make_capped_analysis(), net=False)
 
 
 def close_tests_round(families_dir: Path) -> Report:
@@ -352,6 +350,7 @@ class TestReport:
             closed_at,
             fingerprints=votes.fingerprints(snapshot),
             system_names=votes.system_names(snapshot),
+            net=False,
         )
 
         written = closed.model_dump_json(indent=2) + '\n'
@@ -1044,11 +1043,11 @@ class TestVotesResults:
                 )
         analysis = make_analysis(tuple(evidence))
 
-        legacy = report.votes_results(analysis)
-        scored = report.votes_results(analysis, net=True)
+        legacy = report.votes_results(analysis, net=False)
+        scored = report.votes_results(analysis)
 
         assert legacy.effective_votes == 1.5
-        assert legacy.standings[0].score == ranking.ANCHOR
+        assert legacy.standings[0].score == elo.ANCHOR
         assert scored.effective_votes == 6
         assert scored.cutoffs is None
         assert {row.system: row.score for row in scored.standings} == pytest.approx(
@@ -1136,7 +1135,7 @@ class TestVotesResults:
             ),
         )
 
-        diagnostic = report.votes_results(analysis).public_held_out
+        diagnostic = report.votes_results(analysis, net=False).public_held_out
 
         assert diagnostic is not None
         assert (diagnostic.public_cases, diagnostic.held_out_cases) == (30, 17)
@@ -1171,7 +1170,7 @@ class TestVotesResults:
             for system in ('a', 'b')
         )
 
-        results = report.votes_results(replace(analysis, outputs=outputs))
+        results = report.votes_results(replace(analysis, outputs=outputs), net=False)
 
         standings = {row.system: row for row in results.standings}
         assert standings['a'].defects == {
@@ -1229,7 +1228,7 @@ class TestVotesResults:
             for output in analysis.outputs
         )
 
-        results = report.votes_results(replace(analysis, outputs=outputs))
+        results = report.votes_results(replace(analysis, outputs=outputs), net=False)
 
         standing = next(row for row in results.standings if row.system == 'a')
         known: dict[str, object] = {
@@ -1269,7 +1268,7 @@ class TestVotesResults:
             for case, system, errored, reward in trials
         )
 
-        results = report.votes_results(replace(analysis, outputs=outputs))
+        results = report.votes_results(replace(analysis, outputs=outputs), net=False)
 
         standings = {row.system: row for row in results.standings}
         rated = standings['a'].pass_rate
@@ -1287,7 +1286,7 @@ class TestVotesResults:
             settlements=(ranking.Comparison('a', 'b', 1.0, 'case', 0.25, sided=False),)
         )
 
-        results = report.votes_results(analysis)
+        results = report.votes_results(analysis, net=False)
 
         assert (results.votes, results.effective_votes, results.voters) == (0, 0, 0)
         assert results.anchor == 'a'
@@ -1307,13 +1306,13 @@ class TestVotesResults:
     ) -> None:
         analysis = make_analysis((make_evidence(0, systems=('x', 'y')),))
 
-        results = report.votes_results(analysis)
+        results = report.votes_results(analysis, net=False)
 
         assert results.reference == 'a'
         assert results.anchor == 'x'
         assert (
             next(row.score for row in results.standings if row.system == 'x')
-            == ranking.ANCHOR
+            == elo.ANCHOR
         )
         assert results.split_half_tau is None
         assert results.length is None
@@ -1363,7 +1362,12 @@ class TestVotesResults:
 
     def test_scales_length_with_inherited_weights_in_the_ranked_component(self) -> None:
         analysis = make_capped_analysis()
-        connected = tuple(row for row in analysis.ordinary if row.systems == ('a', 'b'))
+        actor_caps = elo.actor_weights([row.actor for row in analysis.ordinary])
+        weighted = [
+            replace(row, comparison=row.comparison._replace(weight=weight))
+            for row, weight in zip(analysis.ordinary, actor_caps, strict=True)
+        ]
+        connected = tuple(row for row in weighted if row.systems == ('a', 'b'))
         raw_differences: list[float] = []
         for row in connected:
             assert row.length_a is not None and row.length_b is not None
@@ -1380,9 +1384,9 @@ class TestVotesResults:
         ).covariate
         assert expected is not None
 
-        results = report.votes_results(analysis)
+        results = report.votes_results(analysis, net=False)
 
-        assert results.length == pytest.approx(expected * ranking.ELO_PER_LOGIT)
+        assert results.length == pytest.approx(expected * elo.ELO_PER_LOGIT)
 
     def test_uses_only_measured_lengths_for_the_diagnostic_and_all_votes_to_rank(
         self,
@@ -1405,15 +1409,15 @@ class TestVotesResults:
             )
             for index in range(12)
         )
-        known_results = report.votes_results(make_analysis(known))
+        known_results = report.votes_results(make_analysis(known), net=False)
         analysis = make_analysis(known + unknown)
-        expected = ranking.rate_root(
+        expected = elo.rate_root(
             [row.comparison for row in analysis.ordinary],
             analysis.systems,
             analysis.reference,
         ).ratings
 
-        results = report.votes_results(analysis)
+        results = report.votes_results(analysis, net=False)
 
         assert known_results.length is not None
         assert results.length == pytest.approx(known_results.length)
@@ -1454,6 +1458,6 @@ class TestVotesResults:
             for index in range(20)
         )
 
-        results = report.votes_results(make_analysis(rows))
+        results = report.votes_results(make_analysis(rows), net=False)
 
         assert results.split_half_tau == pytest.approx(-1.0)

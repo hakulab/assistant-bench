@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
@@ -43,6 +43,14 @@ type RunStatus = Literal['prepared', 'running', 'complete', 'uncertain']
 
 OUTPUTS_PER_STATEMENT = 25
 """Four parameters per output fit D1's 100-bound-parameter limit."""
+
+
+def manifest_digest(values: Iterable[str]) -> str:
+    """Return the SHA-256 hex digest of newline-delimited JSON output lines."""
+    digest = hashlib.sha256()
+    for value in values:
+        digest.update(f'{value}\n'.encode())
+    return digest.hexdigest()
 
 
 class _Model(BaseModel):
@@ -1086,13 +1094,11 @@ class State:
             .order_by(table.position),
             _PositionOutput,
         )
-        digest = hashlib.sha256()
-        for output in outputs:
-            digest.update((output.output_json + '\n').encode())
         if (
             len(outputs) != stored.expected_count
             or [item.position for item in outputs] != list(range(stored.expected_count))
-            or digest.hexdigest() != stored.manifest_digest
+            or manifest_digest(output.output_json for output in outputs)
+            != stored.manifest_digest
         ):
             raise InputError(
                 f'Collection `{collection}` does not match its complete manifest.'

@@ -10,7 +10,6 @@ from typing import Literal, NamedTuple, get_args
 
 from pydantic import (
     AwareDatetime,
-    BaseModel,
     Field,
     Json,
     ValidationError,
@@ -58,7 +57,6 @@ from assistant_bench.report import (
     OutputMeasurement,
 )
 from assistant_bench.scoring import ranking
-from assistant_bench.scoring.weighting import actor_weights
 
 
 UNDO_WINDOW_MS = 10 * 60_000
@@ -213,7 +211,7 @@ class Snapshot(ArenaModel):
 # ── Reading a Store ──
 
 
-class _CutHeader(BaseModel):
+class _CutHeader(ArenaModel):
     id: str
     family: FamilyName
     reference: str
@@ -1083,7 +1081,6 @@ def voting_input(
 
             counted.append(row)
 
-    actors = [row.actor for row in counted]
     ordinary = tuple(
         HumanEvidence(
             actor=actor,
@@ -1097,16 +1094,14 @@ def voting_input(
                 vote.b_system,
                 ranking.LEFT_SCORE[vote.choice],
                 vote.case_key,
-                weight,
+                both_bad=vote.choice == 'both_bad',
             ),
             category=None
             if vote.publication is None
             else vote.publication.case.category,
             split=None if vote.publication is None else vote.publication.case.split,
         )
-        for (vote, actor, a, b, _), weight in zip(
-            counted, actor_weights(actors), strict=True
-        )
+        for vote, actor, a, b, _ in counted
     )
 
     policy = snapshot.policy

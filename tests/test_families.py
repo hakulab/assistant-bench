@@ -435,8 +435,8 @@ class TestLoadFamily:
                 TESTS_SETTINGS,
                 True,
                 False,
-                'Family `f`: score a `cases.toml` family by `votes`, since only a '
-                '`tasks/` family has tests.',
+                'Family `f`: score a `cases.toml` family by `votes` or `checkers`, '
+                'since only a `tasks/` family has tests.',
                 id='cases-scored-by-tests',
             ),
             pytest.param(

@@ -1030,7 +1030,7 @@ class TestSnapshots:
         identity = votes.save_snapshot(private_store, frozen)
         restored = votes.read_snapshot(private_store, identity)
         analysis = votes.voting_input(restored, {})
-        results = report.votes_results(analysis)
+        results = report.votes_results(analysis, net=False)
 
         assert results.votes == 4
         assert results.public_held_out is not None
@@ -1271,7 +1271,10 @@ class TestVotingInput:
             'private:actor',
         }
         assert sum(row.comparison.weight for row in analysis.ordinary) == pytest.approx(
-            101
+            102
+        )
+        assert report.votes_results(analysis, net=False).effective_votes == (
+            pytest.approx(101)
         )
         assert analysis.dropped == 1
         assert analysis.cutoffs == Cutoffs(
