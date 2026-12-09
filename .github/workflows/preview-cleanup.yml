@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   cleanup:
-    uses: hakulab/devkit/.github/workflows/workers-cleanup.yml@v5
+    uses: hakulab/devkit/.github/workflows/workers-cleanup.yml@v6
     with:
       directory: web
     secrets:
