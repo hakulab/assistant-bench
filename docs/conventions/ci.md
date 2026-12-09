@@ -50,7 +50,7 @@ To enable the schedule:
 Preview jobs use the repository token. Deploy Preview consumes Web Check's `site-dist` artifact. Static previews have no voting bindings.
 
 - **Deploy Preview** waits for Node and Web checks on same-repository PRs. It calls devkit's shared `workers-preview.yml` workflow to publish an asset-only Worker Preview named `pr-<number>` and maintain a sticky PR comment with the stable preview URL and the commit's deployment URL. Its `workers.dev` URL sends `X-Robots-Tag: noindex`. The `preview-<number>` queue is shared with cleanup, and the action checks that the PR is still open at the event head SHA after joining it.
-- **Preview Cleanup** runs on PR closure through `pull_request` and calls devkit's shared `workers-cleanup.yml` workflow to delete the preview.
+- **Preview Cleanup** runs on PR closure through `pull_request` and calls devkit's shared `workers-cleanup.yml` workflow to delete the preview and update the preview comment.
 
 ### GitLab Pages
 
