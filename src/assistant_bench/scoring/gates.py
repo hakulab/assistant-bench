@@ -1,11 +1,12 @@
 """Eligibility gates, which decide whether a voted output reaches the owner."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Set as AbstractSet
 from html.parser import HTMLParser
 from itertools import count
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 from zhon import hanzi
 from zhon.cedict.simplified import CHARACTERS as SIMPLIFIED
 from zhon.cedict.traditional import CHARACTERS as TRADITIONAL
@@ -18,7 +19,9 @@ _TRADITIONAL_ONLY = frozenset(TRADITIONAL) - frozenset(SIMPLIFIED)
 
 _MARKDOWN = MarkdownIt('commonmark')
 # Fence info strings whose block holds Markdown or prose.
-PROSE_FENCES = frozenset({'markdown', 'md', 'text', 'txt'})
+MARKDOWN_FENCES = frozenset({'markdown', 'md'})
+PROSE_FENCES = MARKDOWN_FENCES | frozenset({'text', 'txt'})
+
 # A URL, which ends at whitespace, Han characters, or Chinese punctuation.
 _URL = re.compile(f'https?://[^\\s{hanzi.characters}{re.escape(hanzi.punctuation)}]+')
 # A comment to the line's end, opened by `#` and whitespace or by `//` at line
@@ -153,10 +156,7 @@ def _collect(prose: _Prose, markdown: str) -> None:
                 _collect(prose, rest)
             else:
                 prose.feed(token.content)
-        elif (
-            token.type == 'fence'
-            and (token.info.split() or [''])[0].lower() in PROSE_FENCES
-        ):
+        elif is_prose_fence(token):
             for text in _natural_language(token.content):
                 prose.data(text)
         elif token.type in ('fence', 'code_block'):
@@ -164,6 +164,11 @@ def _collect(prose: _Prose, markdown: str) -> None:
                 prose.data(match.group(1))
             for match in _BLOCK_COMMENT.finditer(token.content):
                 prose.data(''.join(match.groups('')))
+
+
+def is_prose_fence(token: Token, fences: AbstractSet[str] = PROSE_FENCES) -> bool:
+    """Return whether a Markdown token is a fenced block with a prose info language."""
+    return token.type == 'fence' and (token.info.split() or [''])[0].lower() in fences
 
 
 def traditional_characters(text: str, source: str) -> list[str]:

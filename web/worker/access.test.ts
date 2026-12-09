@@ -3,7 +3,7 @@ import { generateSignedCookie } from 'hono/cookie';
 import { exportJWK, generateKeyPair, SignJWT, UnsecuredJWT, type JWK } from 'jose';
 import { assert, beforeAll, describe, expect, test, vi } from 'vitest';
 
-import { UNDO_HEADER, type PairState } from '@/lib/arena';
+import type { PairState } from '@/lib/arena';
 
 import { verifyOwner } from './access';
 import { app } from './index';
@@ -468,12 +468,13 @@ describe('private request admission', () => {
     const progress = await fixture.send(`/api/pair?family=${WRITING}`, assertions[0], {
       cookie: cookies[0],
     });
-    expect((await progress.json<PairState>()).votes).toBe(1);
-    expect(progress.headers.get(UNDO_HEADER)).toBe(pairs[0].pair?.id);
+    const state = await progress.json<PairState>();
+    expect(state.votes).toBe(1);
+    expect(state.undo).toBe(pairs[0].pair?.id);
     const undo = await fixture.send('/api/votes/undo', assertions[0], {
       method: 'POST',
       cookie: cookies[0],
-      body: { family: WRITING, pair: progress.headers.get(UNDO_HEADER) },
+      body: { family: WRITING, pair: state.undo },
     });
     expect(undo.status).toBe(204);
     const restored = await fixture.send(`/api/pair?family=${WRITING}`, assertions[1], {

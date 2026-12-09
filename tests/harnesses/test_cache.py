@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from assistant_bench.harnesses import cache
+from assistant_bench.messages import InputError
 
 
 class TestArtifact:
@@ -73,7 +74,7 @@ class TestArtifact:
             assert reused == path
             assert requests == first_requests
         else:
-            with pytest.raises(ValueError, match='published checksum'):
+            with pytest.raises(InputError, match='published checksum'):
                 cache.artifact(harness, '1.2.3', 'aarch64')
 
             assert not [

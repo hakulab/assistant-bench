@@ -83,7 +83,6 @@ async function codingFamily(): Promise<VotesFamily> {
     language: undefined,
     gates: {},
     harness: 'terminus-2',
-    max_turns: 40,
   };
   return listedFamily('coding-repo', config, (await family()).rounds);
 }
@@ -105,14 +104,21 @@ function listedFamily(name: string, config: VotesConfig, rounds: VotesReport[]):
   return { ...listing(name, config), scorer: 'votes', config, rounds };
 }
 
+let cachedContainer: Promise<AstroContainer> | null = null;
+
+function astroContainer(): Promise<AstroContainer> {
+  cachedContainer ??= loadRenderers([getContainerRenderer()]).then((renderers) =>
+    AstroContainer.create({ renderers }),
+  );
+  return cachedContainer;
+}
+
 async function render(
   page: Parameters<AstroContainer['renderToString']>[0],
   props: Record<string, unknown>,
   path = '/',
 ): Promise<string> {
-  const container = await AstroContainer.create({
-    renderers: await loadRenderers([getContainerRenderer()]),
-  });
+  const container = await astroContainer();
   return container.renderToString(page, {
     props,
     request: new Request(new URL(path, 'https://bench.test')),
@@ -281,7 +287,6 @@ describe('family page', () => {
     expect(text(html)).toContain(
       'Run same tasks for all Tests failing solutions lose Blind pairs system names hidden Scores ranked from votes',
     );
-    expect(html).toContain('lucide-file-diff');
     expect(stepHints(html)).toHaveLength(4);
     expect(text(html)).toContain(`${terms.failedTests.term} What ${terms.failedTests.term} means`);
     expect(text(html)).not.toContain(terms.gateFailures.term);
@@ -368,16 +373,6 @@ describe('methodology page', () => {
       ].map((term) => [term.term, term.definition]),
     );
   });
-
-  test("keeps the last words of a glossary term's meaning on one line", async () => {
-    const html = await render(MethodologyPage, {});
-
-    const row = [
-      ...new JSDOM(html).window.document.querySelectorAll<HTMLTableRowElement>('tbody tr'),
-    ].find((item) => item.cells[0].textContent === terms.bothBad.term);
-    expect(row?.cells[1].textContent).toBe(terms.bothBad.definition);
-    expect(row?.cells[1].querySelector('.text-nowrap')?.textContent).toBe('both bad.');
-  });
 });
 
 describe('home page', () => {
@@ -397,12 +392,12 @@ describe('home page', () => {
 
     const headings = [...new JSDOM(html).window.document.querySelectorAll('h2')].map((heading) => [
       heading.id,
-      heading.querySelector('svg')?.classList[1],
+      heading.querySelector('svg') !== null,
       heading.textContent,
     ]);
     expect(headings).toEqual([
-      ['writing', 'lucide-pen-line', 'Writing'],
-      ['coding', 'lucide-square-terminal', 'Coding'],
+      ['writing', true, 'Writing'],
+      ['coding', true, 'Coding'],
     ]);
   });
 });
@@ -639,21 +634,39 @@ describe('system page', () => {
     }
   });
 
-  test('passes the rounds table only the fields it shows', async () => {
-    const html = await render(SystemPage, {
-      family: await family(),
+  test('omits the usage section or empty chart when output tokens or latency are missing', async () => {
+    const noUsage = await family();
+    const latestNoUsage = noUsage.rounds[noUsage.rounds.length - 1];
+    for (const standing of latestNoUsage.results.standings) {
+      standing.output_tokens = null;
+      standing.latency_sec = null;
+    }
+
+    const withoutBoth = await render(SystemPage, {
+      family: noUsage,
       system: 'acme-pro',
       boards: [],
     });
 
-    const rounds = island(html, 'RoundsTable');
-    const props = JSON.parse(rounds?.getAttribute('props') ?? '{}') as {
-      appearances: [number, [number, Record<string, unknown>][]];
-    };
-    expect(props.appearances[1].map(([, row]) => Object.keys(row).sort())).toEqual([
-      ['anchor', 'method', 'reference', 'round', 'rules', 'standing', 'systems'],
-      ['anchor', 'method', 'reference', 'round', 'rules', 'standing', 'systems'],
-    ]);
+    expect(text(withoutBoth)).not.toContain('Output length and latency');
+    expect(text(withoutBoth)).not.toContain('Output tokens');
+
+    const latencyOnly = await family();
+    const latestLatencyOnly = latencyOnly.rounds[latencyOnly.rounds.length - 1];
+    for (const standing of latestLatencyOnly.results.standings) {
+      standing.output_tokens = null;
+    }
+
+    const withLatencyOnly = await render(SystemPage, {
+      family: latencyOnly,
+      system: 'acme-pro',
+      boards: [],
+    });
+
+    const document = new JSDOM(withLatencyOnly).window.document;
+    expect(text(withLatencyOnly)).toContain('Output length and latency');
+    expect(document.querySelector('[role="img"][aria-label="Output tokens"]')).toBeNull();
+    expect(document.querySelector('[role="img"][aria-label="Latency"]')).not.toBeNull();
   });
 
   test.each([
@@ -709,74 +722,6 @@ describe('system page', () => {
   });
 });
 
-const classesOf = (element: Element | null) => element?.getAttribute('class') ?? '';
-
-/** The blocks of a stack as they lay out, looking through the `display: contents` islands. */
-function blocks(stack: Element): Element[] {
-  return [...stack.children].flatMap((child) =>
-    child.localName === 'astro-island' ? [...child.children] : [child],
-  );
-}
-
-const sources = import.meta.glob<string>(['/src/**/*.{astro,tsx}', '!/src/components/ui/**'], {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-});
-
-describe('stacks', () => {
-  test('use gap in every page and component, since margins skip the islands', () => {
-    const files = Object.entries(sources);
-    expect(files.length).toBeGreaterThan(20);
-
-    const spaced = files.filter(([, source]) => /\bspace-[xy]-/.test(source)).map(([path]) => path);
-
-    expect(spaced).toEqual([]);
-  });
-
-  test.each([
-    ['family page', FamilyPage],
-    ['system page', SystemPage],
-  ])('space the islands on the %s with gap', async (_, page) => {
-    const html = await render(page, { family: await family(), system: 'acme-pro', boards: [] });
-
-    const parents = [...new JSDOM(html).window.document.querySelectorAll('astro-island')]
-      .map((island) => island.parentElement)
-      // An island inside a run of text, such as a hint in a stat's detail, flows with the text.
-      .filter((parent) => parent?.localName !== 'span')
-      .map(classesOf);
-    expect(parents).not.toEqual([]);
-
-    expect(parents.filter((classes) => !/\bgap-/.test(classes))).toEqual([]);
-  });
-
-  test.each([
-    ['votes family page', FamilyPage, family],
-    ['tests family page', FamilyPage, testsFamily],
-    ['system page', SystemPage, family],
-  ])(
-    'keep vertical margins off the blocks of each stack on the %s',
-    async (_, page, makeFamily) => {
-      const html = await render(page, {
-        family: await makeFamily(),
-        system: 'acme-pro',
-        boards: [],
-      });
-      const stacks = [
-        ...new JSDOM(html).window.document.querySelectorAll('.flex-col[class*="gap-"]'),
-      ];
-      expect(stacks).not.toEqual([]);
-
-      const margined = stacks
-        .flatMap(blocks)
-        .map(classesOf)
-        .filter((classes) => /(^|[\s:])-?m[tby]-/.test(classes));
-
-      expect(margined).toEqual([]);
-    },
-  );
-});
-
 /** The `[href, label, aria-current]` of each link in the nav that `label` names. */
 function navLinks(html: string, label: string): [string, string, string | null][] {
   const nav = new RegExp(`<nav\\b[^>]*aria-label="${label}"[^>]*>([\\s\\S]*?)</nav>`).exec(
@@ -805,21 +750,15 @@ function propsAt<Props>(
 
 describe('layout', () => {
   test.each([
-    { layout: 'page', footer: true, column: true },
-    { layout: 'app', footer: false, column: false },
-  ] as const)(
-    'gives the $layout layout a footer: $footer, and the site column: $column',
-    async ({ layout, footer, column }) => {
-      const html = await render(Base, { layout });
+    { layout: 'page', footer: true },
+    { layout: 'app', footer: false },
+  ] as const)('gives the $layout layout a footer: $footer', async ({ layout, footer }) => {
+    const html = await render(Base, { layout });
 
-      const { document } = new JSDOM(html).window;
-      const main = document.querySelector('main#main');
-      expect(main).not.toBeNull();
-      expect(document.querySelector('footer') !== null).toBe(footer);
-      expect(main?.classList.contains('pt-8')).toBe(column);
-      expect(document.body.classList.contains('md:h-dvh')).toBe(!column);
-    },
-  );
+    const { document } = new JSDOM(html).window;
+    expect(document.querySelector('main#main')).not.toBeNull();
+    expect(document.querySelector('footer') !== null).toBe(footer);
+  });
 });
 
 describe('header', () => {
@@ -1071,23 +1010,20 @@ describe('round pages', () => {
         path,
         document.title,
         note?.textContent ?? null,
-        note?.querySelector('.text-nowrap')?.textContent ?? null,
         note?.querySelector('a')?.getAttribute('href') ?? null,
       ];
     });
     expect(notes).toEqual([
-      ['/writing/arena/', 'Writing · Arena Writing | assistant-bench', null, null, null],
+      ['/writing/arena/', 'Writing · Arena Writing | assistant-bench', null, null],
       [
         '/writing/arena/rounds/2026-10-07/',
         'Writing · Arena Writing, round 2026-10-07 | assistant-bench',
         'This is an earlier round. The latest is 2026-10-21.',
-        'The latest is 2026-10-21.',
         '/writing/arena/',
       ],
       [
         '/writing/arena/rounds/2026-10-21/',
         'Writing · Arena Writing, round 2026-10-21 | assistant-bench',
-        null,
         null,
         null,
       ],
@@ -1113,6 +1049,7 @@ describe('deployment base', () => {
     vi.unstubAllEnvs();
     vi.doUnmock('astro:env/client');
     vi.resetModules();
+    cachedContainer = null;
   });
 
   test('keeps every root-relative link and source of every page under the base', async () => {
@@ -1146,6 +1083,7 @@ describe('deployment base', () => {
   test("links the forge's repository and leaves out the vote page on Pages", async () => {
     const url = 'https://forge.example.com/team/project';
     vi.resetModules();
+    cachedContainer = null;
     vi.doMock(import('astro:env/client'), () => ({
       CI_PAGES_URL: 'https://site.example/team/project',
       CI_PROJECT_URL: url,

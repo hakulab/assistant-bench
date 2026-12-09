@@ -1,8 +1,11 @@
 import json
+import math
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from random import Random
 from typing import Any, Literal, NamedTuple
 
 import jsonschema
@@ -12,10 +15,18 @@ from pydantic import JsonValue, ValidationError
 
 from assistant_bench import report
 from assistant_bench.arena import votes
+from assistant_bench.arena.publication import (
+    CaseFacts,
+    Inventory,
+    OutputFacts,
+    output_key,
+)
+from assistant_bench.arena.votes import Cut, Snapshot, TaggedDefects, Vote
 from assistant_bench.families import (
     Category,
     CheckRule,
     Choice,
+    Defect,
     load_cases,
     load_family,
 )
@@ -28,23 +39,206 @@ from assistant_bench.report import (
     Report,
     write_report,
 )
-from assistant_bench.scoring import checkers, ranking
+from assistant_bench.scoring import checkers, elo, ranking
 from assistant_bench.scoring.pass_rates import clopper_pearson
-from assistant_bench.scoring.weighting import actor_weights
 from support import (
-    AT,
-    EARLY_REPORT_FIXTURE,
     FIXTURES,
     PROSE_DEFECTS,
     REPORT_FIXTURE,
-    REPORT_SCHEMA_FIXTURE,
     START,
-    TESTS_REPORT_FIXTURE,
     make_output,
-    make_round,
     write_checkers_family,
     write_task_family,
 )
+
+
+AT = datetime(2026, 10, 21, 9, tzinfo=UTC)
+EARLY_REPORT_FIXTURE = FIXTURES / 'report-early.json'
+TESTS_REPORT_FIXTURE = FIXTURES / 'report-tests.json'
+CHECKERS_REPORT_FIXTURE = FIXTURES / 'report-checkers.json'
+REPORT_SCHEMA_FIXTURE = FIXTURES / 'report.schema.json'
+
+ROUND_STRENGTHS = {
+    'acme-large': 0.6,
+    'acme-small': 0.2,
+    'acme-pro': 0.5,
+    'acme-flash': -0.1,
+    'acme-mini': -0.4,
+    'acme-edge': 0.3,
+    'acme-nano': -0.2,
+    'acme-tiny': -1.0,
+}
+"""Each system's Bradley-Terry strength, where the first five share the voted pool."""
+
+ROUND_NAMES = {system: system.replace('-', ' ').title() for system in ROUND_STRENGTHS}
+ROUND_CATEGORIES: tuple[Category, ...] = ('docs', 'message', 'reply')
+OWNER_DAYS = 4
+
+
+def make_round(days: int, taken_at: datetime) -> tuple[Snapshot, list[Output]]:
+    """Return a seeded arena snapshot and collected outputs.
+
+    Covers ties, failed gates, actor caps, exclusions, settlements and unranked systems.
+    Use only `Random.random` to keep seeded draws stable across Python versions.
+    """
+    rng = Random(20)
+
+    def below(stop: int) -> int:
+        return int(rng.random() * stop)
+
+    def shuffled[T](items: list[T]) -> list[T]:
+        return sorted(items, key=lambda _: rng.random())
+
+    everyone = list(ROUND_STRENGTHS)
+    voted, strays = everyone[:5], everyone[5:7]
+    cases: dict[str, Category] = {
+        f'case-{i:02}': ROUND_CATEGORIES[i % 3] for i in range(30)
+    }
+
+    outputs: list[Output] = []
+    facts: list[OutputFacts] = []
+    passing: defaultdict[tuple[str, str], list[OutputFacts]] = defaultdict(list)
+
+    def produce(case: str, system: str, failing: float) -> None:
+        length = 40 + below(360)
+        failed = bool(rng.random() < failing)
+        output = make_output(
+            job='job-1',
+            trial=f'{case}__{system}__{len(outputs)}',
+            case=case,
+            system=system,
+            fingerprint=f'fp-{system}',
+            gate_failures=['empty'] if failed else [],
+            cost_usd=length * 2e-5 * (1 + everyone.index(system)),
+            latency_sec=2 + 38 * rng.random(),
+            output_tokens=length * 2,
+        )
+        key = output_key('arena', output)
+        fact = OutputFacts(
+            key=key,
+            case_key=case,
+            system=system,
+            fingerprint=f'fp-{system}',
+            verdict='fail' if failed else 'pass',
+            errored=False,
+            length=length,
+            content_digest=key,
+        )
+        outputs.append(output)
+        facts.append(fact)
+        if not failed:
+            passing[case, system].append(fact)
+
+    for case in cases:
+        for system in voted:
+            for _ in range(2):
+                produce(case, system, 0.03)
+    failing = {fact.case_key for fact in facts if fact.verdict == 'fail'}
+    clean = [case for case in cases if case not in failing][:2]
+    for case in clean:
+        for system in strays:
+            for _ in range(2):
+                produce(case, system, 0.0)
+    for case in cases:
+        for _ in range(2):
+            produce(case, 'acme-tiny', 0.0 if case in clean else 0.7)
+
+    votes_list: list[Vote] = []
+
+    def vote(actor: str, case: str, left: str, right: str) -> None:
+        a, b = (
+            passing[case, side][below(len(passing[case, side]))]
+            for side in (left, right)
+        )
+        gap = ROUND_STRENGTHS[left] - ROUND_STRENGTHS[right] + 0.1
+        draw = rng.random()
+        choice: Choice = (
+            'tie'
+            if draw < 0.15
+            else 'both_bad'
+            if draw < 0.2
+            else 'a'
+            if rng.random() < 1 / (1 + math.exp(-gap))
+            else 'b'
+        )
+        tagged: tuple[Defect, ...] = (
+            (PROSE_DEFECTS[below(len(PROSE_DEFECTS))],) if rng.random() < 0.2 else ()
+        )
+        votes_list.append(
+            Vote(
+                id=len(votes_list) + 1,
+                actor=actor,
+                case_key=case,
+                a_output=a.key,
+                b_output=b.key,
+                a_system=left,
+                b_system=right,
+                choice=choice,
+                defects=TaggedDefects(
+                    a=tagged if choice != 'a' else (),
+                    b=tagged if choice == 'a' else (),
+                ),
+                elapsed_ms=30_000,
+            )
+        )
+
+    def retired(actor: str, case: str) -> None:
+        votes_list.append(
+            Vote(
+                id=len(votes_list) + 1,
+                actor=actor,
+                case_key=case,
+                a_output=f'retired-{len(votes_list)}-a',
+                b_output=f'retired-{len(votes_list)}-b',
+                a_system=voted[0],
+                b_system=voted[1],
+                choice='a',
+                defects=TaggedDefects(),
+                elapsed_ms=30_000,
+            )
+        )
+
+    for day in range(days):
+        actor = 'owner' if day < OWNER_DAYS else f'visitor-{day:02}'
+        for case in shuffled(list(cases)):
+            if day > 0 and rng.random() < 0.1:
+                retired(actor, case)
+                continue
+            left, right = shuffled(voted)[:2]
+            if passing[case, left] and passing[case, right]:
+                vote(actor, case, left, right)
+        for case in clean:
+            vote(actor, case, *strays)
+            vote(actor, case, *reversed(strays))
+
+    inventory = Inventory(
+        id='publication-1',
+        family='arena',
+        reference='acme-large',
+        systems=ROUND_NAMES,
+        defects=PROSE_DEFECTS,
+        cases=tuple(
+            CaseFacts(key=case, category=c, split='public') for case, c in cases.items()
+        ),
+        outputs=tuple(facts),
+    )
+    cut = Cut(
+        cutoff=len(votes_list),
+        inventory=inventory,
+        votes=tuple(votes_list),
+        excluded=2 * days,
+        output_generation='round-generation',
+    )
+    snapshot = Snapshot(
+        family='arena',
+        taken_at=taken_at,
+        closed_at=taken_at + timedelta(hours=1),
+        category_order=ROUND_CATEGORIES,
+        closing_revision='1' * 40,
+        production=cut,
+        private=None,
+    )
+    return snapshot, outputs
 
 
 TESTS_CATEGORIES = {
@@ -95,7 +289,11 @@ def make_evidence(
         length_a=length_a,
         length_b=length_b,
         comparison=ranking.Comparison(
-            *systems, ranking.LEFT_SCORE[choice], f'case-{index}', weight
+            *systems,
+            ranking.LEFT_SCORE[choice],
+            f'case-{index}',
+            weight,
+            both_bad=choice == 'both_bad',
         ),
     )
 
@@ -169,11 +367,6 @@ def make_capped_analysis() -> AnalysisInput:
         )
         for index in range(25)
     )
-    weights = actor_weights(('owner',) * 250 + ('visitor',) * 25)
-    weighted = tuple(
-        replace(row, comparison=row.comparison._replace(weight=weight))
-        for row, weight in zip(ordinary, weights, strict=True)
-    )
     categories: tuple[tuple[str, Category], ...] = tuple(
         (
             row.comparison.case,
@@ -183,14 +376,14 @@ def make_capped_analysis() -> AnalysisInput:
             if index < 10 or index in range(250, 255)
             else 'message',
         )
-        for index, row in enumerate(weighted)
+        for index, row in enumerate(ordinary)
     )
-    return make_analysis(weighted, dropped=1, categories=categories)
+    return make_analysis(ordinary, dropped=1, categories=categories)
 
 
 @pytest.fixture(scope='module')
 def capped_results() -> report.VotesResults:
-    return report.votes_results(make_capped_analysis())
+    return report.votes_results(make_capped_analysis(), net=False)
 
 
 def close_tests_round(families_dir: Path) -> Report:
@@ -316,7 +509,7 @@ class TestCheckersResults:
         'violation', ['category-system', 'category-repeat', 'cost-gap']
     )
     def test_rejects_inconsistent_aggregates(self, violation: str) -> None:
-        payload = json.loads((FIXTURES / 'report-checkers.json').read_text())
+        payload = json.loads(CHECKERS_REPORT_FIXTURE.read_text())
         results = payload['results']
         if violation == 'category-system':
             results['categories'][0]['standings'][0]['system'] = 'unlisted-system'
@@ -352,6 +545,7 @@ class TestReport:
             closed_at,
             fingerprints=votes.fingerprints(snapshot),
             system_names=votes.system_names(snapshot),
+            net=False,
         )
 
         written = closed.model_dump_json(indent=2) + '\n'
@@ -453,6 +647,8 @@ class TestReport:
             (('decision', 'tied'), ['acme-pro']),
             (('decision',), None),
             (('standings', 0, 'interval'), None),
+            (('public_held_out', 'public_cases'), -1),
+            (('public_held_out', 'held_out_cases'), -1),
         ],
         ids=[
             'reference',
@@ -470,6 +666,8 @@ class TestReport:
             'leader-tied-with-itself',
             'intervals-without-a-decision',
             'decision-without-every-interval',
+            'negative-public-cases',
+            'negative-held-out-cases',
         ],
     )
     def test_rejects_inconsistent_result_contracts(
@@ -484,11 +682,61 @@ class TestReport:
         with pytest.raises(ValidationError):
             Report.model_validate(payload)
 
+    def test_rejects_mixed_intervals_when_decision_is_none(self) -> None:
+        payload = json.loads(REPORT_FIXTURE.read_text())
+        payload['results']['decision'] = None
+        payload['results']['standings'][0]['interval'] = None
+
+        with pytest.raises(ValidationError):
+            Report.model_validate(payload)
+
+    def test_rejects_duplicate_vote_categories(self) -> None:
+        payload = json.loads(REPORT_FIXTURE.read_text())
+        payload['results']['categories'].append(payload['results']['categories'][0])
+
+        with pytest.raises(ValidationError):
+            Report.model_validate(payload)
+
     @pytest.mark.parametrize(
-        'change', ['missing', 'extra', 'duplicate-label', 'extra-field']
+        ('field', 'value'),
+        [
+            ('rules', {'preliminary_half_width': 50.0}),
+            ('cutoffs', {'production': {'id': 1, 'votes': 1}, 'private': None}),
+            (
+                'public_held_out',
+                {
+                    'public_cases': 1,
+                    'held_out_cases': 1,
+                    'unavailable': 'insufficient_cases',
+                    'scores': [],
+                },
+            ),
+            ('length', 0.5),
+            ('split_half_tau', 0.5),
+        ],
+    )
+    def test_rejects_elo_fields_on_expected_net_results(
+        self, field: str, value: Any
+    ) -> None:
+        scored = report.votes_results(make_analysis((make_evidence(0),)), net=True)
+        payload = scored.model_dump(mode='json')
+        payload[field] = value
+
+        with pytest.raises(
+            ValidationError,
+            match='Net scores cannot include Elo rules, cutoffs, or diagnostics',
+        ):
+            report.VotesResults.model_validate(payload)
+
+    @pytest.mark.parametrize(
+        'change',
+        ['missing', 'extra', 'duplicate-label', 'blank-label', 'extra-field'],
     )
     def test_requires_exact_public_identity_metadata(
-        self, change: Literal['missing', 'extra', 'duplicate-label', 'extra-field']
+        self,
+        change: Literal[
+            'missing', 'extra', 'duplicate-label', 'blank-label', 'extra-field'
+        ],
     ) -> None:
         payload = json.loads(REPORT_FIXTURE.read_text())
         systems = payload['systems']
@@ -500,6 +748,8 @@ class TestReport:
                 systems['unused'] = {'display_name': 'Unused', 'fingerprint': None}
             case 'duplicate-label':
                 systems[first]['display_name'] = systems[second]['display_name']
+            case 'blank-label':
+                systems[first]['display_name'] = '   '
             case 'extra-field':
                 systems[first]['route'] = 'private-route'
 
@@ -577,8 +827,9 @@ class TestReport:
             REPORT_FIXTURE,
             EARLY_REPORT_FIXTURE,
             TESTS_REPORT_FIXTURE,
+            CHECKERS_REPORT_FIXTURE,
         ],
-        ids=['full', 'early', 'tests'],
+        ids=['full', 'early', 'tests', 'checkers'],
     )
     def test_committed_fixture_validates_against_the_json_schema(
         self, fixture: Path
@@ -663,7 +914,7 @@ class TestCloseTests:
         assert closed.systems['large'].fingerprint == 'fingerprint'
 
     def test_refuses_a_system_that_left_its_frozen_fingerprint(self) -> None:
-        with pytest.raises(ValueError, match='`large` changed its published'):
+        with pytest.raises(InputError, match='`large` changed its published'):
             close_frozen('earlier')
 
     @pytest.mark.parametrize(
@@ -698,7 +949,7 @@ class TestCloseTests:
             for trial in trials
         ]
 
-        with pytest.raises(ValueError, match=message):
+        with pytest.raises(InputError, match=message):
             close_smoke(outputs)
 
     def test_reports_pass_rates_for_a_tests_family(self) -> None:
@@ -846,7 +1097,7 @@ class TestCloseTests:
         ]
 
         with pytest.raises(
-            ValueError,
+            InputError,
             match=r'lack some: `large` on `b`\. Run `uv run bench run --system <name>`',
         ):
             report.close_tests(
@@ -963,10 +1214,18 @@ class TestWriteReport:
         before = path.read_bytes()
         scored = report.votes_results(make_analysis((make_evidence(0),)), net=True)
 
-        with pytest.raises(ValueError, match='different voting method'):
+        with pytest.raises(InputError, match='different voting method'):
             write_report(closed.model_copy(update={'results': scored}))
 
         assert path.read_bytes() == before
+
+    def test_refuses_corrupt_existing_report_with_input_error(self) -> None:
+        closed = Report.model_validate_json(REPORT_FIXTURE.read_text())
+        path = write_report(closed)
+        path.write_text('{not valid json')
+
+        with pytest.raises(InputError, match=f'Report `{path.name}`'):
+            write_report(closed)
 
 
 class TestReportedFingerprints:
@@ -1008,25 +1267,30 @@ class TestReportedFingerprints:
     ) -> None:
         closed = self.write_rounds('fp-a', 'fp-b')
 
-        with pytest.raises(ValueError, match='`acme-large` reuses an identifier'):
+        with pytest.raises(InputError, match='`acme-large` reuses an identifier'):
             report.reported_fingerprints(closed.family)
 
-    @pytest.mark.parametrize('invalid', ['family', 'round', 'payload', 'timezone'])
+    @pytest.mark.parametrize(
+        'invalid', ['family', 'round', 'payload', 'timezone', 'json']
+    )
     def test_rejects_invalid_history_before_using_its_metadata(
         self, invalid: str
     ) -> None:
         closed = Report.model_validate_json(REPORT_FIXTURE.read_text())
         path = write_report(closed)
-        payload = json.loads(path.read_text())
-        if invalid == 'payload':
-            del payload['systems']
-        elif invalid == 'timezone':
-            payload['closed_at'] = '2026-10-21T09:00:00'
+        if invalid == 'json':
+            path.write_text('{not valid json')
         else:
-            payload[invalid] = 'wrong'
-        path.write_text(json.dumps(payload))
+            payload = json.loads(path.read_text())
+            if invalid == 'payload':
+                del payload['systems']
+            elif invalid == 'timezone':
+                payload['closed_at'] = '2026-10-21T09:00:00'
+            else:
+                payload[invalid] = 'wrong'
+            path.write_text(json.dumps(payload))
 
-        with pytest.raises(ValueError):
+        with pytest.raises(InputError):
             report.reported_fingerprints(closed.family)
 
 
@@ -1044,11 +1308,11 @@ class TestVotesResults:
                 )
         analysis = make_analysis(tuple(evidence))
 
-        legacy = report.votes_results(analysis)
-        scored = report.votes_results(analysis, net=True)
+        legacy = report.votes_results(analysis, net=False)
+        scored = report.votes_results(analysis)
 
         assert legacy.effective_votes == 1.5
-        assert legacy.standings[0].score == ranking.ANCHOR
+        assert legacy.standings[0].score == elo.ANCHOR
         assert scored.effective_votes == 6
         assert scored.cutoffs is None
         assert {row.system: row.score for row in scored.standings} == pytest.approx(
@@ -1136,7 +1400,7 @@ class TestVotesResults:
             ),
         )
 
-        diagnostic = report.votes_results(analysis).public_held_out
+        diagnostic = report.votes_results(analysis, net=False).public_held_out
 
         assert diagnostic is not None
         assert (diagnostic.public_cases, diagnostic.held_out_cases) == (30, 17)
@@ -1171,7 +1435,7 @@ class TestVotesResults:
             for system in ('a', 'b')
         )
 
-        results = report.votes_results(replace(analysis, outputs=outputs))
+        results = report.votes_results(replace(analysis, outputs=outputs), net=False)
 
         standings = {row.system: row for row in results.standings}
         assert standings['a'].defects == {
@@ -1229,7 +1493,7 @@ class TestVotesResults:
             for output in analysis.outputs
         )
 
-        results = report.votes_results(replace(analysis, outputs=outputs))
+        results = report.votes_results(replace(analysis, outputs=outputs), net=False)
 
         standing = next(row for row in results.standings if row.system == 'a')
         known: dict[str, object] = {
@@ -1269,7 +1533,7 @@ class TestVotesResults:
             for case, system, errored, reward in trials
         )
 
-        results = report.votes_results(replace(analysis, outputs=outputs))
+        results = report.votes_results(replace(analysis, outputs=outputs), net=False)
 
         standings = {row.system: row for row in results.standings}
         rated = standings['a'].pass_rate
@@ -1287,7 +1551,7 @@ class TestVotesResults:
             settlements=(ranking.Comparison('a', 'b', 1.0, 'case', 0.25, sided=False),)
         )
 
-        results = report.votes_results(analysis)
+        results = report.votes_results(analysis, net=False)
 
         assert (results.votes, results.effective_votes, results.voters) == (0, 0, 0)
         assert results.anchor == 'a'
@@ -1298,7 +1562,7 @@ class TestVotesResults:
 
     def test_refuses_an_evaluation_without_comparisons(self) -> None:
         with pytest.raises(
-            ValueError, match='^Family `f` has no eligible comparisons\\.$'
+            InputError, match='^Family `f` has no eligible comparisons\\.$'
         ):
             report.votes_results(make_analysis())
 
@@ -1307,13 +1571,13 @@ class TestVotesResults:
     ) -> None:
         analysis = make_analysis((make_evidence(0, systems=('x', 'y')),))
 
-        results = report.votes_results(analysis)
+        results = report.votes_results(analysis, net=False)
 
         assert results.reference == 'a'
         assert results.anchor == 'x'
         assert (
             next(row.score for row in results.standings if row.system == 'x')
-            == ranking.ANCHOR
+            == elo.ANCHOR
         )
         assert results.split_half_tau is None
         assert results.length is None
@@ -1363,7 +1627,12 @@ class TestVotesResults:
 
     def test_scales_length_with_inherited_weights_in_the_ranked_component(self) -> None:
         analysis = make_capped_analysis()
-        connected = tuple(row for row in analysis.ordinary if row.systems == ('a', 'b'))
+        actor_caps = elo.actor_weights([row.actor for row in analysis.ordinary])
+        weighted = [
+            replace(row, comparison=row.comparison._replace(weight=weight))
+            for row, weight in zip(analysis.ordinary, actor_caps, strict=True)
+        ]
+        connected = tuple(row for row in weighted if row.systems == ('a', 'b'))
         raw_differences: list[float] = []
         for row in connected:
             assert row.length_a is not None and row.length_b is not None
@@ -1380,9 +1649,9 @@ class TestVotesResults:
         ).covariate
         assert expected is not None
 
-        results = report.votes_results(analysis)
+        results = report.votes_results(analysis, net=False)
 
-        assert results.length == pytest.approx(expected * ranking.ELO_PER_LOGIT)
+        assert results.length == pytest.approx(expected * elo.ELO_PER_LOGIT)
 
     def test_uses_only_measured_lengths_for_the_diagnostic_and_all_votes_to_rank(
         self,
@@ -1405,15 +1674,15 @@ class TestVotesResults:
             )
             for index in range(12)
         )
-        known_results = report.votes_results(make_analysis(known))
+        known_results = report.votes_results(make_analysis(known), net=False)
         analysis = make_analysis(known + unknown)
-        expected = ranking.rate_root(
+        expected = elo.rate_root(
             [row.comparison for row in analysis.ordinary],
             analysis.systems,
             analysis.reference,
         ).ratings
 
-        results = report.votes_results(analysis)
+        results = report.votes_results(analysis, net=False)
 
         assert known_results.length is not None
         assert results.length == pytest.approx(known_results.length)
@@ -1430,13 +1699,16 @@ class TestVotesResults:
             )
         )
 
-    def test_ranks_html_votes_without_inventing_a_length_diagnostic(self) -> None:
+    @pytest.mark.parametrize('net', [False, True], ids=['elo', 'expected-net'])
+    def test_ranks_html_votes_without_inventing_a_length_diagnostic(
+        self, net: bool
+    ) -> None:
         ordinary = tuple(
             replace(make_evidence(index), length_a=None, length_b=None)
             for index in range(4)
         )
 
-        results = report.votes_results(make_analysis(ordinary))
+        results = report.votes_results(make_analysis(ordinary), net=net)
 
         assert results.length is None
         assert results.votes == 4
@@ -1454,6 +1726,6 @@ class TestVotesResults:
             for index in range(20)
         )
 
-        results = report.votes_results(make_analysis(rows))
+        results = report.votes_results(make_analysis(rows), net=False)
 
         assert results.split_half_tau == pytest.approx(-1.0)

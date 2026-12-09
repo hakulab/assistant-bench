@@ -1,17 +1,32 @@
 import * as Plot from '@observablehq/plot';
 import { useCallback } from 'react';
 
-import { grid, LABEL_GAP, labelMargin, referenceRule, tip } from '@/components/charts/chart-marks';
 import {
-  forestMarks,
-  offScaleLabels,
-  unplacedLabels,
-  type ForestDatum,
-} from '@/components/charts/forest-marks';
+  grid,
+  HALO,
+  LABEL_GAP,
+  labelMargin,
+  referenceRule,
+  tip,
+} from '@/components/charts/chart-marks';
 import { PlotFigure, type PlotFrame } from '@/components/charts/PlotFigure';
-import { clip, forestTicks, labelledTicks, onAxis, unplacedText } from '@/lib/forest';
+import {
+  ARROWHEAD,
+  clip,
+  forestTicks,
+  labelledTicks,
+  onAxis,
+  unplacedText,
+  type Clipped,
+} from '@/lib/forest';
 import { formatCountOf, formatScore } from '@/lib/format';
 import type { CategoryStanding } from '@/lib/report';
+
+interface ForestDatum {
+  y: string;
+  score: number;
+  clipped: Clipped;
+}
 
 export interface ForestPlotRow {
   label: string;
@@ -31,9 +46,74 @@ interface ForestPlotProps {
   label?: string;
 }
 
+const SERIES = 'var(--chart-series)';
+const SURFACE = 'var(--background)';
 const ROW_HEIGHT = 30;
 /** Room between the plot's left edge and the axis start, where a dot at the start overhangs. */
 const ARROW_INSET = 8;
+
+/** `ARROWHEAD` as a d3 symbol, with its tip at the dot's position. */
+const arrowhead = {
+  draw(context: Pick<CanvasPath, 'moveTo' | 'lineTo' | 'closePath'>) {
+    const { width, height } = ARROWHEAD;
+    context.moveTo(0, 0);
+    context.lineTo(width, -height / 2);
+    context.lineTo(width, height / 2);
+    context.closePath();
+  },
+};
+
+/** Hollow points mark preliminary coverage. A clipped point keeps an arrowhead. */
+function forestMarks(data: ForestDatum[], [start]: [number, number]): Plot.Markish[] {
+  return [
+    Plot.dot(
+      data.filter((datum) => datum.clipped.offScale),
+      { x: start, y: 'y', symbol: arrowhead, fill: SERIES },
+    ),
+    Plot.dot(
+      data.filter((datum) => !datum.clipped.offScale),
+      {
+        x: (datum: ForestDatum) => datum.clipped.score,
+        y: 'y',
+        r: 6,
+        fill: SURFACE,
+        stroke: SERIES,
+        strokeWidth: 2,
+      },
+    ),
+  ];
+}
+
+/** Keeps a clipped point's actual value visible on plots without a score column. */
+function offScaleLabels(data: ForestDatum[]): Plot.Markish {
+  return Plot.text(
+    data.filter((datum) => datum.clipped.offScale),
+    {
+      x: (datum: ForestDatum) => datum.clipped.score,
+      y: 'y',
+      text: (datum: ForestDatum) => formatScore(datum.score),
+      dx: ARROWHEAD.width + 4,
+      textAnchor: 'start',
+      fill: 'var(--muted-foreground)',
+      ...HALO,
+    },
+  );
+}
+
+/** Says at the axis start why a row has no point. */
+function unplacedLabels(
+  rows: { y: string; text: string }[],
+  [start]: [number, number],
+): Plot.Markish {
+  return Plot.text(rows, {
+    x: start,
+    y: 'y',
+    text: 'text',
+    textAnchor: 'start',
+    fill: 'var(--faint)',
+    ...HALO,
+  });
+}
 
 /** Height in CSS pixels. */
 export const forestPlotHeight = (labels: string[]) => labels.length * ROW_HEIGHT + 36;
@@ -46,7 +126,6 @@ export function forestPlotOptions(
     y: label,
     score: refit.score,
     clipped: clip(refit, domain),
-    preliminary: true,
     refit,
   }));
 
@@ -87,7 +166,7 @@ export function forestPlotOptions(
           x: (datum: (typeof data)[number]) => datum.clipped.score,
           y: 'y',
           title: ({ y, refit }: (typeof data)[number]) =>
-            `${String(y)}\n${formatScore(refit.score)}\n${formatCountOf(refit.votes, 'vote')}`,
+            `${y}\n${formatScore(refit.score)}\n${formatCountOf(refit.votes, 'vote')}`,
         }),
       ),
     ],
@@ -110,6 +189,10 @@ export function ForestPlot({
     (frame: PlotFrame) => forestPlotOptions({ rows, labels, unranked, domain, anchorScore }, frame),
     [rows, labels, unranked, domain, anchorScore],
   );
+
+  if (labels.length === 0) {
+    return null;
+  }
 
   return <PlotFigure plot={plot} height={forestPlotHeight(labels)} label={label} />;
 }

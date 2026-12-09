@@ -1,6 +1,5 @@
 """Output records of a family's trials and immutable cloud generations."""
 
-import hashlib
 import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -8,15 +7,23 @@ from datetime import UTC, datetime
 from typing import Literal, NamedTuple
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from assistant_bench.families import Family, Gate
 from assistant_bench.messages import InputError, count_of, error_lines, series
 from assistant_bench.scoring.checkers import Checks
-from assistant_bench.state import Collection, OutputGeneration, State
+from assistant_bench.state import (
+    Collection,
+    OutputGeneration,
+    State,
+    manifest_digest,
+)
 
 
 type Verdict = Literal['pass', 'fail', 'ungraded']
+
+
+# ── Records ──
 
 
 class StopDetails(BaseModel):
@@ -83,6 +90,9 @@ class Output(BaseModel):
 
 def tests_pass(reward: float | None) -> bool:
     return reward is not None and reward >= 1
+
+
+# ── Pooling ──
 
 
 def system_fingerprints(outputs: Iterable[Output]) -> dict[str, str | None]:
@@ -181,6 +191,11 @@ class _Spread(NamedTuple):
     high_job: str
 
 
+def within_token_tolerance(baseline: int, actual: int) -> bool:
+    """Return whether `actual` stays within the 2% or 2-token drift budget."""
+    return abs(actual - baseline) <= max(2, baseline * 0.02)
+
+
 def _token_spreads(pool: Iterable[Output]) -> list[_Spread]:
     counts: defaultdict[str, list[tuple[int, str]]] = defaultdict(list)
     for output in pool:
@@ -190,9 +205,12 @@ def _token_spreads(pool: Iterable[Output]) -> list[_Spread]:
     spreads: list[_Spread] = []
     for case, values in sorted(counts.items()):
         (low, low_job), (high, high_job) = min(values), max(values)
-        if high - low > max(2, 0.02 * low):
+        if not within_token_tolerance(low, high):
             spreads.append(_Spread(case, low, low_job, high, high_job))
     return spreads
+
+
+# ── Generations ──
 
 
 def read_outputs(
@@ -215,6 +233,22 @@ def read_outputs(
         ) from error
 
 
+_SYSTEM_NAMES = TypeAdapter(dict[str, str])
+
+
+def collection_system_names(collection: Collection) -> dict[str, str]:
+    """Decode the frozen public system names recorded on a sealed collection."""
+    if collection.system_names_json is None:
+        raise InputError(
+            f'Collection `{collection.id}` has no frozen system names. '
+            f'Collect `{collection.family}` again before continuing.'
+        )
+    try:
+        return _SYSTEM_NAMES.validate_json(collection.system_names_json)
+    except ValidationError as error:
+        raise InputError(error_lines(error, 'Collection system names')) from error
+
+
 def write_outputs(
     family: str,
     outputs: list[Output],
@@ -232,9 +266,7 @@ def write_outputs(
             id=generation,
             family=family,
             expected_count=len(values),
-            manifest_digest=hashlib.sha256(
-                ''.join(f'{value}\n' for value in values).encode()
-            ).hexdigest(),
+            manifest_digest=manifest_digest(values),
             created_at=datetime.now(UTC).isoformat(),
             code_revision=code_revision,
             case_revision=case_revision,

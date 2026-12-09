@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from assistant_bench.generation import Generation, load_generation, parse_generation
+from assistant_bench.messages import InputError
 from support import make_generation
 
 
@@ -107,5 +108,5 @@ class TestLoadGeneration:
 
         monkeypatch.setattr(metadata, 'version', version)
 
-        with pytest.raises(ValueError, match=r'Harbor differs from uv.lock.*uv sync'):
+        with pytest.raises(InputError, match=r'Harbor differs from uv.lock.*uv sync'):
             load_generation(tmp_path)

@@ -1,0 +1,334 @@
+from collections import defaultdict
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+
+from assistant_bench.scoring import elo
+from assistant_bench.scoring.elo import (
+    ANCHOR,
+    actor_weights,
+    rank_agreement,
+    rate_point,
+    rate_root,
+)
+from assistant_bench.scoring.ranking import Comparison, Matchups, fit
+from support import simulate
+
+
+class TestActorWeights:
+    @pytest.mark.parametrize(
+        ('counts', 'expected'),
+        [
+            ((), ()),
+            ((99,), (1.0,)),
+            ((100,), (1.0,)),
+            ((101,), (100 / 101,)),
+            ((250,), (0.4,)),
+            ((250, 25), (0.4, 1.0)),
+            ((251, 100, 101), (100 / 251, 1.0, 100 / 101)),
+        ],
+        ids=['empty', 'below', 'at', 'above', 'large', 'mixed', 'rebalanced'],
+    )
+    def test_shares_each_actor_budget_across_every_eligible_choice(
+        self, counts: tuple[int, ...], expected: tuple[float, ...]
+    ) -> None:
+        actors = tuple(
+            f'actor-{actor}' for actor, count in enumerate(counts) for _ in range(count)
+        )
+        aligned = tuple(
+            weight
+            for count, weight in zip(counts, expected, strict=True)
+            for _ in range(count)
+        )
+
+        weights = actor_weights(actors)
+
+        assert weights == pytest.approx(aligned)
+        assert sum(weights) == pytest.approx(sum(min(count, 100) for count in counts))
+
+    def test_preserves_alignment_and_budgets_after_input_permutation(self) -> None:
+        actors = tuple(['frequent'] * 250 + ['occasional'] * 25 + ['single'])
+        permutation = tuple(range(len(actors) - 1, -1, -2)) + tuple(
+            range(len(actors) - 2, -1, -2)
+        )
+        reordered = tuple(actors[index] for index in permutation)
+
+        original = actor_weights(actors)
+        changed = actor_weights(reordered)
+
+        assert changed == tuple(original[index] for index in permutation)
+        totals: defaultdict[str, float] = defaultdict(float)
+        for actor, weight in zip(reordered, changed, strict=True):
+            totals[actor] += weight
+
+        assert totals == pytest.approx(
+            {'frequent': 100.0, 'occasional': 25.0, 'single': 1.0}
+        )
+
+
+class TestUncertainty:
+    TRUE = np.linspace(-0.9, 0.9, 7)
+    CASE_EFFECT = 1.0
+
+    def pseudo_true(self) -> npt.NDArray[np.float64]:
+        """Return the centered strengths the fit reaches over new cases."""
+        nodes, weights = np.polynomial.hermite_e.hermegauss(40)
+        spread = np.sqrt(2) * self.CASE_EFFECT * nodes
+        k = len(self.TRUE)
+        expected = [
+            Comparison(
+                f's{i}',
+                f's{j}',
+                float(
+                    weights @ (1 / (1 + np.exp(self.TRUE[j] - self.TRUE[i] - spread)))
+                )
+                / weights.sum(),
+                'population',
+                1e6,
+                sided=False,
+            )
+            for i in range(k)
+            for j in range(k)
+            if i != j
+        ]
+        return fit(Matchups.build(expected)).strength
+
+    def round(self, rng: np.random.Generator) -> list[Comparison]:
+        k = len(self.TRUE)
+        effects = rng.normal(0, self.CASE_EFFECT, (30, k))
+        comparisons: list[Comparison] = []
+        for _ in range(1000):
+            i, j = rng.choice(k, size=2, replace=False)
+            case = rng.integers(30)
+            gap = self.TRUE[i] - self.TRUE[j] + effects[case, i] - effects[case, j]
+            p = 1 / (1 + np.exp(-gap))
+            comparisons.append(
+                Comparison(f's{i}', f's{j}', float(rng.random() < p), f'case-{case}')
+            )
+        return comparisons
+
+    def test_covers_the_strengths_over_new_cases_at_the_interval_level(self) -> None:
+        truth = self.pseudo_true()
+        rng = np.random.default_rng(7)
+
+        covered: list[npt.NDArray[np.bool_]] = []
+        for _ in range(60):
+            component = rate_root(self.round(rng), (), 's0')
+            assert component.uncertainty is not None
+            score = component.ratings.score
+            estimate = (score - score.mean()) / elo.ELO_PER_LOGIT
+            half = component.uncertainty.half_widths() / elo.ELO_PER_LOGIT
+            covered.append(np.abs(estimate - truth) <= half)
+
+        assert 0.91 <= np.mean(covered) <= 0.99
+
+    def test_widens_every_interval_when_votes_share_their_cases(self) -> None:
+        votes = simulate(400, seed=3)
+        independent = rate_root(
+            [vote._replace(case=f'case-{i}') for i, vote in enumerate(votes)],
+            (),
+            'medium',
+        )
+        assert independent.uncertainty is not None
+
+        shared = rate_root(
+            [vote._replace(case=f'{vote.left}-{vote.score}') for vote in votes],
+            (),
+            'medium',
+        )
+
+        assert shared.uncertainty is not None
+        assert shared.cases == 9
+        widths = independent.uncertainty.half_widths()
+        assert widths[independent.ratings.systems.index('medium')] > 0
+        assert np.all(shared.uncertainty.half_widths() > 2 * widths)
+
+    @pytest.mark.parametrize(
+        'votes',
+        [
+            pytest.param(
+                [vote._replace(case='case') for vote in simulate(100)], id='one-case'
+            ),
+            pytest.param(
+                [vote._replace(score=1.0) for vote in simulate(200)], id='one-pane'
+            ),
+            pytest.param(
+                [
+                    vote._replace(score=float(vote.left == 'large'))
+                    if 'large' in (vote.left, vote.right)
+                    else vote
+                    for vote in simulate(200)
+                ],
+                id='all-wins-entrant',
+            ),
+        ],
+    )
+    def test_has_no_uncertainty_without_a_clustered_variance(
+        self, votes: list[Comparison]
+    ) -> None:
+        component = rate_root(votes, (), 'medium')
+
+        assert component.uncertainty is None
+
+    @pytest.mark.parametrize(
+        ('other', 'separated'),
+        [('small', True), ('medium', False)],
+        ids=['far-behind', 'close-behind'],
+    )
+    def test_separates_the_leader_only_from_a_clear_gap(
+        self, other: str, separated: bool
+    ) -> None:
+        component = rate_root(simulate(60), (), 'medium')
+        assert component.uncertainty is not None
+
+        result = component.uncertainty.separates(component.ratings, 'large', other)
+
+        assert result is separated
+
+
+class TestRateRoot:
+    ORDER = ('a', 'b', 'x', 'y')
+
+    @pytest.mark.parametrize(
+        ('reference', 'anchor'),
+        [('y', 'y'), ('b', 'x')],
+        ids=['reference-in-component', 'reference-elsewhere'],
+    )
+    def test_fits_the_weighted_human_roots_component(
+        self, reference: str, anchor: str
+    ) -> None:
+        shared = [Comparison('a', 'b', 1.0, f'ab-{i}', 0.4) for i in range(250)]
+        many = [Comparison('x', 'y', 1.0, f'xy-{i}') for i in range(101)]
+
+        component = rate_root(shared + many, self.ORDER, reference)
+
+        assert (component.ratings.systems, component.root, component.anchor) == (
+            ('x', 'y'),
+            'x',
+            anchor,
+        )
+        expected = rate_point(Matchups.build(many), anchor)
+        assert component.ratings.score == pytest.approx(expected.score)
+
+    def test_keeps_settlement_mass_out_of_root_selection(self) -> None:
+        settled = [
+            Comparison('a', 'b', 1.0, f'settled-{i}', 0.25, sided=False)
+            for i in range(20)
+        ]
+
+        component = rate_root(
+            [Comparison('x', 'y', 1.0, 'voted'), *settled], self.ORDER, 'a'
+        )
+
+        assert component.ratings.systems == ('x', 'y')
+
+    def test_supports_settlement_only_comparisons(self) -> None:
+        settled = [Comparison('a', 'b', 0.0, 'settled', 0.25, sided=False)]
+
+        component = rate_root(settled, self.ORDER, 'a')
+
+        assert component.ratings.systems == ('a', 'b')
+        assert component.ratings.score[0] == pytest.approx(ANCHOR)
+        assert component.ratings.score[1] > ANCHOR
+
+
+class TestRatePoint:
+    def test_anchors_the_named_system_and_preserves_score_gaps(self) -> None:
+        matchups = Matchups.build(simulate(600))
+
+        ratings = rate_point(matchups, 'medium')
+        shifted = rate_point(matchups, 'large')
+
+        assert ratings.systems == ('large', 'medium', 'small')
+        assert ratings.score[1] == pytest.approx(ANCHOR)
+        assert ratings.score[0] > ANCHOR > ratings.score[2]
+        assert shifted.score[0] == pytest.approx(ANCHOR)
+        assert np.diff(shifted.score) == pytest.approx(np.diff(ratings.score))
+
+
+class TestSplitDifference:
+    def test_uses_case_clusters_and_centered_common_scores(self) -> None:
+        public = [
+            Comparison(
+                'a', 'b', 0.0 if case % 3 == 0 else 1.0, f'public-{case}', sided=False
+            )
+            for case in range(30)
+        ]
+        held = [
+            Comparison(
+                'a', 'b', 1.0 if case % 3 == 0 else 0.0, f'held-{case}', sided=False
+            )
+            for case in range(30)
+        ]
+
+        compared = elo.split_difference(public, held)
+
+        result = compared.difference
+        assert compared.unavailable is None and result is not None
+        assert compared.cases == (30, 30)
+        assert result.systems == ('a', 'b')
+        assert result.difference[0] > 100
+        assert result.difference.sum() == pytest.approx(0)
+        assert result.half_width[0] == pytest.approx(result.half_width[1])
+        assert 90 < result.half_width[0] < 105
+
+        duplicated = elo.split_difference(public * 100, held * 100).difference
+        assert duplicated is not None
+        assert duplicated.half_width == pytest.approx(result.half_width, rel=0.01)
+
+        repeated = [row._replace(case='same') for row in held]
+        assert (
+            elo.split_difference(public, repeated).unavailable == 'insufficient_cases'
+        )
+        separated = [row._replace(score=1.0) for row in held]
+        assert elo.split_difference(public, separated).unavailable == 'separated_fit'
+        identical = elo.split_difference(public, public).difference
+        assert identical is not None
+        assert identical.difference == pytest.approx([0, 0])
+
+    @pytest.mark.parametrize('common_cases', [5, 30])
+    def test_counts_only_cases_used_by_the_common_field(
+        self, common_cases: int
+    ) -> None:
+        common = [
+            Comparison('a', 'b', float(case % 2), f'common-{case}', sided=False)
+            for case in range(common_cases)
+        ]
+        public = common + [
+            Comparison('a', 'c', 0.5, f'extra-{case}') for case in range(70)
+        ]
+        held = common + [
+            Comparison('a', 'd', 0.5, f'extra-{case}') for case in range(80)
+        ]
+
+        result = elo.split_difference(public, held)
+
+        assert result.cases == (common_cases, common_cases)
+        assert result.unavailable == (
+            'insufficient_cases' if common_cases < 30 else None
+        )
+
+    def test_keeps_available_counts_when_no_common_field_exists(self) -> None:
+        public = [Comparison('a', 'b', 0.5, f'public-{case}') for case in range(30)]
+        held = [Comparison('c', 'd', 0.5, f'held-{case}') for case in range(17)]
+
+        result = elo.split_difference(public, held)
+
+        assert result.cases == (30, 17)
+        assert result.unavailable == 'no_common_field'
+
+
+class TestRankAgreement:
+    @pytest.mark.parametrize(
+        ('second', 'expected'),
+        [([3.0, 2.0, 1.0], 1.0), ([1.0, 2.0, 3.0], -1.0)],
+        ids=['same', 'reversed'],
+    )
+    def test_compares_two_orders(self, second: list[float], expected: float) -> None:
+        tau = rank_agreement(np.array([3.0, 2.0, 1.0]), np.array(second))
+
+        assert tau == pytest.approx(expected)
+
+    def test_is_undefined_below_two_systems(self) -> None:
+        assert rank_agreement(np.array([1.0]), np.array([1.0])) is None

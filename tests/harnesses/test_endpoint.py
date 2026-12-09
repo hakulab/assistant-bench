@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import anthropic
-import httpx
 import httpx2
 import openai
 import pytest
@@ -39,6 +38,8 @@ from assistant_bench.harnesses.endpoint import (
     Endpoint,
     HeaderSettings,
     preflight,
+    receipt,
+    request_id,
 )
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.messages import InputError
@@ -82,23 +83,6 @@ async def request_native(
             messages=[{'role': 'user', 'content': 'Hello.'}],
             extra_headers=extra_headers,
         )
-
-
-class TestLoopbackRequestsOnly:
-    @pytest.mark.parametrize(
-        'client_type',
-        [httpx.AsyncClient, httpx2.AsyncClient],
-        ids=['httpx', 'httpx2'],
-    )
-    def test_blocks_non_loopback_requests_before_network_io(
-        self, client_type: type[httpx.AsyncClient] | type[httpx2.AsyncClient]
-    ) -> None:
-        async def request() -> None:
-            async with client_type() as client:
-                await client.get('https://example.com/v1/responses')
-
-        with pytest.raises(pytest.fail.Exception, match='non-loopback.*example.com'):
-            asyncio.run(request())
 
 
 class TestHeaderSettings:
@@ -309,7 +293,8 @@ class TestEndpoint:
                 'openai-responses': response(),
                 'anthropic-messages': message(),
             }[api] | {'id': marker, 'model': marker}
-            endpoint.response_headers['x-request-id'] = marker
+            header = 'request-id' if api == 'anthropic-messages' else 'x-request-id'
+            endpoint.response_headers[header] = marker
             environment = endpoint.env | {
                 HEADERS_VAR: '{"x-trace": "synthetic-endpoint-trace"}'
             }
@@ -377,11 +362,7 @@ class TestEndpoint:
                 saved.response_id,
                 saved.response_model,
                 saved.provider_request_id,
-            ) == (
-                (None, None, None)
-                if confidential
-                else (marker, marker, f'req-1, {marker}')
-            )
+            ) == ((None, None, None) if confidential else (marker, marker, marker))
             entry = Entry.model_validate_json(entry_json)
             assert entry.responses == [usage]
             artifacts = run_context.state.artifact_generation('metadata').artifacts
@@ -1014,7 +995,66 @@ class TestEndpoint:
             assert begun_trial.fatal
 
 
+class TestRequestId:
+    @pytest.mark.parametrize(
+        ('api', 'headers', 'expected'),
+        [
+            (
+                'anthropic-messages',
+                {'request-id': 'anthropic-1', 'x-request-id': 'fallback'},
+                'anthropic-1',
+            ),
+            ('anthropic-messages', {'x-request-id': 'fallback'}, 'fallback'),
+            (
+                'openai-responses',
+                {'request-id': 'ignored', 'x-request-id': 'openai-1'},
+                'openai-1',
+            ),
+            ('openai-chat-completions', {'request-id': 'ignored'}, None),
+        ],
+    )
+    def test_selects_the_provider_request_id_header_for_each_api(
+        self, api: Api, headers: dict[str, str], expected: str | None
+    ) -> None:
+        assert request_id(api, headers) == expected
+
+
+class TestReceipt:
+    @pytest.mark.parametrize('status', [199, 302, 503])
+    def test_classifies_any_non_2xx_status_as_http_error(self, status: int) -> None:
+        recorded = receipt('openai-responses', response(), status, 'req-1')
+
+        assert recorded.outcome == 'http_error'
+        assert recorded.http_status == status
+
+    def test_classifies_non_message_anthropic_payload_before_stop_reason(self) -> None:
+        recorded = receipt(
+            'anthropic-messages',
+            {'type': 'error', 'stop_reason': 'max_tokens'},
+            200,
+            'req-1',
+        )
+
+        assert recorded.outcome == 'malformed'
+
+
 class TestPreflight:
+    def test_rejects_invalid_headers_during_preflight(
+        self, endpoint: StubEndpoint, tmp_path: Path
+    ) -> None:
+        secret = tmp_path / 'secret-headers.json'
+        secret.write_text('{"x-mode":"second"}')
+
+        with pytest.raises(ValueError, match='unique ignoring case'):
+            preflight(
+                endpoint.env
+                | {
+                    HEADERS_VAR: '{"X-Mode":"first"}',
+                    SECRET_HEADERS_FILE_VAR: str(secret),
+                },
+                'openai-chat-completions',
+            )
+
     def test_rejects_sdk_ambient_headers_before_native_requests(
         self, endpoint: StubEndpoint, monkeypatch: pytest.MonkeyPatch
     ) -> None:

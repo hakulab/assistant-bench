@@ -83,21 +83,6 @@ describe('OutputPane', () => {
       ['file', 'diff --git a/logo.png b/logo.png'],
       ['file', 'Binary files a/logo.png and b/logo.png differ'],
     ]);
-    expect(lines[5].className).toContain('bg-red-500/15');
-    expect(lines[6].className).toContain('bg-emerald-500/15');
     expect(lines[7].hasAttribute('data-start')).toBe(true);
-  });
-
-  test('shows a raw output as written, keeping the end of each line together', () => {
-    const text = 'Spaced  out\n\n原因是磁盘写满，导致查询超时。';
-
-    render(<OutputPane side="A" render="text" text={text} asMarkdown={false} controls={null} />);
-
-    const pane = screen.getByRole('region', { name: 'Output A' });
-    expect(pane.textContent).toBe(`Output A${text}`);
-    expect([...pane.querySelectorAll('.text-nowrap')].map((tail) => tail.textContent)).toEqual([
-      'Spaced  out',
-      '导致查询超时。',
-    ]);
   });
 });

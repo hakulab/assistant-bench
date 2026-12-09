@@ -10,8 +10,6 @@ import {
   pairBatchRequest,
   previewRequest,
   skipRequest,
-  UNDO_HEADER,
-  UNDO_NONE,
   undoRequest,
   voteBatchRequest,
   voteRequest,
@@ -32,7 +30,7 @@ import {
 import { ApiError, type Api, type Bindings } from './api';
 import { all, queries } from './db';
 import { BODY_LIMIT_BYTES } from './limits';
-import { pairBatch, pairState, skip, type PairSnapshot } from './pairs';
+import { pairBatch, pairState, skip } from './pairs';
 import { preview, PREVIEW_HEADERS, PREVIEW_UNAVAILABLE } from './previews';
 import { retain } from './retention';
 import { confirm, record, recordBatch, undo } from './votes';
@@ -60,11 +58,6 @@ function applyPreviewHeaders(c: Pick<Context<Api>, 'header'>): void {
   for (const [name, value] of Object.entries(PREVIEW_HEADERS)) {
     c.header(name, value);
   }
-}
-
-function pairResponse(c: Context<Api>, { state, undoPair }: PairSnapshot) {
-  c.header(UNDO_HEADER, undoPair ?? UNDO_NONE);
-  return c.json(state);
 }
 
 function respondError(error: Error, c: Context<Api>) {
@@ -158,8 +151,7 @@ const api = new Hono<Api>()
   .get('/pair', sValidator('query', familyQuery, rejectInvalid), async (c) => {
     const now = Date.now();
     const actor = await requireActor(c, now);
-    return pairResponse(
-      c,
+    return c.json(
       await pairState(c.env.DB, c.env.ACTOR_KEY, actor, c.req.valid('query').family, now),
     );
   })
@@ -173,10 +165,7 @@ const api = new Hono<Api>()
   .post('/pair/skip', sValidator('json', skipRequest, rejectInvalid), async (c) => {
     const now = Date.now();
     const actor = await requireActor(c, now);
-    return pairResponse(
-      c,
-      await skip(c.env.DB, c.env.ACTOR_KEY, actor, c.req.valid('json').pair, now),
-    );
+    return c.json(await skip(c.env.DB, c.env.ACTOR_KEY, actor, c.req.valid('json').pair, now));
   })
   .post('/votes', sValidator('json', voteRequest, rejectInvalid), async (c) => {
     const now = Date.now();

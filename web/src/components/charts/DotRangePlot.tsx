@@ -131,5 +131,9 @@ export function DotRangePlot({ rows, label, format, baseline, domain }: DotRange
     [rows, label, tick, baseline, domain],
   );
 
+  if (rows.length === 0) {
+    return null;
+  }
+
   return <PlotFigure plot={plot} height={height} label={label} />;
 }

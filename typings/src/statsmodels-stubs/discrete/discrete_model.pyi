@@ -21,7 +21,7 @@ class Logit:
         method: str = 'newton',
         maxiter: int = 35,
         full_output: int = 1,
-        disp: int = 1,
+        disp: bool = ...,
         callback: Callable[[NDArray[np.float64]], None] | None = None,
         **kwargs: object,
     ) -> BinaryResultsWrapper: ...

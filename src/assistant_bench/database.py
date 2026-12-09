@@ -147,6 +147,7 @@ class _Message(BaseModel):
 
 
 class _Statement(BaseModel):
+    success: bool
     results: list[Row] = []
 
 
@@ -178,7 +179,12 @@ class RestDatabase:
                 f'D1 answered HTTP {response.status_code} without a result.'
             ) from error
 
-        if not payload.success or response.is_error or len(payload.result) != 1:
+        if (
+            not payload.success
+            or response.is_error
+            or len(payload.result) != 1
+            or not payload.result[0].success
+        ):
             messages = ' '.join(sentence(error.message) for error in payload.errors)
             raise D1Error(
                 f'D1 refused the statement with HTTP {response.status_code}. '

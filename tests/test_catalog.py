@@ -17,7 +17,17 @@ from assistant_bench.catalog import (
     resolve_system,
 )
 from assistant_bench.harnesses import fingerprint
-from support import GENERATION, MODELS_FILE, make_config, make_system
+from assistant_bench.messages import InputError
+from support import GENERATION, MODELS_FILE, make_system
+
+
+def make_config(**overrides: Any) -> SystemConfig:
+    fields: dict[str, Any] = {
+        'model': 'acme-large',
+        'effort': 'medium',
+        'display_name': 'Acme Large',
+    }
+    return SystemConfig(**(fields | overrides))
 
 
 class TestPrice:
@@ -185,7 +195,7 @@ class TestLoadModels:
     def test_rejects_an_invalid_catalog_document(
         self, document: str, message: str
     ) -> None:
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             parse_models(textwrap.dedent(document))
 
         assert str(error.value).startswith(message)
@@ -307,7 +317,7 @@ class TestLoadSystems:
             )
         )
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_systems(models, path)
 
         assert str(error.value) == (
@@ -332,7 +342,7 @@ class TestLoadSystems:
             """
         )
 
-        with pytest.raises(ValueError, match='same model and effort'):
+        with pytest.raises(InputError, match='same model and effort'):
             parse_systems(models, document, GENERATION)
 
     @pytest.mark.parametrize(
@@ -388,7 +398,7 @@ class TestLoadSystems:
         path = tmp_path / 'systems.toml'
         path.write_text(textwrap.dedent(document))
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_systems(models, path)
 
         assert str(error.value).startswith(message)
@@ -601,7 +611,7 @@ class TestResolveSystem:
     def test_rejects_what_the_catalog_does_not_offer(
         self, models: dict[str, CatalogModel], config: SystemConfig, message: str
     ) -> None:
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             resolve_system('x', config, models, GENERATION)
 
         assert str(error.value) == message
@@ -614,7 +624,7 @@ class TestResolveSystem:
         }
         config = make_config(api='anthropic-messages', effort=None)
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             resolve_system('x', config, configured, GENERATION)
 
         assert str(error.value) == (
@@ -639,7 +649,7 @@ class TestResolveAlias:
         )
 
         with pytest.raises(
-            ValueError,
+            InputError,
             match='API `openai-responses` is not one of `openai-chat-completions`',
         ):
             resolve_alias('installed', alias, base, prompt_root=tmp_path)
@@ -737,7 +747,7 @@ class TestResolveAlias:
             display_name='Acme Instructions',
         )
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             resolve_alias('x', alias, base, prompt_root=family_dir)
 
         assert str(error.value) == message
@@ -757,7 +767,7 @@ class TestResolveAlias:
         )
 
         with pytest.raises(
-            ValueError,
+            InputError,
             match="native Messages requires the catalog model's effort rules",
         ):
             resolve_alias('installed', alias, base, prompt_root=tmp_path)

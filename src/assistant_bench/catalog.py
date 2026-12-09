@@ -202,6 +202,19 @@ class System(SystemIdentity):
         return f'{family}/{self.canonical_name}'
 
 
+def format_system_label(name: str, condition: str | None = None) -> str:
+    """Format a backticked system identifier and optional condition."""
+    label = f'`{name}`'
+    return label if condition is None else f'{label} (condition `{condition}`)'
+
+
+def system_label(system: System, family: str | None = None) -> str:
+    """Format a system for CLI and canary messages, optionally scoped to a family."""
+    name = system.public_id(family) if family is not None else system.canonical_name
+    condition = system.condition if system.condition != 'default' else None
+    return format_system_label(name, condition)
+
+
 def load_systems(
     models: Mapping[str, CatalogModel] | None = None,
     path: Path | None = None,

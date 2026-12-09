@@ -5,8 +5,8 @@ from typing import Any
 
 import httpx2
 import pytest
+from aiohttp import web
 
-from assistant_bench.catalog import Api
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import RequestReceipt, TrialAccounting
 from assistant_bench.harnesses.endpoint import (
@@ -14,10 +14,10 @@ from assistant_bench.harnesses.endpoint import (
     SECRET_HEADERS_FILE_VAR,
     Endpoint,
 )
-from assistant_bench.harnesses.proxy import connect
+from assistant_bench.harnesses.proxy import ProxyApi, connect
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.state import State
-from support import StubEndpoint, message, message_stream, response
+from support import StubEndpoint, message, message_stream, response, response_stream
 
 
 class TestConnect:
@@ -44,17 +44,16 @@ class TestConnect:
         begun_trial: TrialAccounting,
         private_state: State,
         tmp_path: Path,
-        api: Api,
+        api: ProxyApi,
         usage_case: str,
     ) -> None:
         payload = message() if api == 'anthropic-messages' else response()
         if usage_case == 'missing':
             payload['usage'] = None
-        event = {'type': 'response.completed', 'response': payload}
         stream = (
             message_stream(payload)
             if api == 'anthropic-messages'
-            else [f'data: {json.dumps(event)}\n\n'.encode()]
+            else response_stream(payload)
         )
         if api == 'anthropic-messages' and usage_case != 'missing':
             delta = json.loads(stream[-2].split(b'data: ', 1)[1])
@@ -223,7 +222,7 @@ class TestConnect:
         endpoint: StubEndpoint,
         begun_trial: TrialAccounting,
         private_state: State,
-        api: Api,
+        api: ProxyApi,
         event_stream: bool,
     ) -> None:
         endpoint.status = 503
@@ -452,3 +451,120 @@ class TestConnect:
         assert saved.outcome == 'completed'
         assert saved.usage is None
         assert not begun_trial.fatal
+
+    def test_snapshots_api_key_at_connect_and_tracks_anthropic_request_id(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+    ) -> None:
+        original_key = endpoint.key_file.read_text().strip()
+        endpoint.stream = message_stream(message())
+        endpoint.response_headers['request-id'] = 'anthropic-req-42'
+        endpoint.response_headers['x-request-id'] = 'fallback-req'
+        configured = Endpoint.read(endpoint.env.get, 'anthropic-messages')
+
+        async def request() -> None:
+            async with connect(
+                configured, 'anthropic-messages', 'acme/large', recorder=begun_trial
+            ) as connection:
+                endpoint.key_file.write_text('rotated-after-connect')
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + '/v1/messages',
+                        json={'model': 'acme/large', 'stream': True},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                    assert reply.status_code == 200
+
+        asyncio.run(request())
+
+        (sent,) = endpoint.requests
+        assert sent.headers['authorization'] == f'Bearer {original_key}'
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.provider_request_id == 'anthropic-req-42'
+
+    def test_leaves_anthropic_stream_usage_unknown_when_message_delta_is_missing(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+    ) -> None:
+        stream = message_stream(message())
+        endpoint.stream = [chunk for chunk in stream if b'message_delta' not in chunk]
+        configured = Endpoint.read(endpoint.env.get, 'anthropic-messages')
+
+        async def request() -> list[dict[str, Any]]:
+            async with connect(
+                configured, 'anthropic-messages', 'acme/large', recorder=begun_trial
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + '/v1/messages',
+                        json={'model': 'acme/large', 'stream': True},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                    assert reply.status_code == 200
+                return connection.calls
+
+        calls = asyncio.run(request())
+
+        assert len(calls) == 1
+        assert calls[0].get('input_tokens') is None
+        assert calls[0].get('output_tokens') is None
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.outcome == 'completed'
+        assert saved.usage is None
+
+    @pytest.mark.parametrize(
+        'failure',
+        [ConnectionResetError('Client disconnected.'), asyncio.CancelledError()],
+        ids=['disconnect', 'cancelled'],
+    )
+    def test_marks_an_admitted_stream_uncertain_when_prepare_fails(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+        monkeypatch: pytest.MonkeyPatch,
+        failure: BaseException,
+    ) -> None:
+        endpoint.stream = response_stream(response())
+        configured = Endpoint.read(endpoint.env.get, 'openai-responses')
+
+        async def fail_prepare(
+            self: web.StreamResponse, request: web.BaseRequest
+        ) -> Any:
+            raise failure
+
+        monkeypatch.setattr(web.StreamResponse, 'prepare', fail_prepare)
+
+        async def request() -> None:
+            async with connect(
+                configured, 'openai-responses', 'acme/large', recorder=begun_trial
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    try:
+                        reply = await client.post(
+                            url + '/v1/responses',
+                            json={'model': 'acme/large', 'stream': True},
+                            headers={'Authorization': f'Bearer {connection.token}'},
+                        )
+                    except httpx2.RemoteProtocolError:
+                        return
+                    assert reply.status_code == 500
+
+        asyncio.run(request())
+
+        (stored,) = private_state.requests('sample')
+        assert stored['receipt_json'] is None
+        assert isinstance(stored['claim_id'], str)
+        assert private_state.claim_state(stored['claim_id']) == 'uncertain'
+        assert begun_trial.fatal

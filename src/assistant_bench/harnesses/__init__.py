@@ -41,6 +41,7 @@ class Harness:
 
 
 HOST_ENVIRONMENT = 'assistant_bench.harnesses.host:HostEnvironment'
+INSTALLED_DOCKER_ENVIRONMENT = 'assistant_bench.harnesses.docker:InstalledDocker'
 
 HARNESSES: dict[str, Harness] = {
     'generate': Harness(

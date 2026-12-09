@@ -7,7 +7,7 @@ import shlex
 from collections.abc import Awaitable, Callable, Mapping
 from importlib import metadata
 from pathlib import Path
-from typing import Any, ClassVar, Literal, override
+from typing import Annotated, Any, ClassVar, Literal, override
 
 from harbor.agents.agent_auth_resolution import ResolvedModelConnection
 from harbor.agents.installed.claude_code import (
@@ -18,6 +18,7 @@ from harbor.agents.installed.codex import (
     Codex as HarborCodex,
     CodexOptions as HarborCodexOptions,
 )
+from harbor.agents.options import Env
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -45,7 +46,9 @@ class PinnedVersion(BaseModel):
 
 
 class ClaudeCodeOptions(PinnedVersion, HarborClaudeCodeOptions, Labels):
-    max_output_tokens: int = Field(gt=0)
+    max_output_tokens: Annotated[int, Env('CLAUDE_CODE_MAX_OUTPUT_TOKENS')] = Field(
+        gt=0
+    )
 
 
 class CodexOptions(PinnedVersion, HarborCodexOptions, Labels):
@@ -66,7 +69,7 @@ class _SessionKey(BaseModel):
 
 class ClaudeCode(HarborClaudeCode):
     options_model: ClassVar[type[HarborClaudeCodeOptions]] = ClaudeCodeOptions
-    binary_sha256: str
+    binary_sha256: str | None = None
 
     @classmethod
     @override
@@ -90,11 +93,9 @@ class ClaudeCode(HarborClaudeCode):
 
     @override
     def _resolve_auth_env(self) -> dict[str, str]:
-        assert isinstance(self.options, ClaudeCodeOptions)
         return {
             'ANTHROPIC_BASE_URL': self._extra_env['ANTHROPIC_BASE_URL'],
             'ANTHROPIC_AUTH_TOKEN': self._extra_env['ANTHROPIC_AUTH_TOKEN'],
-            'CLAUDE_CODE_MAX_OUTPUT_TOKENS': str(self.options.max_output_tokens),
         }
 
     def _configure_connection(self, connection: proxy.Connection) -> None:
@@ -125,7 +126,7 @@ class ClaudeCode(HarborClaudeCode):
 
 class Codex(HarborCodex):
     options_model: ClassVar[type[HarborCodexOptions]] = CodexOptions
-    binary_sha256: str
+    binary_sha256: str | None = None
 
     @classmethod
     @override

@@ -35,4 +35,16 @@ describe('PlotFigure', () => {
 
     expect(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
   });
+
+  test('does not draw when the measured container width is zero', async () => {
+    stubPlotFrame(0);
+    const plot = vi.fn(() => ({ marks: [Plot.ruleX([0])] }));
+
+    const { container } = render(<PlotFigure label="Scores" height={120} plot={plot} />);
+    await document.fonts.ready;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(plot).not.toHaveBeenCalled();
+    expect(container.querySelector('svg')).toBeNull();
+  });
 });

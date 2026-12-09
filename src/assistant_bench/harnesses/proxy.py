@@ -2,28 +2,33 @@
 
 import hmac
 import secrets
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
+import httpx2
 from aiohttp import web
 from anthropic._streaming import SSEDecoder
 from pydantic import TypeAdapter, ValidationError
 
-from assistant_bench.catalog import Api
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import REQUEST_ID, TrialAccounting
-from assistant_bench.harnesses.endpoint import Endpoint, is_event_stream, receipt
-from assistant_bench.harnesses.usage import measure, merge_messages_usage
+from assistant_bench.harnesses.endpoint import (
+    Endpoint,
+    is_event_stream,
+    receipt,
+    request_id,
+)
+from assistant_bench.harnesses.usage import MessagesUsage, measure
 
+
+type ProxyApi = Literal['anthropic-messages', 'openai-responses']
 
 _REQUEST = TypeAdapter(dict[str, Any])
 
 
-class _FrameDecoder(SSEDecoder):
-    def frames(self, chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
-        return self._aiter_chunks(chunks)
+# ── Proxy ──
 
 
 @dataclass(frozen=True)
@@ -35,11 +40,12 @@ class Connection:
 
 @asynccontextmanager
 async def connect(
-    endpoint: Endpoint, api: Api, model: str, *, recorder: TrialAccounting
+    endpoint: Endpoint, api: ProxyApi, model: str, *, recorder: TrialAccounting
 ) -> AsyncGenerator[Connection]:
     """Expose only the selected model's inference paths until the trial finishes."""
     token = secrets.token_urlsafe(32)
     recorder.remember_secret(token)
+    api_key = endpoint.api_key()
     calls: list[dict[str, Any]] = []
     paths = (
         ('/v1/messages', '/v1/messages/count_tokens')
@@ -49,42 +55,13 @@ async def connect(
     async with endpoint.http_client(api, recorder=recorder) as client:
 
         async def forward(request: web.Request) -> web.StreamResponse:
-            provided = request.headers.get('x-api-key', '')
-            authorization = request.headers.get('Authorization', '')
-            if authorization.startswith('Bearer '):
-                provided = authorization.removeprefix('Bearer ')
-            if not hmac.compare_digest(provided, token):
-                raise web.HTTPUnauthorized()
-            queries = ('', 'beta=true') if api == 'anthropic-messages' else ('',)
-            if request.query_string not in queries:
-                raise web.HTTPBadRequest()
-
-            body = await request.read()
-            try:
-                payload = _REQUEST.validate_json(body)
-            except ValidationError:
-                raise web.HTTPBadRequest() from None
-            if payload.get('model') != model:
-                raise web.HTTPForbidden()
-
-            path = (
-                request.path
-                if api == 'anthropic-messages'
-                else request.path.removeprefix('/v1')
+            body = await _validate_request(request, api, token, model)
+            url, headers = _upstream_request(
+                request, endpoint, api, api_key, client.configured_headers
             )
-            headers = {
-                **client.configured_headers,
-                'authorization': f'Bearer {endpoint.api_key()}',
-                'content-type': 'application/json',
-            }
-            if api == 'anthropic-messages':
-                headers['anthropic-version'] = load_generation().anthropic_api_version
-                if beta := request.headers.get('anthropic-beta'):
-                    headers['anthropic-beta'] = beta
-
             async with client.stream(
                 'POST',
-                f'{str(endpoint.base_url).rstrip("/")}{path}',
+                url,
                 params=request.query,
                 content=body,
                 headers=headers,
@@ -99,92 +76,30 @@ async def connect(
                     status=upstream.status_code,
                     headers=response_headers,
                 )
-                await response.prepare(request)
 
-                request_id = upstream.request.extensions.get(REQUEST_ID)
-                terminal = False
-                try:
-                    if is_event_stream(upstream):
-                        usage: dict[str, Any] = {}
-                        message: dict[str, Any] = {}
-                        final_usage = False
-                        decoder = _FrameDecoder()
-                        async for frame in decoder.frames(upstream.aiter_bytes()):
-                            for event in decoder.iter_bytes(iter([frame])):
-                                if not event.data or event.data == '[DONE]':
-                                    continue
-                                data = _REQUEST.validate_python(event.json())
-                                kind = data.get('type')
-                                completed: dict[str, Any] | None = None
-                                if kind == 'message_start':
-                                    message = _REQUEST.validate_python(data['message'])
-                                    usage = dict(message.get('usage') or {})
-                                elif kind == 'message_delta':
-                                    usage = merge_messages_usage(
-                                        usage, data.get('usage') or {}
-                                    )
-                                    message.update(data.get('delta') or {})
-                                    final_usage = True
-                                elif kind == 'message_stop':
-                                    completed = {
-                                        **message,
-                                        'usage': usage if final_usage else None,
-                                    }
-                                elif kind in (
-                                    'response.completed',
-                                    'response.incomplete',
-                                    'response.failed',
-                                ):
-                                    completed = _REQUEST.validate_python(
-                                        data['response']
-                                    )
-                                if completed is not None:
-                                    assert isinstance(request_id, str)
-                                    await recorder.confirm(
-                                        request_id,
-                                        receipt(
-                                            api,
-                                            completed,
-                                            upstream.status_code,
-                                            upstream.headers.get('x-request-id'),
-                                        ),
-                                    )
-                                    terminal = True
-                                    calls.append(
-                                        {
-                                            **measure(api, completed.get('usage')),
-                                            'responded': True,
-                                            'response_model': completed.get('model'),
-                                        }
-                                    )
-                            await response.write(frame)
-                        if isinstance(request_id, str) and not terminal:
-                            await recorder.uncertain()
-                            raise ValueError(
-                                'The inference stream has no terminal receipt.'
-                            )
-                    else:
-                        if isinstance(request_id, str):
-                            terminal = True
-                            try:
-                                payload = _REQUEST.validate_json(upstream.content)
-                            except ValidationError:
-                                payload = {}
-                            calls.append(
-                                {
-                                    **measure(api, payload.get('usage')),
-                                    'responded': True,
-                                    'response_model': payload.get('model'),
-                                }
-                            )
-                        async for chunk in upstream.aiter_bytes():
-                            await response.write(chunk)
-                    await response.write_eof()
-                    return response
-                except BaseException:
-                    if isinstance(request_id, str) and not terminal:
-                        await recorder.uncertain()
-                    raise
+                admission_id = upstream.request.extensions.get(REQUEST_ID)
+                admitted = admission_id if isinstance(admission_id, str) else None
+                if is_event_stream(upstream):
+                    await _forward_event_stream(
+                        request,
+                        upstream,
+                        response,
+                        api=api,
+                        admission_id=admitted,
+                        recorder=recorder,
+                        calls=calls,
+                    )
+                else:
+                    await response.prepare(request)
+                    await _forward_body(
+                        upstream,
+                        response,
+                        api=api,
+                        admission_id=admitted,
+                        calls=calls,
+                    )
+                await response.write_eof()
+                return response
 
         app = web.Application(client_max_size=0)
         for path in paths:
@@ -198,3 +113,149 @@ async def connect(
             yield Connection(f'http://host.docker.internal:{port}', token, calls)
         finally:
             await runner.cleanup()
+
+
+# ── Forwarding ──
+
+
+class _FrameDecoder(SSEDecoder):
+    def frames(self, chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+        return self._aiter_chunks(chunks)
+
+
+async def _validate_request(
+    request: web.Request, api: ProxyApi, token: str, model: str
+) -> bytes:
+    provided = request.headers.get('x-api-key', '')
+    authorization = request.headers.get('Authorization', '')
+    if authorization.startswith('Bearer '):
+        provided = authorization.removeprefix('Bearer ')
+    if not hmac.compare_digest(provided, token):
+        raise web.HTTPUnauthorized()
+    queries = ('', 'beta=true') if api == 'anthropic-messages' else ('',)
+    if request.query_string not in queries:
+        raise web.HTTPBadRequest()
+
+    body = await request.read()
+    try:
+        payload = _REQUEST.validate_json(body)
+    except ValidationError:
+        raise web.HTTPBadRequest() from None
+    if payload.get('model') != model:
+        raise web.HTTPForbidden()
+    return body
+
+
+def _upstream_request(
+    request: web.Request,
+    endpoint: Endpoint,
+    api: ProxyApi,
+    api_key: str,
+    configured_headers: Mapping[str, str],
+) -> tuple[str, dict[str, str]]:
+    path = (
+        request.path
+        if api == 'anthropic-messages'
+        else request.path.removeprefix('/v1')
+    )
+    headers = {
+        **configured_headers,
+        'authorization': f'Bearer {api_key}',
+        'content-type': 'application/json',
+    }
+    if api == 'anthropic-messages':
+        headers['anthropic-version'] = load_generation().anthropic_api_version
+        if beta := request.headers.get('anthropic-beta'):
+            headers['anthropic-beta'] = beta
+    return f'{str(endpoint.base_url).rstrip("/")}{path}', headers
+
+
+async def _forward_event_stream(
+    request: web.Request,
+    upstream: httpx2.Response,
+    response: web.StreamResponse,
+    *,
+    api: ProxyApi,
+    admission_id: str | None,
+    recorder: TrialAccounting,
+    calls: list[dict[str, Any]],
+) -> None:
+    terminal = False
+    usage = MessagesUsage()
+    message: dict[str, Any] = {}
+    decoder = _FrameDecoder()
+    try:
+        await response.prepare(request)
+        async for frame in decoder.frames(upstream.aiter_bytes()):
+            for event in decoder.iter_bytes(iter([frame])):
+                if not event.data or event.data == '[DONE]':
+                    continue
+                completed = _sse_terminal(
+                    _REQUEST.validate_python(event.json()), message, usage
+                )
+                if completed is not None:
+                    assert admission_id is not None
+                    await recorder.confirm(
+                        admission_id,
+                        receipt(
+                            api,
+                            completed,
+                            upstream.status_code,
+                            request_id(api, upstream.headers),
+                        ),
+                    )
+                    terminal = True
+                    calls.append(_call_summary(api, completed))
+            await response.write(frame)
+        if admission_id is not None and not terminal:
+            raise ValueError('The inference stream has no terminal receipt.')
+    except BaseException:
+        if admission_id is not None and not terminal:
+            await recorder.uncertain()
+        raise
+
+
+async def _forward_body(
+    upstream: httpx2.Response,
+    response: web.StreamResponse,
+    *,
+    api: ProxyApi,
+    admission_id: str | None,
+    calls: list[dict[str, Any]],
+) -> None:
+    if admission_id is not None:
+        try:
+            payload = _REQUEST.validate_json(upstream.content)
+        except ValidationError:
+            payload = {}
+        calls.append(_call_summary(api, payload))
+    async for chunk in upstream.aiter_bytes():
+        await response.write(chunk)
+
+
+def _sse_terminal(
+    data: Mapping[str, Any], message: dict[str, Any], usage: MessagesUsage
+) -> dict[str, Any] | None:
+    kind = data.get('type')
+    if kind == 'message_start':
+        message.clear()
+        message.update(_REQUEST.validate_python(data['message']))
+        usage.start(message.get('usage'))
+        return None
+    if kind == 'message_delta':
+        usage.delta(data.get('usage'))
+        message.update(data.get('delta') or {})
+        return None
+    if kind == 'message_stop':
+        return {**message, 'usage': usage.final_payload}
+    if kind in ('response.completed', 'response.incomplete', 'response.failed'):
+        return _REQUEST.validate_python(data['response'])
+    return None
+
+
+def _call_summary(api: ProxyApi, payload: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        **measure(api, payload.get('usage')),
+        'responded': True,
+        'response_model': payload.get('model'),
+    }

@@ -82,6 +82,9 @@ class _Candidate:
         return _reward(self.trial.result) is not None
 
 
+# ── Collection ──
+
+
 @dataclass(frozen=True)
 class Collection:
     """The outputs a collection wrote, and the usage gaps of their systems."""
@@ -160,6 +163,8 @@ def collect(
             not candidate.graded,
             candidate.job,
             candidate.name,
+            candidate.trial.trial_dir.parent.name,
+            candidate.trial.result.trial_name,
         )
     )
 
@@ -205,6 +210,9 @@ def collect(
         system_names={name: system.display_name for name, system in systems.items()},
     )
     return Collection(outputs, summarize(entries), generation)
+
+
+# ── Trials ──
 
 
 def read_trials(
@@ -285,6 +293,9 @@ def _origin(trial: SourceTrial, trials: dict[UUID, SourceTrial]) -> SourceTrial:
         trial = trials[trial_id]
 
     return trial
+
+
+# ── Extraction ──
 
 
 def _output(
@@ -380,14 +391,15 @@ def _text(
             output_file = origin.trial_dir / 'agent' / OUTPUT_FILE
             if not output_file.exists():
                 return None
-            if (
-                isinstance(family.settings, VotesSettings)
-                and family.settings.render == 'html'
-            ):
-                with output_file.open(newline='') as stream:
-                    text = stream.read()
-                return extract_html(text) or text
-            return output_file.read_text()
+            match family.settings:
+                case VotesSettings() if family.settings.render == 'html':
+                    with output_file.open(newline='') as stream:
+                        text = stream.read()
+                    return extract_html(text) or text
+                case VotesSettings() | TaskTestsSettings() | CheckersSettings():
+                    return output_file.read_text()
+                case _:
+                    assert_never(family.settings)
         case 'tasks':
             match family.settings:
                 case VotesSettings() if reward is not None:

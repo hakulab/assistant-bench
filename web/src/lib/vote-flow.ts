@@ -8,10 +8,7 @@ import {
   pairId,
   pairState,
   taggedDefects,
-  UNDO_HEADER,
-  UNDO_NONE,
   type ErrorCode,
-  type PairState,
   type UndoRequest,
   type VoteRequest,
 } from '@/lib/arena';
@@ -116,24 +113,6 @@ async function request<T>(
   return decode(schema, await send(method, path, body, signal));
 }
 
-/** The displayed pair state and the latest eligible vote, when the Worker supports targeted Undo. */
-export interface PairSnapshot extends PairState {
-  undoPair: string | null | undefined;
-}
-
-async function requestPair(
-  method: 'GET' | 'POST',
-  path: string,
-  body?: unknown,
-  signal?: AbortSignal,
-): Promise<PairSnapshot> {
-  const response = await send(method, path, body, signal);
-  const state = await decode(pairState, response);
-  const token = response.headers.get(UNDO_HEADER);
-  const undoPair = token === UNDO_NONE ? null : pairId.safeParse(token).data;
-  return { ...state, undoPair };
-}
-
 const query = (values: Record<string, string>) => new URLSearchParams(values).toString();
 
 export const listFamilies = () => request(familiesView, 'GET', '/families');
@@ -156,7 +135,7 @@ function waitForPairRetry(signal: AbortSignal): Promise<void> {
 
 export async function getPair(family: string, signal: AbortSignal) {
   const path = `/pair?${query({ family })}`;
-  const read = () => requestPair('GET', path, undefined, signal);
+  const read = () => request(pairState, 'GET', path, undefined, signal);
   try {
     return await read();
   } catch (error) {
@@ -170,7 +149,7 @@ export async function getPair(family: string, signal: AbortSignal) {
   return read();
 }
 
-export const skipPair = (pair: string) => requestPair('POST', '/pair/skip', { pair });
+export const skipPair = (pair: string) => request(pairState, 'POST', '/pair/skip', { pair });
 export const castVote = (body: VoteRequest) => request(z.undefined(), 'POST', '/votes', body);
 export const confirmVote = (body: VoteRequest) =>
   request(z.undefined(), 'POST', '/votes/confirm', body);

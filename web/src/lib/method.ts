@@ -7,10 +7,11 @@ import {
   formatScore,
 } from '@/lib/format';
 import { terms, type Term } from '@/lib/glossary';
+import { isNetMethod } from '@/lib/ranking';
 import type { VotesMethod, VotesRules } from '@/lib/report';
 
 export function roundMethod(method: VotesMethod, rules?: VotesRules | null): string {
-  if ('kind' in method) {
+  if (isNetMethod(method)) {
     return `Expected net points per 100 comparisons against the recorded reference. Wins earn +1, losses earn −1, ties earn 0, and both-bad outcomes cost each side 1 point. Each vote counts once. The preference and joint rejection fits use an L2 penalty of ${formatPenalty(method.l2_penalty)}.`;
   }
   if (!rules) {
@@ -79,11 +80,9 @@ const harnesses: Record<NonNullable<FamilyConfig['harness']>, string> = {
   'terminus-2': 'Terminus 2',
 };
 
-/** How a task family's systems change each repository: through which agent, in how many turns. */
-function agentRule({ harness, max_turns: turns }: VotesConfig): string {
+function agentRule({ harness }: VotesConfig): string {
   const agent = harness === undefined ? '' : ` through the ${harnesses[harness]} agent`;
-  const budget = turns === undefined ? '' : `, within ${formatCountOf(turns, 'turn')}`;
-  return `Every system changes each task's repository${agent}${budget}.`;
+  return `Every system changes each task's repository${agent}.`;
 }
 
 /** A step whose hint `rule` writes from the family's config. */

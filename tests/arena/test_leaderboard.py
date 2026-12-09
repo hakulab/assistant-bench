@@ -16,6 +16,7 @@ from support import (
     make_trial,
     make_votes_family,
     record_vote,
+    stage_and_activate,
 )
 
 
@@ -53,8 +54,7 @@ class TestCapture:
             (arena_store, production),
             (private_store, private),
         ):
-            publication.stage(database, published, prepared_at)
-            publication.activate(database, published.id, prepared_at)
+            stage_and_activate(database, published, prepared_at)
             record_vote(
                 database,
                 published,
@@ -64,8 +64,7 @@ class TestCapture:
             )
 
         with arena_database() as staging:
-            publication.stage(staging, production, prepared_at)
-            publication.activate(staging, production.id, prepared_at)
+            stage_and_activate(staging, production, prepared_at)
             record_vote(
                 staging, production, NOW, actor='staging-only', age=timedelta(hours=1)
             )
@@ -110,6 +109,45 @@ class TestCapture:
             )
         )
 
+    @pytest.mark.parametrize(
+        ('clock_offset', 'expected_offset'),
+        [(-30, 0), (15, 15)],
+        ids=['clock-behind-start-clamps-to-start', 'clock-ahead-uses-now'],
+    )
+    def test_clamps_captured_at_to_at_least_started_at(
+        self,
+        private_store: SQLiteDatabase,
+        arena_store: SQLiteDatabase,
+        clock_offset: int,
+        expected_offset: int,
+    ) -> None:
+        fixture = make_votes_family()
+        family = fixture.model_copy(
+            update={'settings': fixture.settings.model_copy(update={'public': True})}
+        )
+        prepared_at = NOW - timedelta(days=1)
+        cases = [make_case('public')]
+        trials = [make_trial('public', system) for system in ARENA_SYSTEMS]
+        production = publication.prepare(
+            family, cases, trials, ARENA_NAMES, target='production'
+        )
+        stage_and_activate(arena_store, production, prepared_at)
+        record_vote(arena_store, production, NOW, actor='voter', age=timedelta(hours=1))
+        started_at = NOW + timedelta(minutes=4)
+        clock = started_at + timedelta(seconds=clock_offset)
+
+        leaderboard.capture(
+            private_store, arena_store, [family], started_at, now=lambda: clock
+        )
+
+        (row,) = private_store.execute(
+            'SELECT captured_at FROM leaderboard_candidates'
+        ).rows
+        expected = int(
+            (started_at + timedelta(seconds=expected_offset)).timestamp() * 1000
+        )
+        assert row == {'captured_at': expected}
+
 
 class TestStage:
     def test_keeps_first_capture_and_deduplicates_only_consecutive_payloads(
@@ -150,15 +188,29 @@ class TestStage:
     def test_uses_ascii_escaped_digest_for_non_ascii_reports(
         self, private_store: SQLiteDatabase, closed_report: Report
     ) -> None:
-        non_ascii = closed_report.model_copy(update={'display_name': 'Café'})
+        first = next(iter(closed_report.systems))
+        non_ascii = closed_report.model_copy(
+            update={
+                'systems': {
+                    **closed_report.systems,
+                    first: closed_report.systems[first].model_copy(
+                        update={'display_name': 'Café'}
+                    ),
+                }
+            }
+        )
+        facts = non_ascii.model_dump(mode='json', exclude={'round', 'closed_at'})
         expected = hashlib.sha256(
             json.dumps(
-                non_ascii.model_dump(mode='json', exclude={'round', 'closed_at'}),
-                sort_keys=True,
-                separators=(',', ':'),
-                ensure_ascii=True,
+                facts, sort_keys=True, separators=(',', ':'), ensure_ascii=True
             ).encode()
         ).hexdigest()
+        unescaped = hashlib.sha256(
+            json.dumps(
+                facts, sort_keys=True, separators=(',', ':'), ensure_ascii=False
+            ).encode()
+        ).hexdigest()
+        assert expected != unescaped
 
         leaderboard.stage(private_store, non_ascii.family, non_ascii, NOW, NOW)
 

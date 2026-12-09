@@ -1,4 +1,4 @@
-"""The report schema and inputs, the fixed votes method, and the writer of rounds.
+"""The report schema and inputs, the votes methods, and the writer of rounds.
 
 A report holds aggregates under public system names and nothing else: no case,
 instruction, output text, route, or request ID.
@@ -10,7 +10,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal, assert_never
+from typing import Annotated, Literal, NamedTuple, assert_never
 
 import numpy as np
 from pydantic import (
@@ -18,12 +18,15 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    ValidationError,
+    field_validator,
     model_validator,
 )
 from scipy.stats import bootstrap
 
 from assistant_bench.families import (
     Case,
+    CaseSplit,
     Category,
     CheckersSettings,
     CheckRule,
@@ -32,7 +35,7 @@ from assistant_bench.families import (
     Family,
     FamilyName,
 )
-from assistant_bench.messages import InputError
+from assistant_bench.messages import InputError, error_lines
 from assistant_bench.outputs import (
     Output,
     Verdict,
@@ -41,7 +44,7 @@ from assistant_bench.outputs import (
     tests_pass,
 )
 from assistant_bench.paths import REPORTS_DIR, write_atomically
-from assistant_bench.scoring import expected_net, pass_rates, ranking, weighting
+from assistant_bench.scoring import elo, expected_net, pass_rates, ranking
 from assistant_bench.scoring.checkers import REVISION
 
 
@@ -67,6 +70,13 @@ class PublicSystem(_Model):
 
     fingerprint: str | None
     """Configuration provenance, unknown when null."""
+
+    @field_validator('display_name')
+    @classmethod
+    def _non_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError('Public display names must contain text.')
+        return value
 
 
 class Distribution(_Model):
@@ -124,10 +134,10 @@ class ExpectedNetMethod(_Model):
 
 METHOD = VotesMethod(
     l2_penalty=ranking.L2_PENALTY,
-    points_per_logit=ranking.ELO_PER_LOGIT,
-    anchor_score=ranking.ANCHOR,
-    actor_cap=weighting.CAP,
-    interval_level=ranking.INTERVAL_LEVEL,
+    points_per_logit=elo.ELO_PER_LOGIT,
+    anchor_score=elo.ANCHOR,
+    actor_cap=elo.CAP,
+    interval_level=elo.INTERVAL_LEVEL,
 )
 
 RULES = VotesRules(preliminary_half_width=50.0)
@@ -245,9 +255,9 @@ class SplitScoreDifference(_Model):
 class SplitDiagnostic(_Model):
     """Descriptive public-minus-held-out scores centered on the common field mean."""
 
-    public_cases: int
-    held_out_cases: int
-    unavailable: ranking.SplitUnavailable | None
+    public_cases: Annotated[int, Field(ge=0)]
+    held_out_cases: Annotated[int, Field(ge=0)]
+    unavailable: elo.SplitUnavailable | None
     scores: list[SplitScoreDifference]
 
 
@@ -303,13 +313,18 @@ class VotesResults(_Model):
     def validate_decision(self) -> VotesResults:
         match self.method:
             case ExpectedNetMethod():
+                if self.anchor != self.reference:
+                    raise ValueError('Net scores require the configured reference.')
                 if (
-                    self.anchor != self.reference
-                    or self.rules is not None
+                    self.rules is not None
                     or self.cutoffs is not None
                     or self.public_held_out is not None
+                    or self.length is not None
+                    or self.split_half_tau is not None
                 ):
-                    raise ValueError('Net scores require the configured reference.')
+                    raise ValueError(
+                        'Net scores cannot include Elo rules, cutoffs, or diagnostics.'
+                    )
                 if (
                     self.decision is not None
                     or any(
@@ -328,9 +343,9 @@ class VotesResults(_Model):
                     self.rules is None
                     or self.cutoffs is None
                     or self.public_held_out is None
-                    or (
-                        (self.decision is None)
-                        != any(row.interval is None for row in self.standings)
+                    or any(
+                        (row.interval is None) != (self.decision is None)
+                        for row in self.standings
                     )
                 ):
                     raise ValueError(
@@ -338,6 +353,9 @@ class VotesResults(_Model):
                     )
             case _:
                 assert_never(self.method)
+        categories = [board.category for board in self.categories]
+        if len(set(categories)) != len(categories):
+            raise ValueError('Categories must be unique.')
         if self.decision is not None:
             _validate_decision(self.decision, self.standings)
         return self
@@ -406,6 +424,9 @@ class TestsResults(_Model):
         _validate_decision(self.decision, self.standings)
         _validate_categories(self.categories, {row.system for row in self.standings})
         return self
+
+
+# ── Checkers Schema ──
 
 
 class CheckersStanding(_Model):
@@ -668,6 +689,7 @@ def close_checkers(
     for system, mine in shares.items():
         trials = [output for output in outputs if output.system == system]
         finished = [output for output in trials if output.error is None]
+        metrics = _finished_metrics(finished)
         standings.append(
             CheckersStanding(
                 system=system,
@@ -675,13 +697,12 @@ def close_checkers(
                 responses=len(trials),
                 errored=len(trials) - len(finished),
                 pass_rate=_pass_rate(mine.values()),
-                mean_cost_usd=_mean(output.cost_usd for output in finished),
-                cost_gap=_cost_gap(finished),
-                latency_sec=_distribution(output.latency_sec for output in finished),
+                mean_cost_usd=metrics.mean_cost_usd,
+                cost_gap=metrics.cost_gap,
+                latency_sec=metrics.latency_sec,
             )
         )
     standings.sort(key=lambda row: (-row.pass_rate.rate, row.system))
-    leader = standings[0].system
     rules: list[CheckRule] = sorted(
         {rule for case in cases.values() if case.checks for rule in case.checks.rules}
     )
@@ -705,6 +726,9 @@ def close_checkers(
                     pass_rate=statistics.fmean(values),
                 )
             )
+    case_categories: dict[str, Category] = {
+        case_id: case.category for case_id, case in cases.items()
+    }
     results = CheckersResults(
         scorer='checkers',
         samples=1,
@@ -714,32 +738,15 @@ def close_checkers(
             CheckersCategory(
                 category=category,
                 standings=[
-                    CheckersCategoryStanding(
-                        system=row.system,
-                        cases=len(category_values),
-                        pass_rate=_pass_rate(category_values),
-                    )
-                    for row in standings
-                    if (
-                        category_values := [
-                            value
-                            for case, value in shares[row.system].items()
-                            if cases[case].category == category
-                        ]
-                    )
+                    CheckersCategoryStanding(system=system, cases=count, pass_rate=rate)
+                    for system, count, rate in rows
                 ],
             )
-            for category in family.settings.categories
-            if any(case.category == category for case in cases.values())
+            for category, rows in _category_pass_rates(
+                standings, shares, case_categories, family.settings.categories
+            )
         ],
-        decision=Decision(
-            leader=leader,
-            tied=[
-                row.system
-                for row in standings[1:]
-                if not pass_rates.separates(shares[leader], shares[row.system])
-            ],
-        ),
+        decision=_pass_rate_decision(standings, shares),
         rules=diagnostics,
         prompt_effects=[
             prompt_effect(pair.bare, pair.prompted, shares)
@@ -789,7 +796,7 @@ def close_votes(
     *,
     fingerprints: Mapping[str, str],
     system_names: Mapping[str, str],
-    net: bool = False,
+    net: bool = True,
 ) -> Report:
     """Close a round's votes under the fingerprints and names its publication records.
 
@@ -837,7 +844,7 @@ def _report(
 def write_report(report: Report) -> Path:
     path = REPORTS_DIR / report.family / f'{report.round}.json'
     if path.exists() and isinstance(report.results, VotesResults):
-        previous = Report.model_validate_json(path.read_text()).results
+        previous = _read_report(path).results
         if isinstance(previous, VotesResults) and type(previous.method) is not type(
             report.results.method
         ):
@@ -875,10 +882,17 @@ def reported_fingerprints(
     return frozen
 
 
+def _read_report(path: Path) -> Report:
+    try:
+        return Report.model_validate_json(path.read_text())
+    except ValidationError as error:
+        raise InputError(error_lines(error, f'Report `{path.name}`')) from error
+
+
 def _closed(family: str, root: Path) -> list[Report]:
     reports: list[Report] = []
     for path in sorted((root / family).glob('*.json')):
-        report = Report.model_validate_json(path.read_text())
+        report = _read_report(path)
         if report.family != family or report.round != path.stem:
             raise InputError(
                 f'Report `{path.name}` does not match its family and round path.'
@@ -899,10 +913,10 @@ class HumanEvidence:
     length_a: int | None
     length_b: int | None
     comparison: ranking.Comparison
-    """Weight assigned once over the complete eligible family evaluation."""
+    """Unit-weight vote with `both_bad` marked. Archived Elo applies actor caps."""
 
     category: Category | None = None
-    split: Literal['public', 'held-out', 'private'] | None = None
+    split: CaseSplit | None = None
 
     @property
     def systems(self) -> tuple[str, str]:
@@ -926,7 +940,7 @@ class OutputMeasurement:
 
 @dataclass(frozen=True)
 class AnalysisInput:
-    """One complete frozen family evaluation, closed under `METHOD` and `RULES`."""
+    """One complete frozen family evaluation."""
 
     family: str
     reference: str
@@ -948,16 +962,16 @@ class AnalysisInput:
     dropped: int
     """Votes left out of `ordinary`, including excluded ones."""
 
-    splits: tuple[tuple[str, Literal['public', 'held-out', 'private']], ...]
+    splits: tuple[tuple[str, CaseSplit], ...]
 
 
 # ── Votes Results ──
 
 
-def votes_results(analysis: AnalysisInput, *, net: bool = False) -> VotesResults:
+def votes_results(analysis: AnalysisInput, *, net: bool = True) -> VotesResults:
     """Fit one complete frozen evaluation without reading current source files."""
-    votes = (
-        [
+    if net:
+        votes = [
             replace(
                 row,
                 comparison=row.comparison._replace(
@@ -966,9 +980,17 @@ def votes_results(analysis: AnalysisInput, *, net: bool = False) -> VotesResults
             )
             for row in analysis.ordinary
         ]
-        if net
-        else list(analysis.ordinary)
-    )
+    else:
+        weights = elo.actor_weights([row.actor for row in analysis.ordinary])
+        votes = [
+            replace(
+                row,
+                comparison=row.comparison._replace(
+                    weight=row.comparison.weight * weight, both_bad=False
+                ),
+            )
+            for row, weight in zip(analysis.ordinary, weights, strict=True)
+        ]
     outputs = list(analysis.outputs)
     comparisons = [row.comparison for row in votes] + list(analysis.settlements)
     if not comparisons:
@@ -977,7 +999,7 @@ def votes_results(analysis: AnalysisInput, *, net: bool = False) -> VotesResults
     board = (
         None
         if net
-        else ranking.rate_root(comparisons, analysis.systems, analysis.reference)
+        else elo.rate_root(comparisons, analysis.systems, analysis.reference)
     )
     if board is None:
         points = expected_net.rate(comparisons, analysis.reference)
@@ -993,7 +1015,7 @@ def votes_results(analysis: AnalysisInput, *, net: bool = False) -> VotesResults
         for row in connected
         if not net and row.length_a is not None and row.length_b is not None
     ]
-    feature = ranking.length_feature(
+    feature = elo.length_feature(
         [(a, b) for _, a, b in measured],
         [row.comparison.weight for row, _, _ in measured],
     )
@@ -1064,10 +1086,10 @@ def votes_results(analysis: AnalysisInput, *, net: bool = False) -> VotesResults
             outputs,
             net=net,
         ),
-        length=None if length is None else ranking.ELO_PER_LOGIT * length,
+        length=None if length is None else elo.ELO_PER_LOGIT * length,
         split_half_tau=None
         if board is None
-        else ranking.split_half_tau([row.comparison for row in votes], board.root),
+        else elo.split_half_tau([row.comparison for row in votes], board.root),
         public_held_out=None
         if net
         else _split_diagnostic(votes, analysis.settlements, dict(analysis.splits)),
@@ -1077,7 +1099,7 @@ def votes_results(analysis: AnalysisInput, *, net: bool = False) -> VotesResults
 def _split_diagnostic(
     votes: Sequence[HumanEvidence],
     settlements: Sequence[ranking.Comparison],
-    splits: Mapping[str, Literal['public', 'held-out', 'private']],
+    splits: Mapping[str, CaseSplit],
 ) -> SplitDiagnostic:
     tagged = [
         (row.comparison, row.split or splits[row.comparison.case]) for row in votes
@@ -1089,7 +1111,7 @@ def _split_diagnostic(
     )
     # Scores in the two splits use independent case clusters.
     shared = {row.case for row in public} & {row.case for row in held_out}
-    compared = ranking.split_difference(
+    compared = elo.split_difference(
         [row for row in public if row.case not in shared],
         [row for row in held_out if row.case not in shared],
     )
@@ -1142,6 +1164,7 @@ def _standing(
     finished = [output for output in outputs if not output.errored]
     graded = [output for output in outputs if output.verdict != 'ungraded']
     effective = sum(vote.comparison.weight for vote in votes)
+    metrics = _finished_metrics(finished)
 
     return Standing(
         system=system,
@@ -1166,10 +1189,10 @@ def _standing(
             if any(output.reward is not None for output in outputs)
             else None
         ),
-        mean_cost_usd=_mean(output.cost_usd for output in finished),
-        cost_gap=_cost_gap(finished),
+        mean_cost_usd=metrics.mean_cost_usd,
+        cost_gap=metrics.cost_gap,
         output_tokens=_distribution(output.output_tokens for output in finished),
-        latency_sec=_distribution(output.latency_sec for output in finished),
+        latency_sec=metrics.latency_sec,
         defects={defect: defects[defect] for defect in listed},
     )
 
@@ -1246,7 +1269,7 @@ def _categories(
             matchups = ranking.Matchups.build(by_category[name])
             if anchor not in matchups.systems:
                 continue
-            ratings = ranking.rate_point(matchups.component(anchor), anchor)
+            ratings = elo.rate_point(matchups.component(anchor), anchor)
             points = dict(zip(ratings.systems, map(float, ratings.score), strict=True))
 
         standings: list[CategoryStanding] = []
@@ -1318,21 +1341,23 @@ def _tests_results(
         ),
         key=lambda row: (-row.pass_rate.rate, row.system),
     )
-    leader = standings[0].system
-
     return TestsResults(
         scorer='tests',
         samples=samples,
         standings=standings,
-        categories=_tests_categories(standings, shares, categories, declared),
-        decision=Decision(
-            leader=leader,
-            tied=[
-                row.system
-                for row in standings[1:]
-                if not pass_rates.separates(shares[leader], shares[row.system])
-            ],
-        ),
+        categories=[
+            TestsCategory(
+                category=category,
+                standings=[
+                    TestsCategoryStanding(system=system, tasks=count, pass_rate=rate)
+                    for system, count, rate in rows
+                ],
+            )
+            for category, rows in _category_pass_rates(
+                standings, shares, categories, declared
+            )
+        ],
+        decision=_pass_rate_decision(standings, shares),
     )
 
 
@@ -1343,6 +1368,7 @@ def _tests_standing(
     samples: int,
 ) -> TestsStanding:
     finished = [output for output in trials if output.error is None]
+    metrics = _finished_metrics(finished)
 
     return TestsStanding(
         system=system,
@@ -1351,41 +1377,50 @@ def _tests_standing(
         errored=len(trials) - len(finished),
         pass_rate=_pass_rate(shares.values()),
         pass_hat_k=pass_rates.pass_hat_k(shares.values()) if samples > 1 else None,
-        mean_cost_usd=_mean(output.cost_usd for output in finished),
-        cost_gap=_cost_gap(finished),
-        latency_sec=_distribution(output.latency_sec for output in finished),
+        mean_cost_usd=metrics.mean_cost_usd,
+        cost_gap=metrics.cost_gap,
+        latency_sec=metrics.latency_sec,
     )
 
 
-def _tests_categories(
-    standings: Sequence[TestsStanding],
+def _pass_rate_decision(
+    standings: Sequence[TestsStanding | CheckersStanding],
+    shares: Mapping[str, Mapping[str, float]],
+) -> Decision:
+    leader = standings[0].system
+    return Decision(
+        leader=leader,
+        tied=[
+            row.system
+            for row in standings[1:]
+            if not pass_rates.separates(shares[leader], shares[row.system])
+        ],
+    )
+
+
+def _category_pass_rates(
+    standings: Sequence[TestsStanding | CheckersStanding],
     shares: Mapping[str, Mapping[str, float]],
     categories: Mapping[str, Category],
     declared: Sequence[Category],
-) -> list[TestsCategory]:
-    """Rate each category that has tasks, in the family's declared order."""
-    used = {categories[task] for row in shares.values() for task in row}
-    boards: list[TestsCategory] = []
+) -> list[tuple[Category, list[tuple[str, int, PassRate]]]]:
+    """Rate each category that has cases, in the family's declared order."""
+    used = {categories[case] for row in shares.values() for case in row}
+    boards: list[tuple[Category, list[tuple[str, int, PassRate]]]] = []
     for category in declared:
         if category not in used:
             continue
 
-        rows: list[TestsCategoryStanding] = []
+        rows: list[tuple[str, int, PassRate]] = []
         for standing in standings:
             mine = [
                 share
-                for task, share in shares[standing.system].items()
-                if categories[task] == category
+                for case, share in shares[standing.system].items()
+                if categories[case] == category
             ]
             if mine:
-                rows.append(
-                    TestsCategoryStanding(
-                        system=standing.system,
-                        tasks=len(mine),
-                        pass_rate=_pass_rate(mine),
-                    )
-                )
-        boards.append(TestsCategory(category=category, standings=rows))
+                rows.append((standing.system, len(mine), _pass_rate(mine)))
+        boards.append((category, rows))
 
     return boards
 
@@ -1408,6 +1443,22 @@ def _pass_rate(shares: Iterable[float]) -> PassRate:
 
 
 # ── Aggregates ──
+
+
+class _FinishedMetrics(NamedTuple):
+    mean_cost_usd: float | None
+    cost_gap: CostGap | None
+    latency_sec: Distribution | None
+
+
+def _finished_metrics(
+    finished: Sequence[Output | OutputMeasurement],
+) -> _FinishedMetrics:
+    return _FinishedMetrics(
+        mean_cost_usd=_mean(output.cost_usd for output in finished),
+        cost_gap=_cost_gap(finished),
+        latency_sec=_distribution(output.latency_sec for output in finished),
+    )
 
 
 def _share(flags: Iterable[bool]) -> float | None:

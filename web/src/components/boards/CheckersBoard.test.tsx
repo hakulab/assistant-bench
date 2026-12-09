@@ -67,5 +67,5 @@ test('filters strict scores by category without changing the paired overall effe
     within(effect)
       .getAllByRole('cell')
       .map((cell) => cell.textContent),
-  ).toEqual(['AcmeAcme · Instructions', '0%', '-75–75%']);
+  ).toEqual(['AcmeAcme · Instructions', '0%', '−75–75%']);
 });

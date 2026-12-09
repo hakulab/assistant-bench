@@ -4,7 +4,6 @@ import asyncio
 import gzip
 import ipaddress
 import json
-import math
 import os
 import shutil
 import socket
@@ -14,23 +13,30 @@ import subprocess
 import textwrap
 import threading
 import tomllib
-from collections import defaultdict
-from collections.abc import AsyncGenerator, Generator, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager, closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
-from random import Random
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
+import numpy as np
 import tomli_w
 from harbor.job import Job
+from harbor.job_diff import DiffAction, compare_job_trials, load_source_trials
 from harbor.job_plan import JobPlan
 from harbor.models.agent.context import AgentContext
-from harbor.models.job.config import JobConfig
+from harbor.models.job.config import JobConfig, SourceJobConfig
 from harbor.models.job.lock import TaskLock, TrialLock, VerifierLock
 from harbor.models.job.result import JobResult, JobStats
 from harbor.models.task import config as harbor_task_config
@@ -53,21 +59,14 @@ from harbor.models.verifier.result import VerifierResult
 from harbor.trial.hooks import TrialEvent, TrialHookEvent
 from harbor.trial.regrade import local_task_name
 
-from assistant_bench.arena.publication import (
-    CaseFacts,
-    Inventory,
-    OutputFacts,
-    Publication,
-    output_key,
-)
-from assistant_bench.arena.votes import Cut, Snapshot, TaggedDefects, Vote
+from assistant_bench.arena import publication
+from assistant_bench.arena.publication import Publication
 from assistant_bench.artifacts import ArtifactRef, ArtifactRepository, MaterializedTrial
 from assistant_bench.catalog import (
     Price,
     System,
-    SystemConfig,
 )
-from assistant_bench.database import SQLiteDatabase
+from assistant_bench.database import Database, SQLiteDatabase
 from assistant_bench.execution import ExecutionInput, ExecutionPlugin
 from assistant_bench.families import (
     Case,
@@ -96,11 +95,12 @@ from assistant_bench.harnesses.endpoint import (
     KEY_FILE_VAR,
 )
 from assistant_bench.harnesses.generate import OUTPUT_FILE
-from assistant_bench.jobs import runnable_systems
+from assistant_bench.jobs import PluginSpec, runnable_systems
 from assistant_bench.outputs import Output
 from assistant_bench.paths import FAMILIES_DIR, data_dir
 from assistant_bench.runtime import RunContext
-from assistant_bench.spend import Accounting
+from assistant_bench.scoring.ranking import Comparison
+from assistant_bench.spend import Accounting, Entry
 from assistant_bench.state import Claim, Run, State
 from assistant_bench.tasks import render_task_config
 
@@ -108,9 +108,6 @@ from assistant_bench.tasks import render_task_config
 FIXTURES = Path(__file__).parent / 'fixtures'
 MODELS_FILE = FIXTURES / 'models.toml'
 REPORT_FIXTURE = FIXTURES / 'report.json'
-EARLY_REPORT_FIXTURE = FIXTURES / 'report-early.json'
-TESTS_REPORT_FIXTURE = FIXTURES / 'report-tests.json'
-REPORT_SCHEMA_FIXTURE = FIXTURES / 'report.schema.json'
 
 START = datetime(2026, 10, 21, tzinfo=UTC)
 
@@ -350,15 +347,6 @@ def make_generation(protocol: int = 2, harbor: str = '0.24.0') -> Generation:
 GENERATION = make_generation()
 
 
-def make_config(**overrides: Any) -> SystemConfig:
-    fields: dict[str, Any] = {
-        'model': 'acme-large',
-        'effort': 'medium',
-        'display_name': 'Acme Large',
-    }
-    return SystemConfig(**(fields | overrides))
-
-
 def make_system(**overrides: Any) -> System:
     fields: dict[str, Any] = {
         'name': 'acme-large',
@@ -378,9 +366,6 @@ def make_system(**overrides: Any) -> System:
     return System(**(fields | overrides))
 
 
-MANIFEST_FILE = 'fingerprints.json'
-
-
 def current_fingerprints(systems: dict[str, System]) -> dict[str, str]:
     """Map `<family>/<system>` to the fingerprint of each runnable system."""
     return {
@@ -390,8 +375,30 @@ def current_fingerprints(systems: dict[str, System]) -> dict[str, str]:
     }
 
 
-def render_manifest(fingerprints: Mapping[str, str]) -> str:
-    return f'{json.dumps(fingerprints, indent=2, sort_keys=True)}\n'
+def planned_actions(
+    job: JobConfig,
+    sources: Sequence[tuple[SourceJobConfig, Path]] | None = None,
+) -> list[tuple[str, str, DiffAction]]:
+    """Return `(task_name, system, action)` for each trial Harbor plans."""
+    plan = asyncio.run(JobPlan.from_config(job))
+    resolved = (
+        list(sources)
+        if sources is not None
+        else [
+            (source, source.path)
+            for source in job.source_jobs
+            if source.path is not None
+        ]
+    )
+    diff = compare_job_trials(plan, load_source_trials(resolved))
+    return [
+        (
+            trial_diff.task_name,
+            str(trial.agent.kwargs.get('system', '')),
+            trial_diff.action,
+        )
+        for trial, trial_diff in zip(plan.trial_configs, diff.trials, strict=True)
+    ]
 
 
 def make_output(**fields: Any) -> Output:
@@ -557,17 +564,20 @@ def run_host_job(
     config: JobConfig,
     *,
     log: Path | None = None,
-    plugin_context: Path | None = None,
+    plugin: PluginSpec | None = None,
+    extra_env_vars: Iterable[str] = (),
     source_root: Path | None = None,
 ) -> Path:
     """Replace only the Harbor subprocess, retaining its job and cloud plugin."""
-    assert plugin_context is not None
+    assert plugin is not None
+    assert plugin.import_path == 'assistant_bench.execution:ExecutionPlugin'
+    context_file = plugin.kwargs['context_file']
     if source_root is not None:
         assert (source_root / 'src' / 'assistant_bench').is_dir()
 
     async def run() -> None:
         job = await Job.create(config)
-        plugin = ExecutionPlugin(context_file=str(plugin_context))
+        loaded = ExecutionPlugin(context_file=context_file)
         result = JobResult(
             id=job.id,
             started_at=datetime.now(UTC),
@@ -575,10 +585,10 @@ def run_host_job(
             stats=JobStats(),
         )
         try:
-            await plugin.on_job_start(job)
+            await loaded.on_job_start(job)
             result = await job.run()
         finally:
-            await plugin.on_job_end(result)
+            await loaded.on_job_end(result)
 
     asyncio.run(run())
     return config.jobs_dir / config.job_name
@@ -950,6 +960,30 @@ def message(
     }
 
 
+def response_stream(
+    payload: dict[str, Any],
+    *,
+    event_type: str = 'response.completed',
+    include_items: bool = False,
+) -> list[bytes]:
+    """Encode an OpenAI Responses SSE terminal event, optionally preceded by items."""
+    events: list[dict[str, Any]] = []
+    if include_items:
+        events.append(
+            {'type': 'response.created', 'response': {**payload, 'output': []}}
+        )
+        events.extend(
+            {
+                'type': 'response.output_item.done',
+                'output_index': index,
+                'item': item,
+            }
+            for index, item in enumerate(payload['output'])
+        )
+    events.append({'type': event_type, 'response': payload})
+    return [f'data: {json.dumps(event)}\n\n'.encode() for event in events]
+
+
 def message_stream(payload: dict[str, Any]) -> list[bytes]:
     """Encode native events, including thinking and signature deltas, for the SDK."""
     start: dict[str, Any] = payload | {
@@ -1030,7 +1064,7 @@ class StubEndpoint:
     requests: list[Request] = field(default_factory=list)
     status: int = 200
     statuses: list[int] = field(default_factory=list)
-    response_headers: dict[str, str] = field(default_factory=dict)
+    response_headers: dict[str, str | None] = field(default_factory=dict)
     content_type: str | None = None
     response: dict[str, Any] = field(default_factory=completion)
     responses: list[dict[str, Any]] = field(default_factory=list)
@@ -1103,11 +1137,26 @@ def serve_stub(
             if content_type:
                 self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(payload)))
-            self.send_header('x-request-id', 'req-1')
-            self.send_header('request-id', 'req-1')
             if stub.gzip:
                 self.send_header('Content-Encoding', 'gzip')
+            headers: dict[str, str] = {
+                'x-request-id': 'req-1',
+                'request-id': 'req-1',
+            }
             for name, value in stub.response_headers.items():
+                key = next(
+                    (
+                        existing
+                        for existing in headers
+                        if existing.lower() == name.lower()
+                    ),
+                    name,
+                )
+                if value is None:
+                    headers.pop(key, None)
+                else:
+                    headers[key] = value
+            for name, value in headers.items():
                 self.send_header(name, value)
             with suppress(BrokenPipeError, ConnectionResetError):
                 self.end_headers()
@@ -1152,11 +1201,39 @@ def serve_stub(
 # ── Arena ──
 
 
-AT = datetime(2026, 10, 21, 9, tzinfo=UTC)
-
-
 ARENA_SYSTEMS = ('acme-large', 'acme-small', 'acme-pro')
 ARENA_NAMES = {system: system.replace('-', ' ').title() for system in ARENA_SYSTEMS}
+
+
+def stage_and_activate(
+    database: Database,
+    published: Publication,
+    now: datetime,
+) -> bool:
+    publication.stage(database, published, now)
+    return publication.activate(database, published.id, now)
+
+
+def insert_attempt_entry(
+    database: SQLiteDatabase,
+    scope: str,
+    entry: Entry,
+    *,
+    raw_json: str | None = None,
+) -> None:
+    """Insert an unlinked historical spend entry into `attempt_entries`."""
+    database.execute(
+        'INSERT INTO attempt_entries '
+        '(scope, job, trial, started_at, claim_id, attempt_id, entry_json) '
+        'VALUES (?, ?, ?, ?, NULL, NULL, ?)',
+        (
+            scope,
+            entry.job,
+            entry.trial,
+            entry.started_at.isoformat(),
+            raw_json if raw_json is not None else entry.model_dump_json(),
+        ),
+    )
 
 
 def make_votes_family(
@@ -1355,201 +1432,23 @@ def accounted_trial(
         reset_trial(token)
 
 
-# ── Synthetic Round ──
+# ── Scoring ──
 
 
-ROUND_STRENGTHS = {
-    'acme-large': 0.6,
-    'acme-small': 0.2,
-    'acme-pro': 0.5,
-    'acme-flash': -0.1,
-    'acme-mini': -0.4,
-    'acme-edge': 0.3,
-    'acme-nano': -0.2,
-    'acme-tiny': -1.0,
-}
-"""Each system's Bradley-Terry strength, where the first five share the voted pool."""
-
-ROUND_NAMES = {system: system.replace('-', ' ').title() for system in ROUND_STRENGTHS}
-ROUND_CATEGORIES: tuple[Category, ...] = ('docs', 'message', 'reply')
-OWNER_DAYS = 4
-ROUND_FAMILY = Family(
-    name='arena',
-    source='cases',
-    settings=VotesSettings(
-        scorer='votes',
-        display_name='Arena',
-        systems=list(ROUND_STRENGTHS),
-        samples=2,
-        reference='acme-large',
-        public_voting=True,
-        categories=list(ROUND_CATEGORIES),
-        defects=list(PROSE_DEFECTS),
-    ),
-)
+STRENGTHS = {'large': 0.8, 'medium': 0.3, 'small': -0.4}
 
 
-def make_round(days: int, taken_at: datetime) -> tuple[Snapshot, list[Output]]:
-    """Return a seeded arena snapshot and collected outputs.
-
-    Covers ties, failed gates, actor caps, exclusions, settlements and unranked systems.
-    Use only `Random.random` to keep seeded draws stable across Python versions.
-    """
-    rng = Random(20)
-
-    def below(stop: int) -> int:
-        return int(rng.random() * stop)
-
-    def shuffled[T](items: list[T]) -> list[T]:
-        return sorted(items, key=lambda _: rng.random())
-
-    everyone = list(ROUND_STRENGTHS)
-    voted, strays = everyone[:5], everyone[5:7]
-    cases: dict[str, Category] = {
-        f'case-{i:02}': ROUND_CATEGORIES[i % 3] for i in range(30)
-    }
-
-    outputs: list[Output] = []
-    facts: list[OutputFacts] = []
-    passing: defaultdict[tuple[str, str], list[OutputFacts]] = defaultdict(list)
-
-    def produce(case: str, system: str, failing: float) -> None:
-        length = 40 + below(360)
-        failed = bool(rng.random() < failing)
-        output = make_output(
-            job='job-1',
-            trial=f'{case}__{system}__{len(outputs)}',
-            case=case,
-            system=system,
-            fingerprint=f'fp-{system}',
-            gate_failures=['empty'] if failed else [],
-            cost_usd=length * 2e-5 * (1 + everyone.index(system)),
-            latency_sec=2 + 38 * rng.random(),
-            output_tokens=length * 2,
-        )
-        key = output_key('arena', output)
-        fact = OutputFacts(
-            key=key,
-            case_key=case,
-            system=system,
-            fingerprint=f'fp-{system}',
-            verdict='fail' if failed else 'pass',
-            errored=False,
-            length=length,
-            content_digest=key,
-        )
-        outputs.append(output)
-        facts.append(fact)
-        if not failed:
-            passing[case, system].append(fact)
-
-    for case in cases:
-        for system in voted:
-            for _ in range(2):
-                produce(case, system, 0.03)
-    failing = {fact.case_key for fact in facts if fact.verdict == 'fail'}
-    clean = [case for case in cases if case not in failing][:2]
-    for case in clean:
-        for system in strays:
-            for _ in range(2):
-                produce(case, system, 0.0)
-    for case in cases:
-        for _ in range(2):
-            produce(case, 'acme-tiny', 0.0 if case in clean else 0.7)
-
-    votes: list[Vote] = []
-
-    def vote(actor: str, case: str, left: str, right: str) -> None:
-        a, b = (
-            passing[case, side][below(len(passing[case, side]))]
-            for side in (left, right)
-        )
-        gap = ROUND_STRENGTHS[left] - ROUND_STRENGTHS[right] + 0.1
-        draw = rng.random()
-        choice: Choice = (
-            'tie'
-            if draw < 0.15
-            else 'both_bad'
-            if draw < 0.2
-            else 'a'
-            if rng.random() < 1 / (1 + math.exp(-gap))
-            else 'b'
-        )
-        tagged: tuple[Defect, ...] = (
-            (PROSE_DEFECTS[below(len(PROSE_DEFECTS))],) if rng.random() < 0.2 else ()
-        )
-        votes.append(
-            Vote(
-                id=len(votes) + 1,
-                actor=actor,
-                case_key=case,
-                a_output=a.key,
-                b_output=b.key,
-                a_system=left,
-                b_system=right,
-                choice=choice,
-                defects=TaggedDefects(
-                    a=tagged if choice != 'a' else (),
-                    b=tagged if choice == 'a' else (),
-                ),
-                elapsed_ms=30_000,
-            )
-        )
-
-    def retired(actor: str, case: str) -> None:
-        votes.append(
-            Vote(
-                id=len(votes) + 1,
-                actor=actor,
-                case_key=case,
-                a_output=f'retired-{len(votes)}-a',
-                b_output=f'retired-{len(votes)}-b',
-                a_system=voted[0],
-                b_system=voted[1],
-                choice='a',
-                defects=TaggedDefects(),
-                elapsed_ms=30_000,
-            )
-        )
-
-    for day in range(days):
-        actor = 'owner' if day < OWNER_DAYS else f'visitor-{day:02}'
-        for case in shuffled(list(cases)):
-            if day > 0 and rng.random() < 0.1:
-                retired(actor, case)
-                continue
-            left, right = shuffled(voted)[:2]
-            if passing[case, left] and passing[case, right]:
-                vote(actor, case, left, right)
-        for case in clean:
-            vote(actor, case, *strays)
-            vote(actor, case, *reversed(strays))
-
-    inventory = Inventory(
-        id='publication-1',
-        family='arena',
-        reference='acme-large',
-        systems=ROUND_NAMES,
-        defects=PROSE_DEFECTS,
-        cases=tuple(
-            CaseFacts(key=case, category=c, split='public') for case, c in cases.items()
-        ),
-        outputs=tuple(facts),
-    )
-    cut = Cut(
-        cutoff=len(votes),
-        inventory=inventory,
-        votes=tuple(votes),
-        excluded=2 * days,
-        output_generation='round-generation',
-    )
-    snapshot = Snapshot(
-        family='arena',
-        taken_at=taken_at,
-        closed_at=taken_at + timedelta(hours=1),
-        category_order=ROUND_CATEGORIES,
-        closing_revision='1' * 40,
-        production=cut,
-        private=None,
-    )
-    return snapshot, outputs
+def simulate(
+    n: int, seed: int = 0, position: float = 0.25, cases: int = 40
+) -> list[Comparison]:
+    """Draw votes from Bradley-Terry with a left-side advantage and 20% ties."""
+    rng = np.random.default_rng(seed)
+    names = list(STRENGTHS)
+    comparisons: list[Comparison] = []
+    for _ in range(n):
+        left, right = rng.choice(names, size=2, replace=False)
+        p = 1 / (1 + np.exp(-(STRENGTHS[left] - STRENGTHS[right] + position)))
+        score = 0.5 if rng.random() < 0.2 else float(rng.random() < p)
+        case = f'case-{rng.integers(cases)}'
+        comparisons.append(Comparison(str(left), str(right), score, case))
+    return comparisons

@@ -1,4 +1,3 @@
-import asyncio
 import hashlib
 import json
 import os
@@ -16,9 +15,7 @@ from unittest.mock import Mock
 
 import pytest
 import semver
-from harbor.job_diff import DiffAction, compare_job_trials, load_source_trials
-from harbor.job_plan import JobPlan
-from harbor.models.job.config import SourceJobConfig
+from harbor.job_diff import DiffAction
 from harbor.models.task.config import VerifierEnvironmentMode
 from harbor.models.task.task import Task
 from harbor.models.trial.result import TrialResult
@@ -45,6 +42,7 @@ from support import (
     git,
     make_system,
     merge_artifact_branch,
+    planned_actions,
     reviewed_artifacts,
     write_votes_family,
 )
@@ -215,6 +213,51 @@ class TestFileEntry:
             )
 
 
+def sample_manifest() -> TrialManifest:
+    trial_name = 'brief__sample'
+    prefix = f'job/{trial_name}'
+    directories = (
+        f'{prefix}/agent',
+        f'{prefix}/artifacts',
+        f'{prefix}/artifacts/app',
+        f'{prefix}/verifier',
+    )
+    files = tuple(
+        sorted(
+            (
+                FileEntry(path='job/config.json', mode='100644', sha256='a' * 64),
+                FileEntry(
+                    path=f'{prefix}/agent/output.txt', mode='100644', sha256='b' * 64
+                ),
+                FileEntry(
+                    path=f'{prefix}/artifacts/app/answer.txt',
+                    mode='100644',
+                    sha256='c' * 64,
+                ),
+                FileEntry(
+                    path=f'{prefix}/artifacts/app/link', mode='120000', sha256='d' * 64
+                ),
+                FileEntry(path=f'{prefix}/config.json', mode='100644', sha256='e' * 64),
+                FileEntry(path=f'{prefix}/lock.json', mode='100644', sha256='f' * 64),
+                FileEntry(path=f'{prefix}/result.json', mode='100644', sha256='0' * 64),
+            ),
+            key=lambda item: item.path,
+        )
+    )
+    return TrialManifest(
+        scope='sample',
+        run_id='run-a',
+        artifact_id='artifact-a',
+        trial_id='trial-a',
+        job_name='job-a',
+        trial_name=trial_name,
+        code_revision=CODE_REVISION,
+        case_revision='2' * 40,
+        directories=directories,
+        files=files,
+    )
+
+
 class TestTrialManifest:
     @pytest.mark.parametrize(
         'directory',
@@ -230,49 +273,46 @@ class TestTrialManifest:
         ids=['absolute', 'parent', 'other-trial', 'cache', 'file', 'symlink', 'alias'],
     )
     def test_directories_cannot_escape_or_collide_with_retained_files(
-        self, trial: Trial, directory: str
+        self, directory: str
     ) -> None:
+        manifest = sample_manifest()
         directories = tuple(
             sorted(
                 [
-                    *trial.manifest.directories,
-                    directory.format(trial=trial.result.trial_name),
+                    *manifest.directories,
+                    directory.format(trial=manifest.trial_name),
                 ]
             )
         )
 
         with pytest.raises(ValidationError):
             TrialManifest.model_validate(
-                {**trial.manifest.model_dump(), 'directories': directories}
+                {**manifest.model_dump(), 'directories': directories}
             )
 
     @pytest.mark.parametrize('failure', ['missing', 'repeated', 'unsorted'])
-    def test_directories_are_required_unique_and_canonical(
-        self, trial: Trial, failure: str
-    ) -> None:
-        payload = trial.manifest.model_dump()
+    def test_directories_are_required_unique_and_canonical(self, failure: str) -> None:
+        manifest = sample_manifest()
+        payload = manifest.model_dump()
         if failure == 'missing':
             del payload['directories']
         elif failure == 'repeated':
             payload['directories'] = tuple(
-                sorted([*trial.manifest.directories, trial.manifest.directories[0]])
+                sorted([*manifest.directories, manifest.directories[0]])
             )
         else:
-            payload['directories'] = tuple(reversed(trial.manifest.directories))
+            payload['directories'] = tuple(reversed(manifest.directories))
 
         with pytest.raises(ValidationError):
             TrialManifest.model_validate(payload)
 
     @pytest.mark.parametrize('root', ['agent', 'verifier', 'artifacts'])
     @pytest.mark.parametrize('mode', ['100644', '120000'])
-    def test_artifact_roots_must_be_directories(
-        self, trial: Trial, root: str, mode: str
-    ) -> None:
-        prefix = f'job/{trial.result.trial_name}/{root}'
+    def test_artifact_roots_must_be_directories(self, root: str, mode: str) -> None:
+        manifest = sample_manifest()
+        prefix = f'job/{manifest.trial_name}/{root}'
         files = [
-            item
-            for item in trial.manifest.files
-            if not item.path.startswith(f'{prefix}/')
+            item for item in manifest.files if not item.path.startswith(f'{prefix}/')
         ]
         files.append(
             FileEntry.model_validate({'path': prefix, 'mode': mode, 'sha256': 'a' * 64})
@@ -281,25 +321,76 @@ class TestTrialManifest:
         with pytest.raises(ValidationError):
             TrialManifest.model_validate(
                 {
-                    **trial.manifest.model_dump(),
+                    **manifest.model_dump(),
                     'files': tuple(sorted(files, key=lambda item: item.path)),
                 }
             )
 
-    def test_refuses_a_file_below_a_symlink_parent(self, trial: Trial) -> None:
-        parent = f'job/{trial.result.trial_name}/artifacts/app/link'
+    def test_refuses_a_file_below_a_symlink_parent(self) -> None:
+        manifest = sample_manifest()
+        parent = f'job/{manifest.trial_name}/artifacts/app/link'
         descendant = FileEntry(
             path=f'{parent}/outside.txt', mode='100644', sha256='a' * 64
         )
-        files = sorted([*trial.manifest.files, descendant], key=lambda item: item.path)
+        files = sorted([*manifest.files, descendant], key=lambda item: item.path)
 
         with pytest.raises(ValidationError):
             TrialManifest.model_validate(
-                {**trial.manifest.model_dump(), 'files': tuple(files)}
+                {**manifest.model_dump(), 'files': tuple(files)}
             )
 
 
 class TestBuildManifest:
+    def test_sorts_retained_paths_by_posix_path(self, trial: Trial) -> None:
+        workspace = trial.job / trial.result.trial_name / 'artifacts' / 'app'
+        (workspace / 'a-b').mkdir()
+        (workspace / 'a-b' / 'file.txt').write_text('Dash first.\n')
+        (workspace / 'a' / 'b').mkdir(parents=True)
+        (workspace / 'a' / 'b' / 'file.txt').write_text('Slash second.\n')
+
+        manifest = snapshot(trial)
+
+        prefix = f'job/{trial.result.trial_name}/artifacts/app'
+        file_paths = [item.path for item in manifest.files]
+        assert file_paths == sorted(file_paths)
+        assert list(manifest.directories) == sorted(manifest.directories)
+        assert file_paths.index(f'{prefix}/a-b/file.txt') < file_paths.index(
+            f'{prefix}/a/b/file.txt'
+        )
+        assert manifest.directories.index(f'{prefix}/a-b') < manifest.directories.index(
+            f'{prefix}/a/b'
+        )
+
+    @pytest.mark.parametrize(
+        ('target', 'message'),
+        [
+            ('job-file', 'Selected job and trial files cannot be directories.'),
+            ('trial-file', 'Selected job and trial files cannot be directories.'),
+            (
+                'artifact-dir',
+                'A selected trial artifact directory must be a regular directory.',
+            ),
+        ],
+    )
+    def test_refuses_wrong_entry_types_for_job_files_and_artifact_directories(
+        self, trial: Trial, target: str, message: str
+    ) -> None:
+        if target == 'job-file':
+            path = trial.job / 'config.json'
+            path.unlink()
+            path.mkdir()
+        elif target == 'trial-file':
+            path = trial.job / trial.result.trial_name / 'result.json'
+            path.unlink()
+            path.mkdir()
+        else:
+            directory = trial.job / trial.result.trial_name / 'artifacts'
+            shutil.rmtree(directory)
+            directory.write_text('Not a directory.\n')
+
+        with pytest.raises(InputError, match=message):
+            snapshot(trial)
+
     @pytest.mark.parametrize(
         'record', ['job', 'config.json', 'lock.json', 'result.json']
     )
@@ -1352,14 +1443,12 @@ class TestArtifactRepository:
                 jobs.family_systems(trial.family, [make_system()]),
                 [trial.task],
                 root=tmp_path,
-                sources=[],
+                sources=[jobs.job_source(prepared)],
             )
-            plan = asyncio.run(JobPlan.from_config(current))
-            source = SourceJobConfig(action='diff', type='local', path=prepared)
 
-            diff = compare_job_trials(plan, load_source_trials([(source, prepared)]))
+            actions = planned_actions(current)
 
-            assert [(item.task_name, item.action) for item in diff.trials] == [
+            assert [(task_name, action) for task_name, _, action in actions] == [
                 ('f/brief', expected)
             ]
             assert collection.read_trials(trial.family, prepared) == original

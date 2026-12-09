@@ -12,21 +12,19 @@ from harbor.agents.options import InstalledAgentOptions, cli_annotation, env_ann
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
-from assistant_bench import jobs
 from assistant_bench.artifacts import audit_trial
 from assistant_bench.harnesses import agent_kwargs, fingerprint
 from assistant_bench.harnesses.installed import ClaudeCode, Codex, discard_session_keys
 from assistant_bench.messages import InputError
 from assistant_bench.state import State
 from support import (
-    VOTES,
     StubEndpoint,
     accounted_trial,
     make_system,
     message,
     message_stream,
     response,
-    voted_tasks,
+    response_stream,
 )
 
 
@@ -98,11 +96,10 @@ class TestInstalled:
             version='1.2.3',
         )
         payload = message() if harness == 'claude-code' else response()
-        event = {'type': 'response.completed', 'response': payload}
         stream = (
             message_stream(payload)
             if harness == 'claude-code'
-            else [f'data: {json.dumps(event)}\n\n'.encode()]
+            else response_stream(payload)
         )
         endpoint.streams = [stream, stream]
         agent = agent_type(
@@ -209,6 +206,29 @@ class TestInstalled:
         assert options.disable_web_search
         assert fallbacks <= configured.keys()
         assert options.version == '1.2.3'
+
+    @pytest.mark.parametrize(
+        'agent_type', [ClaudeCode, Codex], ids=['claude-code', 'codex']
+    )
+    def test_defaults_binary_digest_and_resolves_claude_output_limit_env(
+        self, logs_dir: Path, agent_type: type[ClaudeCode] | type[Codex]
+    ) -> None:
+        claude = agent_type is ClaudeCode
+        system = make_system(
+            api='anthropic-messages' if claude else 'openai-responses',
+            harness='claude-code' if claude else 'codex',
+            version='1.2.3',
+            max_output_tokens=16384,
+            context_window=131072,
+        )
+
+        agent = agent_type(logs_dir=logs_dir, **agent_kwargs(system))
+
+        assert agent.binary_sha256 is None
+        if claude:
+            assert agent.resolve_env_vars() == {
+                'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '16384'
+            }
 
 
 class TestDiscardSessionKeys:
@@ -326,80 +346,3 @@ class TestDiscardSessionKeys:
             'key': logs / 'sessions' / 'sessions' / key,
         }[link]
         assert selected.is_symlink()
-
-
-class TestJobConfiguration:
-    def test_requires_a_task_environment_for_an_installed_agent(self) -> None:
-        system = make_system(harness='codex', version='1.2.3', api='openai-responses')
-
-        with pytest.raises(ValueError, match='requires a task environment'):
-            jobs.check_systems(VOTES, [system])
-
-    def test_lists_only_the_trial_proxy_in_a_mixed_harness_job(
-        self,
-        families_dir: Path,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        credentials = {'GH_TOKEN': 'primary-token', 'GITHUB_TOKEN': 'fallback-token'}
-        for name, value in credentials.items():
-            monkeypatch.setenv(name, value)
-        family = voted_tasks(families_dir)
-        system = make_system(harness='codex', version='1.2.3', api='openai-responses')
-        ordinary = make_system(name='other')
-
-        selected = jobs.family_systems(family, [system, ordinary])
-        config = jobs.job(family, selected, [], root=tmp_path, sources=[])
-
-        assert [agent.import_path for agent in config.agents] == [
-            'assistant_bench.harnesses.installed:Codex',
-            'assistant_bench.harnesses.terminus:Terminus',
-        ]
-        assert config.agents[0].model_name == 'openai/acme/large'
-        assert (
-            config.environment.import_path
-            == 'assistant_bench.harnesses.docker:InstalledDocker'
-        )
-        assert config.agents[0].extra_allowed_hosts == ['host.docker.internal']
-        assert config.agents[1].extra_allowed_hosts == []
-        assert system.harness == 'codex'
-        assert all(
-            value not in config.model_dump_json() for value in credentials.values()
-        )
-
-
-class TestHarborEnvironment:
-    def test_keeps_host_tools_and_endpoint_files_while_dropping_assistant_settings(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        values = {
-            'PATH': '/usr/bin',
-            'BENCH_API_KEY_FILE': '/tmp/example-key',
-            'DOCKER_HOST': 'unix:///tmp/example.sock',
-            'XDG_DATA_HOME': '/tmp/example-data',
-            'GH_TOKEN': 'primary-token',
-            'GITHUB_TOKEN': 'fallback-token',
-            'OPENAI_API_KEY': 'host-secret',
-            'ANTHROPIC_CUSTOM_HEADERS': 'x-host: host-secret',
-            'CLAUDE_CODE_MAX_TURNS': '1',
-        }
-        for name, value in values.items():
-            monkeypatch.setenv(name, value)
-
-        environment = jobs.harbor_environment()
-
-        for name in (
-            'PATH',
-            'BENCH_API_KEY_FILE',
-            'DOCKER_HOST',
-            'XDG_DATA_HOME',
-            'GH_TOKEN',
-            'GITHUB_TOKEN',
-        ):
-            assert environment[name] == values[name]
-        for name in (
-            'OPENAI_API_KEY',
-            'ANTHROPIC_CUSTOM_HEADERS',
-            'CLAUDE_CODE_MAX_TURNS',
-        ):
-            assert name not in environment

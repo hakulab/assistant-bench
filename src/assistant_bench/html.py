@@ -43,7 +43,7 @@ def extract_html(text: str) -> str | None:
                 and attrs.get('content', '').strip(_WHITESPACE).lower() == 'on'
             ):
                 return None
-        if node.name in {'a', 'area'} and any(
+        if (node.name in {'a', 'area'} or node.namespace == 'math') and any(
             not value.strip(_WHITESPACE).startswith('#')
             for key in ('href', 'xlink:href')
             if (value := attrs.get(key)) is not None

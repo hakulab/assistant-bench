@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render as renderInDom, screen } from '@testing-library/react';
+import { cleanup, render as renderInDom, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -311,13 +311,6 @@ describe('VotesBoard', () => {
     expect(text(html)).toMatch(/Acme Tiny Preliminary [^%]*? 0 – /);
   });
 
-  test('spells out the preliminary mark and leaves the anchor mark an icon', async () => {
-    const html = render(await load());
-
-    expect(html).toMatch(/<span>Preliminary<\/span>/);
-    expect(html).toMatch(/<span class="sr-only">Anchor<\/span>/);
-  });
-
   test('keys the legend to the marks the board draws', async () => {
     const round = await load();
     for (const standing of round.results.standings) {
@@ -597,45 +590,100 @@ describe('VotesBoard', () => {
     expect(text(head(render(report)))).toMatch(/^ Rank What Rank means System /);
   });
 
-  test.each([
-    ['Point score', 'max-lg:hidden', load],
-    ['Votes', 'max-md:hidden', load],
-    ['Both bad', 'max-md:hidden', load],
-    ['Gate failures', 'max-md:hidden', load],
-    ['Pass rate', 'max-md:hidden', loadTested],
-    ['Score', null, load],
-  ] as const)('hides the %s column on narrow screens with %s', async (name, hidden, loadRound) => {
-    const leaderboard = parse(render(await loadRound())).querySelector('table');
+  test('resets rank sorting to score descending when switching to an unranked category', async () => {
+    const report = await load();
+    const user = userEvent.setup();
+    renderInDom(<VotesBoard base={BOARD} round={report} labels={CASES} />);
+    const leaderboard = within(screen.getAllByRole('table')[0]);
 
-    const columns = [...(leaderboard?.querySelectorAll('thead th') ?? [])].map((cell) =>
-      text(cell.innerHTML).trim(),
-    );
-    const index = columns.findIndex((column) => column.startsWith(name));
-    const rules = [...(leaderboard?.querySelectorAll('tr') ?? [])].map(
-      (row) =>
-        row.children
-          .item(index)
-          ?.className.split(' ')
-          .find((rule) => rule.endsWith(':hidden')) ?? null,
+    const rankButton = leaderboard.getByRole('button', { name: 'Rank' });
+    await user.click(rankButton);
+    await user.click(rankButton);
+    expect(leaderboard.getByRole('columnheader', { name: /Rank/ }).getAttribute('aria-sort')).toBe(
+      'descending',
     );
 
-    expect(index, name).toBeGreaterThan(-1);
-    expect(new Set(rules), name).toEqual(new Set([hidden]));
+    await user.selectOptions(screen.getByLabelText<HTMLSelectElement>('Category'), 'message');
+
+    expect(leaderboard.queryByRole('columnheader', { name: /Rank/ })).toBeNull();
+    expect(
+      leaderboard.getByRole('columnheader', { name: /^Score/ }).getAttribute('aria-sort'),
+    ).toBe('descending');
+    const firstRow = leaderboard.getAllByRole('row')[1];
+    expect(firstRow.textContent).toContain('Acme Pro');
   });
 
-  test('keeps the category legend at every width, while the leaderboard legend hides with the point column', async () => {
-    const document = parse(render(await load()));
+  test('allows Shift+click multi-sort after sorting by rank and switching to an unranked category', async () => {
+    const report = await load();
+    const messageBoard = report.results.categories.find((board) => board.category === 'message');
+    if (messageBoard === undefined) {
+      throw new Error('Expected the message category board');
+    }
+    for (const row of messageBoard.standings) {
+      if (row.system === 'acme-small' || row.system === 'acme-flash') {
+        row.score = 1000;
+      }
+    }
+    const user = userEvent.setup();
+    renderInDom(<VotesBoard base={BOARD} round={report} labels={CASES} />);
+    const leaderboard = within(screen.getAllByRole('table')[0]);
 
-    const legends = [...document.querySelectorAll('ul[aria-label="Legend"]')].map((list) => [
-      list.className.split(' ').find((rule) => rule.endsWith(':hidden')),
-      list.closest('section')?.querySelector('h2')?.textContent ?? null,
-      text(list.innerHTML).trim(),
-    ]);
+    await user.click(leaderboard.getByRole('button', { name: 'Rank' }));
+    await user.selectOptions(screen.getByLabelText<HTMLSelectElement>('Category'), 'message');
 
-    expect(legends).toEqual([
-      ['max-lg:hidden', null, 'Point score Score interval Score below the axis Anchor, 1,000'],
-      [undefined, 'Categories', expect.stringContaining('Preliminary')],
-    ]);
+    const systemButton = leaderboard.getByRole('button', { name: 'System' });
+    await user.keyboard('{Shift>}');
+    await user.click(systemButton);
+    await user.keyboard('{/Shift}');
+
+    expect(
+      leaderboard.getByRole('columnheader', { name: /^Score/ }).getAttribute('aria-sort'),
+    ).toBe('descending');
+    expect(
+      leaderboard.getByRole('columnheader', { name: /^System/ }).getAttribute('aria-sort'),
+    ).toBe('ascending');
+    const names = () =>
+      leaderboard
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.querySelector('a')?.textContent);
+    expect(names().indexOf('Acme Flash')).toBeLessThan(names().indexOf('Acme Small'));
+
+    await user.keyboard('{Shift>}');
+    await user.click(systemButton);
+    await user.keyboard('{/Shift}');
+
+    expect(
+      leaderboard.getByRole('columnheader', { name: /^System/ }).getAttribute('aria-sort'),
+    ).toBe('descending');
+    expect(names().indexOf('Acme Small')).toBeLessThan(names().indexOf('Acme Flash'));
+  });
+
+  test('renders public and held-out comparison inside a closed Disclosure that opens on click', async () => {
+    const report = await load();
+    report.results.public_held_out = {
+      public_cases: 30,
+      held_out_cases: 35,
+      unavailable: null,
+      scores: [{ system: 'acme-large', difference: -12, interval: { lower: -30, upper: 6 } }],
+    };
+    const user = userEvent.setup();
+    const { container } = renderInDom(<VotesBoard base={BOARD} round={report} labels={CASES} />);
+
+    const details = [...container.querySelectorAll('details')].find((node) =>
+      node.textContent.includes('Public and held-out comparison'),
+    );
+    expect(details).toBeDefined();
+    expect(details?.open).toBe(false);
+
+    const summary = details?.querySelector('summary');
+    if (!summary) {
+      throw new Error('Expected a disclosure summary');
+    }
+    await user.click(summary);
+
+    expect(details?.open).toBe(true);
+    expect(details?.querySelector('table')?.textContent).toContain('Acme Large');
   });
 
   test.each([

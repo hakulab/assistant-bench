@@ -220,12 +220,21 @@ class TestRestDatabase:
                 'D1 refused the statement with HTTP 403. Authentication error.',
             ),
             (
+                200,
+                {
+                    'success': True,
+                    'errors': [{'code': 7500, 'message': 'statement failed'}],
+                    'result': [{'success': False}],
+                },
+                'D1 refused the statement with HTTP 200. statement failed.',
+            ),
+            (
                 502,
                 'Bad gateway',
                 'D1 answered HTTP 502 without a result.',
             ),
         ],
-        ids=['statement', 'token', 'gateway'],
+        ids=['statement', 'token', 'statement-result', 'gateway'],
     )
     def test_raises_the_api_messages_of_a_refused_request(
         self, status: int, payload: Any, message: str

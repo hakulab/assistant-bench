@@ -131,4 +131,10 @@ describe('DotRangePlot', () => {
 
     expect(ticks).toEqual(expected);
   });
+
+  test('renders nothing when rows is empty', () => {
+    const { container } = render(<DotRangePlot rows={[]} label="Win rate" format="percent" />);
+
+    expect(container.firstChild).toBeNull();
+  });
 });

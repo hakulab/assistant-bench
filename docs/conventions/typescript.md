@@ -29,6 +29,7 @@ web/worker/
 ├── actors.ts                # Turnstile admission, signed actor cookies, and daily limits
 ├── api.ts                   # Hono route environment types and ApiError
 ├── db.ts                    # Compiler-only Kysely query builder and D1 helpers
+├── draw.ts                  # Pure keyed-rank candidate drawing and skip ordering
 ├── hmac.ts                  # HMAC-SHA-256 signing and hex encoding
 ├── index.ts                 # Worker entrypoint, routing, and cron retention
 ├── limits.ts                # Admission, body, undo, and retention constants

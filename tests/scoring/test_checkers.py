@@ -172,6 +172,8 @@ class TestEvaluate:
             '{}',
             '```md\n{}\n```',
             '```markdown\n{}\n```',
+            '```markdown title=draft\n{}\n```',
+            '```md {{.draft}}\n{}\n```',
             '```text\n{}\n```',
             '```txt\n{}\n```',
         ],
@@ -183,6 +185,67 @@ class TestEvaluate:
 
         assert not result.passed
         assert evaluate(context, wrapper.format('Wait...'), completed=True).passed
+
+    @pytest.mark.parametrize('fence', ['text', 'txt'])
+    def test_directory_tree_checks_text_and_txt_fences_as_trees(
+        self, fence: str
+    ) -> None:
+        context = CheckContext(
+            language='en',
+            kind='directory-tree',
+            rules=['tree-comments', 'paragraph-lines'],
+        )
+        aligned = f'```{fence}\na/       # Data\n    b/   # Notes\n```'
+        misaligned = f'```{fence}\na/ # Data\nbb/ # Notes\n```'
+
+        assert evaluate(context, aligned, completed=True).rules == {
+            'tree-comments': True,
+            'paragraph-lines': True,
+        }
+        assert evaluate(context, misaligned, completed=True).rules == {
+            'tree-comments': False,
+            'paragraph-lines': True,
+        }
+
+    def test_directory_tree_ignores_markdown_prose_fences_for_tree_comments(
+        self,
+    ) -> None:
+        context = CheckContext(
+            language='en', kind='directory-tree', rules=['tree-comments']
+        )
+        text = (
+            '```markdown\n'
+            'See issue #1 for details.\n'
+            '```\n\n'
+            '```text\n'
+            'a/    # Data\n'
+            'bb/   # Notes\n'
+            '```'
+        )
+
+        result = evaluate(context, text, completed=True)
+
+        assert result.passed
+
+    def test_quoted_input_preserves_structural_checks(self) -> None:
+        list_context = CheckContext(
+            language='en',
+            rules=['ellipsis', 'list-spacing'],
+            quoted_input=['- First…'],
+        )
+        paragraph_context = CheckContext(
+            language='en',
+            rules=['ellipsis', 'paragraph-lines'],
+            quoted_input=['First…'],
+        )
+
+        assert evaluate(list_context, '- First…\n- Second.', completed=True).passed
+        assert not evaluate(
+            list_context, '- First…\n\n- Second.', completed=True
+        ).rules['list-spacing']
+        assert not evaluate(paragraph_context, 'First…\nSecond.', completed=True).rules[
+            'paragraph-lines'
+        ]
 
     def test_code_links_and_exact_quoted_input_are_exempt(self) -> None:
         context = CheckContext(

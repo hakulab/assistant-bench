@@ -8,14 +8,16 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import assert_never, cast
 from uuid import UUID
 
 from harbor.job_diff import (
     DiffAction,
+    JobDiffResult,
     SourceTrial,
     compare_job_trials,
     load_source_trials,
@@ -41,6 +43,8 @@ from assistant_bench.catalog import (
 from assistant_bench.families import (
     CheckersSettings,
     Family,
+    TaskTestsSettings,
+    VotesSettings,
     case_task,
     family_names,
     load_cases,
@@ -49,6 +53,7 @@ from assistant_bench.families import (
 from assistant_bench.harnesses import (
     HARNESSES,
     HOST_ENVIRONMENT,
+    INSTALLED_DOCKER_ENVIRONMENT,
     agent_kwargs,
     fingerprint,
 )
@@ -169,21 +174,27 @@ def check_systems(family: Family, systems: list[System]) -> None:
         that it cannot send.
     """
     check_harness(family)
-    if isinstance(family.settings, CheckersSettings):
-        by_name = {system.name: system for system in systems}
-        fields = SystemIdentity.model_fields.keys() - {'prompt'}
-        for pair in family.settings.pairs:
-            bare, instructed = by_name[pair.bare], by_name[pair.prompted]
-            if (
-                bare.prompt is not None
-                or instructed.prompt is None
-                or bare.model_dump(include=fields)
-                != instructed.model_dump(include=fields)
-            ):
-                raise InputError(
-                    f'Family `{family.name}`: `{pair.bare}` and `{pair.prompted}` '
-                    'must differ only by the added prompt and public labels.'
-                )
+    match family.settings:
+        case CheckersSettings():
+            by_name = {system.name: system for system in systems}
+            fields = SystemIdentity.model_fields.keys() - {'prompt'}
+            for pair in family.settings.pairs:
+                bare, instructed = by_name[pair.bare], by_name[pair.prompted]
+                if (
+                    bare.prompt is not None
+                    or instructed.prompt is None
+                    or bare.model_dump(include=fields)
+                    != instructed.model_dump(include=fields)
+                ):
+                    raise InputError(
+                        f'Family `{family.name}`: `{pair.bare}` and '
+                        f'`{pair.prompted}` must differ only by the added prompt '
+                        'and public labels.'
+                    )
+        case VotesSettings() | TaskTestsSettings():
+            pass
+        case _:
+            assert_never(family.settings)
     for system in family_systems(family, systems):
         harness = HARNESSES[system.harness]
         if family.source != 'tasks' and not harness.single_call:
@@ -264,7 +275,6 @@ def runnable_systems(systems: Mapping[str, System]) -> dict[str, list[System]]:
 
 
 def drifted_systems(
-    family: Family,
     systems: list[System],
     sources: list[tuple[SourceJobConfig, Path]],
 ) -> list[tuple[str, str, str]]:
@@ -352,21 +362,20 @@ def job(
 def _environment(
     systems: list[System], source_root: Path | None = None
 ) -> trial_config.EnvironmentConfig:
-    if all(HARNESSES[system.harness].single_call for system in systems):
+    if systems and all(HARNESSES[system.harness].single_call for system in systems):
         return trial_config.EnvironmentConfig(
             import_path=HOST_ENVIRONMENT, kwargs={'auto_mounting': True}
         )
     if any(HARNESSES[system.harness].installed for system in systems):
+        overlay = (
+            source_root / 'src' / 'assistant_bench' / 'harnesses' / HOST_OVERLAY.name
+            if source_root is not None
+            else None
+        )
         return trial_config.EnvironmentConfig(
-            import_path='assistant_bench.harnesses.docker:InstalledDocker',
+            import_path=INSTALLED_DOCKER_ENVIRONMENT,
             extra_docker_compose=[
-                source_root
-                / 'src'
-                / 'assistant_bench'
-                / 'harnesses'
-                / HOST_OVERLAY.name
-                if source_root is not None
-                else HOST_OVERLAY
+                overlay if overlay is not None and overlay.is_file() else HOST_OVERLAY
             ],
         )
     return trial_config.EnvironmentConfig(type=EnvironmentType.DOCKER)
@@ -645,6 +654,29 @@ def _job(
     )
 
 
+async def diff_job(
+    config: JobConfig, *, job_id: UUID | None = None, local_only: bool = False
+) -> tuple[JobPlan, JobDiffResult]:
+    """Build Harbor's execution plan and classify its trials against diff sources."""
+    plan = await JobPlan.from_config(config.model_copy(deep=True), job_id=job_id)
+    if local_only:
+        local_sources: list[tuple[SourceJobConfig, Path]] = []
+        for source in config.source_jobs:
+            if source.type != 'local' or source.path is None:
+                raise InputError(
+                    'Cloud execution sources must be materialized local jobs.'
+                )
+            local_sources.append((source, source.path))
+        sources = load_source_trials(local_sources)
+    elif config.is_diff:
+        _, sources = await resolve_diff_sources(
+            config.source_jobs, jobs_dir=config.jobs_dir
+        )
+    else:
+        sources = []
+    return plan, compare_job_trials(plan, sources)
+
+
 def pending_trials(config: JobConfig) -> Counter[str]:
     """Count each system's trials that the job would run its agent for.
 
@@ -653,13 +685,7 @@ def pending_trials(config: JobConfig) -> Counter[str]:
     """
     if not config.tasks:
         return Counter()
-    plan = asyncio.run(JobPlan.from_config(config.model_copy(deep=True)))
-    _, sources = (
-        asyncio.run(resolve_diff_sources(config.source_jobs, jobs_dir=config.jobs_dir))
-        if config.is_diff
-        else ([], [])
-    )
-    diff = compare_job_trials(plan, sources)
+    plan, diff = asyncio.run(diff_job(config))
     return Counter(
         trial.agent.kwargs['system']
         for trial, action in zip(plan.trial_configs, diff.trials, strict=True)
@@ -671,11 +697,20 @@ def job_path(config: JobConfig) -> Path:
     return config.jobs_dir / config.job_name
 
 
+@dataclass(frozen=True)
+class PluginSpec:
+    """Harbor job plugin import path and string keyword arguments."""
+
+    import_path: str
+    kwargs: Mapping[str, str] = field(default_factory=dict[str, str])
+
+
 def run_job(
     config: JobConfig,
     *,
     log: Path | None = None,
-    plugin_context: Path | None = None,
+    plugin: PluginSpec | None = None,
+    extra_env_vars: Iterable[str] = (),
     source_root: Path | None = None,
 ) -> Path:
     """Run the job with the Harbor CLI and return the job directory.
@@ -690,12 +725,17 @@ def run_job(
         Harbor exited with an error.
     """
     harbor = Path(sys.executable).with_name('harbor')
+    installed_harnesses: dict[str, InstalledHarness] = {
+        harness.import_path: cast(InstalledHarness, name)
+        for name, harness in HARNESSES.items()
+        if harness.installed
+    }
     installed: set[tuple[InstalledHarness, str]] = set()
     for agent in config.agents:
-        if agent.import_path == 'assistant_bench.harnesses.installed:ClaudeCode':
-            installed.add(('claude-code', agent.kwargs['version']))
-        elif agent.import_path == 'assistant_bench.harnesses.installed:Codex':
-            installed.add(('codex', agent.kwargs['version']))
+        if agent.import_path in installed_harnesses:
+            installed.add(
+                (installed_harnesses[agent.import_path], agent.kwargs['version'])
+            )
     if installed:
         asyncio.run(check_local_context())
         architecture = subprocess.check_output(
@@ -709,21 +749,19 @@ def run_job(
         file.write(config.model_dump_json())
         file.close()
         command: list[str | Path] = [harbor, 'run', '--config', file.name, '--yes']
-        if plugin_context is not None:
-            command += [
-                '--plugin',
-                'assistant_bench.execution:ExecutionPlugin',
-                '--plugin-kwarg',
-                f'context_file={plugin_context}',
-            ]
-        environment = harbor_environment()
+        if plugin is not None:
+            command += ['--plugin', plugin.import_path]
+            for key, value in plugin.kwargs.items():
+                command += ['--plugin-kwarg', f'{key}={value}']
+        environment = harbor_environment(extra_env_vars)
         if source_root is not None:
             environment['PYTHONPATH'] = str(source_root / 'src')
         if log is None:
             subprocess.run(command, check=True, env=environment)
         else:
             log.parent.mkdir(parents=True, exist_ok=True)
-            with log.open('w') as output:
+            fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w') as output:
                 os.fchmod(output.fileno(), 0o600)
                 subprocess.run(
                     command,
@@ -736,7 +774,7 @@ def run_job(
     return job_path(config)
 
 
-def harbor_environment() -> dict[str, str]:
+def harbor_environment(extra_vars: Iterable[str] = ()) -> dict[str, str]:
     """Return the host tools and file-backed endpoint settings Harbor needs."""
     names = {
         'PATH',
@@ -744,13 +782,9 @@ def harbor_environment() -> dict[str, str]:
         'USER',
         'TMPDIR',
         'LANG',
-        'GH_TOKEN',
-        'GITHUB_TOKEN',
         'BENCH_DATA_DIR',
-        'BENCH_DATA_REPOSITORY',
-        'BENCH_D1_TOKEN_FILE',
-        'BENCH_D1_ENV_FILE',
         *ENDPOINT_VARS,
+        *extra_vars,
     }
     return {
         name: value

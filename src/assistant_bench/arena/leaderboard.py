@@ -2,18 +2,18 @@
 
 import argparse
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Json, TypeAdapter
+from pydantic import Json, TypeAdapter
 from sqlalchemy import and_, delete, exists, func, literal, or_, select, tuple_, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.orm import aliased
 
 from assistant_bench import report, schema
 from assistant_bench.arena import d1, settlement
-from assistant_bench.arena.publication import canonical_digest, timestamp_ms
+from assistant_bench.arena.publication import ArenaModel, canonical_digest, timestamp_ms
 from assistant_bench.database import Database, execute, fetch_all
 from assistant_bench.families import (
     Family,
@@ -34,9 +34,7 @@ _MANIFEST = TypeAdapter(Manifest)
 _STANDINGS = TypeAdapter(Standings)
 
 
-class _Candidate(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-
+class _Candidate(ArenaModel):
     family: FamilyName
     hour_slot: int
     report: Json[report.Report] | None
@@ -64,6 +62,8 @@ def capture(
     production: Database,
     families: Sequence[Family],
     started_at: datetime,
+    *,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> None:
     for family in families:
         snapshot = settlement.capture(
@@ -84,7 +84,7 @@ def capture(
             family.name,
             closed,
             started_at,
-            datetime.now(UTC),
+            max(now(), started_at),
             cutoffs=cutoffs,
             has_archive=closed is None
             and any((REPORTS_DIR / family.name).glob('*.json')),

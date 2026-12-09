@@ -25,6 +25,7 @@ from support import (
     make_trial,
     new_repository,
     record_vote,
+    stage_and_activate,
     write_votes_family,
 )
 
@@ -425,8 +426,7 @@ class TestPublish:
         first_private = prepare_target(private_store, family, 'private')
         publication.activate(private_store, first_private.id, NOW)
         first_production = prepare_target(private_store, family, 'production')
-        publication.stage(arena_store, first_production, NOW)
-        publication.activate(arena_store, first_production.id, NOW)
+        stage_and_activate(arena_store, first_production, NOW)
         second_production = prepare_target(
             private_store, family, 'production', fingerprint_prefix='new'
         )
@@ -526,8 +526,7 @@ class TestPublish:
             monkeypatch, {'private': private_store, 'production': arena_store}
         )
         prior = prepare_target(private_store, family, 'production')
-        publication.stage(arena_store, prior, NOW)
-        publication.activate(arena_store, prior.id, NOW)
+        stage_and_activate(arena_store, prior, NOW)
         record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
         incoming = prepare_target(
             private_store, family, 'production', fingerprint_prefix='new'
@@ -555,8 +554,7 @@ class TestPublish:
             monkeypatch, {'private': private_store, 'production': arena_store}
         )
         prior = prepare_target(private_store, family, 'production')
-        publication.stage(arena_store, prior, NOW)
-        publication.activate(arena_store, prior.id, NOW)
+        stage_and_activate(arena_store, prior, NOW)
         record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
         incoming = prepare_target(
             private_store, family, 'private', fingerprint_prefix='new'

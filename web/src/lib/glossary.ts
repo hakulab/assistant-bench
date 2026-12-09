@@ -1,6 +1,7 @@
 import type { Category } from '@/lib/categories';
 import type { Defect } from '@/lib/defects';
 import { formatCount, formatScore } from '@/lib/format';
+import { isNetMethod } from '@/lib/ranking';
 import type { VotesMethod, VotesRules } from '@/lib/report';
 
 /** A term as the boards label it, with what it means. */
@@ -102,6 +103,11 @@ export const terms = {
     term: '95% interval',
     definition:
       'The range of pass rates on new tasks like these that the results support, from an exact Clopper-Pearson interval over tasks. More trials of the same tasks cannot narrow it.',
+  },
+  casePassInterval: {
+    term: '95% interval',
+    definition:
+      'The range of pass rates on new cases like these that the results support, from an exact Clopper-Pearson interval over cases.',
   },
   tasks: {
     term: 'Tasks',
@@ -207,9 +213,8 @@ export const categoryTerms: Record<Category, Term> = {
   },
 };
 
-/** The anchor's definition in a round that cannot rank the reference, naming both systems. */
 export function anchorTerm(method: VotesMethod): Term {
-  if ('kind' in method) {
+  if (isNetMethod(method)) {
     return {
       term: 'Reference',
       definition: 'Every score estimates the result against this system.',
@@ -224,7 +229,7 @@ export function anchorTerm(method: VotesMethod): Term {
 
 /** The round's weighted vote total, naming the cap its method recorded. */
 export function effectiveVotesTerm(method: VotesMethod): Term {
-  if ('kind' in method) {
+  if (isNetMethod(method)) {
     return { term: 'Effective votes', definition: 'Each eligible recorded vote counts once.' };
   }
 
@@ -243,12 +248,13 @@ export function preliminaryTerm(rules?: VotesRules | null): Term {
   };
 }
 
+/** The anchor's definition in a round that cannot rank the reference, naming both systems. */
 export function fallbackAnchor(
   anchorName: string,
   referenceName: string,
   method: VotesMethod,
 ): Term {
-  if ('kind' in method) {
+  if (isNetMethod(method)) {
     return anchorTerm(method);
   }
 

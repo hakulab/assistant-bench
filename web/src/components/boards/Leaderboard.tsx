@@ -7,10 +7,11 @@ import {
   sortFn_basic,
   tableFeatures,
   useTable,
+  type SortingState,
 } from '@tanstack/react-table';
 import { cn } from 'cn';
 import { ArrowDown, ArrowUp, CircleHelp } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { ScoreTrack, TrackAxis } from '@/components/site/ScoreTrack';
 import { Hint, StatusMark } from '@/components/site/Term';
@@ -36,6 +37,8 @@ import {
 } from '@/lib/format';
 import { terms, type Term } from '@/lib/glossary';
 import type { PassRate, ScoreInterval, Standing } from '@/lib/report';
+
+const DEFAULT_SORTING: SortingState = [{ id: 'score', desc: true }];
 
 /** Score fields belong to the selected overall or category fit. */
 export interface LeaderboardRow {
@@ -322,11 +325,22 @@ export function Leaderboard({
     gateFailures,
   ]);
 
+  const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING);
+  const normalizeSorting = (current: SortingState) =>
+    !ranked && current.some((item) => item.id === 'rank') ? DEFAULT_SORTING : current;
+  const activeSorting = normalizeSorting(sorting);
+
   const table = useTable({
     features,
     columns,
     data: rows,
-    initialState: { sorting: [{ id: 'score', desc: true }] },
+    state: { sorting: activeSorting },
+    onSortingChange: (updater) => {
+      setSorting((prev) => {
+        const base = normalizeSorting(prev);
+        return typeof updater === 'function' ? updater(base) : updater;
+      });
+    },
   });
 
   return (

@@ -343,6 +343,27 @@ class TestRequestMessages:
         assert client.max_retries == 0
         assert client.is_closed()
 
+    def test_falls_back_to_x_request_id_when_request_id_is_absent(
+        self,
+        endpoint: StubEndpoint,
+        private_state: State,
+        tmp_path: Path,
+    ) -> None:
+        endpoint.stream = message_stream(message())
+        endpoint.response_headers['request-id'] = None
+        endpoint.response_headers['x-request-id'] = 'compat-req-42'
+        result = MessageResult()
+        artifact = tmp_path / 'message.json'
+
+        request(endpoint, result, artifact)
+
+        assert result.request_id == 'compat-req-42'
+        assert result.details['request_id'] == 'compat-req-42'
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.provider_request_id == 'compat-req-42'
+
     @pytest.mark.parametrize(
         ('ending', 'error', 'input_tokens'),
         [

@@ -18,6 +18,7 @@ from assistant_bench.families import (
     load_cases,
     load_family,
 )
+from assistant_bench.messages import InputError
 from assistant_bench.paths import FAMILIES_DIR
 from support import (
     CODE_DEFECTS,
@@ -265,7 +266,7 @@ class TestLoadFamily:
         write_task_family(families_dir, name='f')
         write_task_family(families_dir, name='g')
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_family('nope')
 
         assert str(error.value) == 'No family named `nope`. Choose among `f`, `g`.'
@@ -435,8 +436,8 @@ class TestLoadFamily:
                 TESTS_SETTINGS,
                 True,
                 False,
-                'Family `f`: score a `cases.toml` family by `votes`, since only a '
-                '`tasks/` family has tests.',
+                'Family `f`: score a `cases.toml` family by `votes` or `checkers`, '
+                'since only a `tasks/` family has tests.',
                 id='cases-scored-by-tests',
             ),
             pytest.param(
@@ -502,7 +503,7 @@ class TestLoadFamily:
     ) -> None:
         write_family(families_dir, name, settings, cases=cases, tasks=tasks)
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_family(name)
 
         assert str(error.value).startswith(message)
@@ -533,6 +534,22 @@ class TestLoadFamily:
             400,
             400,
         )
+
+    def test_refuses_unlisted_system_aliases_key(self, families_dir: Path) -> None:
+        cases = write_votes_family(families_dir, ['acme-large'], name='unlisted')
+        with cases.with_name('family.toml').open('a') as config:
+            config.write(
+                '\n[system_aliases.stray]\n'
+                'model_effort = "acme-large"\n'
+                'condition = "prompted"\n'
+                'prompt = "prompts/claude-code.txt"\n'
+                'display_name = "Stray"\n'
+            )
+
+        with pytest.raises(
+            InputError, match='system aliases must be listed in `systems`: `stray`'
+        ):
+            load_family('unlisted', root=families_dir)
 
 
 class TestLoadCases:
@@ -603,7 +620,7 @@ class TestLoadCases:
         path = write_votes_family(families_dir, ['large'])
         path.write_text(text)
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_cases(load_family('f'))
 
         assert str(error.value) == f'Family `f`: `{path}`: `{field}`: {message}'
@@ -614,7 +631,7 @@ class TestLoadCases:
         path = write_votes_family(families_dir, ['large'])
         path.write_text('[[cases]\n')
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_cases(load_family('f'))
 
         assert str(error.value).startswith(f'Family `f`: `{path}` is not valid TOML:')
@@ -638,7 +655,7 @@ class TestLoadCases:
         local.write_text(case_entry('zh-local') + case_entry('en-greeting'))
         committed = FAMILIES_DIR / 'smoke-text' / 'cases.toml'
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_cases(load_family('smoke-text'), private_root=local.parent)
 
         assert str(error.value) == (
@@ -673,7 +690,7 @@ class TestLoadCases:
         path = write_votes_family(families_dir, ['large'])
         path.write_text(case_entry('a') + '\n' + case_entry('a'))
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_cases(load_family('f'))
 
         assert str(error.value) == (
@@ -686,7 +703,7 @@ class TestLoadCases:
         path = write_votes_family(families_dir, ['large'])
         path.write_text(case_entry('a') + case_entry('B'))
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_cases(load_family('f'))
 
         assert str(error.value) == (
@@ -700,7 +717,7 @@ class TestLoadCases:
         path = write_votes_family(families_dir, ['large'])
         path.write_text(case_entry('a') + case_entry('b', category='docs'))
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_cases(load_family('f'))
 
         assert str(error.value) == (
@@ -752,7 +769,7 @@ class TestLoadCases:
         write_task(families_dir / 'f' / 'tasks' / 'a')
         write_task(data_dir / 'cases' / 'f' / 'a', source='held-out')
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_cases(load_family('f'), private_root=data_dir / 'cases')
 
         assert str(error.value) == (
@@ -831,7 +848,7 @@ class TestLoadCases:
         write_task_family(families_dir)
         write_task(families_dir / 'f' / 'tasks' / directory, **options)
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_cases(load_family('f'))
 
         assert str(error.value) == message
@@ -877,7 +894,7 @@ class TestLoadCases:
         (task / 'task.toml').write_text(textwrap.dedent(text))
         (task / 'instruction.md').write_text('Hi.')
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             load_cases(load_family('f'))
 
         assert str(error.value).startswith(message)
@@ -925,7 +942,7 @@ class TestCheckCaseEntries:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('cases = []\n')
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             check_case_entries(private_root=root)
 
         entries = ', '.join(f'`{root / name}`' for name in reported)

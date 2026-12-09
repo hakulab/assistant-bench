@@ -3,7 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import replace
 from importlib.resources import files
@@ -73,6 +73,12 @@ def prepare_probe(
     return probe
 
 
+def _read_records(system: str, state: State) -> list[canaries.Record]:
+    return [
+        canaries.Record.model_validate_json(value) for value in state.records(system)
+    ]
+
+
 @pytest.fixture
 def host_jobs(
     endpoint: StubEndpoint,
@@ -91,16 +97,18 @@ def host_jobs(
         config: JobConfig,
         *,
         log: Path | None = None,
-        plugin_context: Path | None = None,
+        plugin: jobs.PluginSpec | None = None,
+        extra_env_vars: Iterable[str] = (),
         source_root: Path | None = None,
     ) -> Path:
         assert log == config.jobs_dir / f'{config.job_name}.log'
-        assert plugin_context is not None
+        assert plugin is not None
         configs.append(config)
         return run_host_job(
             config,
             log=log,
-            plugin_context=plugin_context,
+            plugin=plugin,
+            extra_env_vars=extra_env_vars,
             source_root=source_root,
         )
 
@@ -438,13 +446,15 @@ class TestRun:
             config: JobConfig,
             *,
             log: Path | None = None,
-            plugin_context: Path | None = None,
+            plugin: jobs.PluginSpec | None = None,
+            extra_env_vars: Iterable[str] = (),
             source_root: Path | None = None,
         ) -> Path:
             path = submitted(
                 config,
                 log=log,
-                plugin_context=plugin_context,
+                plugin=plugin,
+                extra_env_vars=extra_env_vars,
                 source_root=source_root,
             )
             (result,) = path.glob('*/result.json')
@@ -470,7 +480,7 @@ class TestRun:
             run_context.state.baseline(probe.original.name, canaries.context_key(probe))
             == record.model_dump_json()
         )
-        assert canaries.read_records(probe.original.name, run_context.state) == [record]
+        assert _read_records(probe.original.name, run_context.state) == [record]
         assert secret in changed[0].read_text()
         assert len(endpoint.requests) == len(host_jobs) == 1
         assert run_context.state.artifact_generation('canaries').artifacts == ()
@@ -492,11 +502,16 @@ class TestRun:
             config: JobConfig,
             *,
             log: Path | None = None,
-            plugin_context: Path | None = None,
+            plugin: jobs.PluginSpec | None = None,
+            extra_env_vars: Iterable[str] = (),
             source_root: Path | None = None,
         ) -> Path:
             path = submit(
-                config, log=log, plugin_context=plugin_context, source_root=source_root
+                config,
+                log=log,
+                plugin=plugin,
+                extra_env_vars=extra_env_vars,
+                source_root=source_root,
             )
             (run,) = run_context.state.pending_runs()
             (receipt,) = run_context.state.pending_artifacts(run.id)
@@ -517,7 +532,7 @@ class TestRun:
             canaries.run([probe], run_context)
 
         assert len(endpoint.requests) == len(host_jobs) == 1
-        assert canaries.read_records(probe.original.name, run_context.state) == []
+        assert _read_records(probe.original.name, run_context.state) == []
         assert run_context.state.artifact_generation('canaries').artifacts == ()
 
     @pytest.mark.parametrize('echo', ['output', 'model', 'finish-reason', 'request-id'])
@@ -545,7 +560,7 @@ class TestRun:
         with pytest.raises((ExceptionGroup, InputError)):
             canaries.run([probe], run_context)
 
-        (record,) = canaries.read_records(probe.original.name, run_context.state)
+        (record,) = _read_records(probe.original.name, run_context.state)
         (entry,) = read_ledger('canaries', run_context.state)
         assert isinstance(entry, Entry)
         assert record.usage == entry.responses[0]
@@ -580,12 +595,56 @@ class TestRun:
             Mock(side_effect=InputError('The run could not be recorded.')),
         )
 
-        with pytest.raises(InputError):
+        with pytest.raises(InputError, match='The run could not be recorded.'):
             canaries.run([probe], run_context)
 
         launch.assert_not_called()
-        assert canaries.read_records(probe.original.name, run_context.state) == []
+        assert _read_records(probe.original.name, run_context.state) == []
         assert read_ledger('canaries', run_context.state) == []
+
+    def test_attaches_secondary_record_failure_as_note_without_masking_error(
+        self,
+        tmp_path: Path,
+        run_context: RunContext,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        probe = prepare_probe(make_system(), tmp_path)
+
+        def fail(
+            context: RunContext,
+            config: JobConfig,
+            accounting: dict[str, object],
+            *,
+            scope: str,
+            run_id: str,
+            expected_source_revision: int,
+            log: Path | None = None,
+        ) -> Run:
+            context.state.create_run(
+                Run(
+                    id=run_id,
+                    scope=scope,
+                    job=config.job_name,
+                    code_revision=context.code_revision,
+                    case_revision=context.case_revision,
+                    created_at=START.isoformat(),
+                )
+            )
+            raise InputError('Primary execution failure.')
+
+        monkeypatch.setattr(execution, 'execute', fail)
+        monkeypatch.setattr(
+            run_context.state,
+            'append_canary',
+            Mock(side_effect=RuntimeError('Record write failed.')),
+        )
+
+        with pytest.raises(InputError, match='Primary execution failure.') as error:
+            canaries.run([probe], run_context)
+
+        assert (
+            'Canary record also failed: Record write failed.' in error.value.__notes__
+        )
 
     @pytest.mark.parametrize('failure', ['interrupt', 'harbor-error'])
     def test_keeps_a_failed_outcome_on_its_run_when_another_run_arrives(
@@ -631,7 +690,7 @@ class TestRun:
         with pytest.raises(KeyboardInterrupt if failure == 'interrupt' else InputError):
             canaries.run([probe], run_context)
 
-        (outcome,) = canaries.read_records(probe.original.name, run_context.state)
+        (outcome,) = _read_records(probe.original.name, run_context.state)
         assert outcome.job == probe.config.job_name
         assert outcome.error == 'UnauditedTrial'
         assert not outcome.success
@@ -669,17 +728,17 @@ class TestRun:
 
         assert [
             record.response_models
-            for record in canaries.read_records(first.name, run_context.state)
+            for record in _read_records(first.name, run_context.state)
         ] == [
             ['first-2026'],
             ['first-2026'],
         ]
-        (other,) = canaries.read_records(second.name, run_context.state)
+        (other,) = _read_records(second.name, run_context.state)
         assert other.system == second.name
         assert other.response_models == ['second-2026']
         assert all(
             record.system == first.name
-            for record in canaries.read_records(first.name, run_context.state)
+            for record in _read_records(first.name, run_context.state)
         )
         entries = read_ledger('canaries', run_context.state)
         assert [entry.system for entry in entries].count(first.name) == 2
@@ -736,7 +795,7 @@ class TestRun:
         assert record.usage.reasoning_tokens == (
             None if api == 'anthropic-messages' else 25
         )
-        assert canaries.read_records(original.name, run_context.state) == [record]
+        assert _read_records(original.name, run_context.state) == [record]
         (entry,) = read_ledger('canaries', run_context.state)
         assert isinstance(entry, Entry)
         assert entry.responses == [record.usage]
@@ -810,7 +869,7 @@ class TestRun:
 
         assert 'differs from its baseline' not in str(error.value)
         assert 'backend-private-47' not in str(error.value)
-        (failed,) = canaries.read_records(system.name, run_context.state)
+        (failed,) = _read_records(system.name, run_context.state)
         assert not failed.success
         if failure == 'private-finish':
             assert failed.finish_reason == 'backend-private-47'
@@ -831,8 +890,7 @@ class TestRun:
 
         assert succeeded.success
         assert [
-            record.success
-            for record in canaries.read_records(system.name, run_context.state)
+            record.success for record in _read_records(system.name, run_context.state)
         ] == [
             False,
             True,
@@ -898,12 +956,12 @@ class TestRun:
         assert len(endpoint.requests) == len(host_jobs) == 2
         assert [
             r.usage.input_tokens
-            for r in canaries.read_records(system.name, run_context.state)
+            for r in _read_records(system.name, run_context.state)
             if r.usage
         ] == [baseline_tokens, tokens]
-        assert canaries.read_records(system.name, run_context.state)[
-            -1
-        ].response_models == [model]
+        assert _read_records(system.name, run_context.state)[-1].response_models == [
+            model
+        ]
 
     @pytest.mark.parametrize('changed', ['source', 'protocol'])
     def test_starts_a_new_baseline_when_source_or_protocol_changes(
@@ -955,12 +1013,12 @@ class TestRun:
         assert state.baseline(system.name, canaries.context_key(probe)) == (
             current.model_dump_json()
         )
-        records = canaries.read_records(system.name, state)
+        records = _read_records(system.name, state)
         state.reset_baseline(system.name)
 
         assert state.baseline(system.name, canaries.context_key(first_probe)) is None
         assert state.baseline(system.name, canaries.context_key(probe)) is None
-        assert canaries.read_records(system.name, state) == records
+        assert _read_records(system.name, state) == records
         assert len(endpoint.requests) == len(host_jobs) == 4
 
     def test_keeps_the_first_baseline_after_an_accepted_small_change(
@@ -988,8 +1046,7 @@ class TestRun:
 
         assert len(endpoint.requests) == len(host_jobs) == 3
         assert all(
-            record.success
-            for record in canaries.read_records(system.name, run_context.state)
+            record.success for record in _read_records(system.name, run_context.state)
         )
 
     def test_records_every_selected_probe_before_refusing_the_run(
@@ -1008,7 +1065,7 @@ class TestRun:
             canaries.run(probes, run_context)
 
         assert [
-            canaries.read_records(s.name, run_context.state)[0].success for s in systems
+            _read_records(s.name, run_context.state)[0].success for s in systems
         ] == [
             False,
             True,
@@ -1017,7 +1074,7 @@ class TestRun:
             run_context.state.baseline(systems[0].name, canaries.context_key(probes[0]))
             is None
         )
-        successful = canaries.read_records(systems[1].name, run_context.state)[0]
+        successful = _read_records(systems[1].name, run_context.state)[0]
         assert (
             run_context.state.baseline(systems[1].name, canaries.context_key(probes[1]))
             == successful.model_dump_json()
@@ -1078,7 +1135,7 @@ class TestRun:
             with pytest.raises(InputError, match='differs from its baseline'):
                 canaries.run([second_probe], second)
 
-            winner, contender = canaries.read_records(system.name, second.state)
+            winner, contender = _read_records(system.name, second.state)
             assert winner.response_models == ['first-2026']
             assert contender.response_models == ['second-2026']
             assert winner.success and contender.success

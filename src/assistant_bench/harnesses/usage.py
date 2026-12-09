@@ -1,7 +1,7 @@
 """Validate reported token counters before they enter trial accounting."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import Annotated, Any, Self, assert_never
 
@@ -14,6 +14,9 @@ from assistant_bench.catalog import Api, Price
 
 _count = TypeAdapter(Annotated[int, Field(strict=True, ge=0)])
 _reported = TypeAdapter(dict[str, Any])
+
+
+# ── Measured Usage ──
 
 
 @dataclass(frozen=True)
@@ -87,15 +90,42 @@ def combined_usage(responses: Sequence[MeasuredUsage | None]) -> MeasuredUsage |
     )
 
 
-def merge_messages_usage(
-    current: Mapping[str, Any], delta: Mapping[str, Any]
-) -> dict[str, Any]:
-    """Merge partial input counters and require the delta's output count."""
-    merged = dict(current) | {
-        key: value for key, value in delta.items() if value is not None
-    }
-    merged['output_tokens'] = delta.get('output_tokens')
-    return merged
+# ── Streaming Usage ──
+
+
+@dataclass
+class MessagesUsage:
+    """Anthropic Messages SSE usage accumulated across start and delta events."""
+
+    current: dict[str, Any] = field(default_factory=dict)
+    final: bool = False
+
+    def start(self, usage: BaseModel | Mapping[str, Any] | None) -> None:
+        self.current = dict(_usage_mapping(usage))
+        self.final = False
+
+    def delta(self, usage: BaseModel | Mapping[str, Any] | None) -> None:
+        """Merge partial input counters and require the delta's output count."""
+        delta = _usage_mapping(usage)
+        merged = dict(self.current) | {
+            key: value for key, value in delta.items() if value is not None
+        }
+        merged['output_tokens'] = delta.get('output_tokens')
+        self.current = merged
+        self.final = True
+
+    @property
+    def final_payload(self) -> dict[str, Any] | None:
+        return self.current if self.final else None
+
+
+def _usage_mapping(usage: BaseModel | Mapping[str, Any] | None) -> Mapping[str, Any]:
+    if isinstance(usage, BaseModel):
+        return usage.model_dump(mode='json', exclude_unset=True)
+    return usage or {}
+
+
+# ── Recording and Parsing ──
 
 
 def measure(api: Api, reported: object) -> dict[str, Any]:
@@ -216,6 +246,9 @@ def measured_usage(api: Api, reported: object) -> MeasuredUsage | None:
         )
     except ValidationError:
         return None
+
+
+# ── Attempt Record ──
 
 
 class Attempt(BaseModel):

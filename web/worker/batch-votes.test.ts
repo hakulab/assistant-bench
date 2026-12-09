@@ -64,6 +64,22 @@ describe('batch voting', () => {
     expect(comparisons.results).toHaveLength(3);
   });
 
+  test('counts already-offered pairs toward coverage when filling the rest of a batch', async () => {
+    await publish(WRITING, {
+      first: { large: ['First large.'], pro: ['First pro.'], small: ['First small.'] },
+      second: { large: ['Second large.'], pro: ['Second pro.'], small: ['Second small.'] },
+    });
+    const from = await admitted();
+    const ordinary = (await pairOf(from)).pair;
+    const firstSystems = systemsOf(await pendingRow(ordinary?.id ?? ''));
+
+    const batchPairs = await offered(from, 2);
+
+    expect(batchPairs).toHaveLength(2);
+    expect(batchPairs[0]).toEqual(ordinary);
+    expect(systemsOf(await pendingRow(batchPairs[1].id))).not.toEqual(firstSystems);
+  });
+
   test('skips the current batch slot without changing its systems or position', async () => {
     await publish(WRITING, {
       first: { large: ['First large.'], pro: ['First pro.'], small: ['First small.'] },

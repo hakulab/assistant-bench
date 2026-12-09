@@ -1,13 +1,11 @@
-import asyncio
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 import tomli_w
-from harbor.job_diff import DiffAction, compare_job_trials, load_source_trials
-from harbor.job_plan import JobPlan
-from harbor.models.job.config import JobConfig, SourceJobConfig
+from harbor.job_diff import DiffAction
+from harbor.models.job.config import JobConfig
 from harbor.models.task import config as task_config
 from harbor.models.task.task import Task
 
@@ -20,6 +18,7 @@ from assistant_bench.families import (
     load_cases,
     load_family,
 )
+from assistant_bench.messages import InputError
 from assistant_bench.paths import FAMILIES_DIR
 from assistant_bench.tasks import (
     author_vendors,
@@ -33,6 +32,7 @@ from support import (
     finish_generation,
     finish_job,
     make_system,
+    planned_actions as support_planned_actions,
     voted_tasks,
     with_settings,
     write_task_family,
@@ -51,13 +51,9 @@ def installed_version(path: Path) -> str:
 
 def planned_actions(job: JobConfig) -> list[tuple[str, DiffAction]]:
     """Return the action Harbor plans for each trial against the family's jobs."""
-    plan = asyncio.run(JobPlan.from_config(job))
-    sources: list[tuple[SourceJobConfig, Path]] = []
-    for source in job.source_jobs:
-        assert source.path is not None
-        sources.append((source, source.path))
-    diff = compare_job_trials(plan, load_source_trials(sources))
-    return sorted((trial.task_name, trial.action) for trial in diff.trials)
+    return sorted(
+        (task_name, action) for task_name, _, action in support_planned_actions(job)
+    )
 
 
 def task_family(families_dir: Path, *task_ids: str) -> tuple[Family, list[Path]]:
@@ -295,7 +291,7 @@ class TestCheckTasks:
         family, tasks = task_family(families_dir, 'echo')
         break_setting(tasks[0], path, value)
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             check_tasks(family, tasks)
 
         assert f'`tasks/echo/task.toml`: {message}' in str(error.value)
@@ -310,7 +306,7 @@ class TestCheckTasks:
         family, tasks = task_family(families_dir, 'echo', 'again')
         break_setting(tasks[1], ('environment', 'cpus'), None)
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             check_tasks(family, tasks)
 
         assert str(error.value) == (
@@ -327,7 +323,7 @@ class TestCheckTasks:
         del config['environment']['cpus']
         (task / 'task.toml').write_text(tomli_w.dumps(config))
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             check_tasks(load_family('smoke'), [task], private_root=data_dir / 'cases')
 
         assert '`cases/smoke/echo/task.toml`: set `[environment] cpus`.' in str(
@@ -339,7 +335,7 @@ class TestCheckTasks:
         break_setting(tasks[0], ('environment', 'cpus'), None)
         break_setting(tasks[0], ('environment', 'memory_mb'), None)
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             check_tasks(family, tasks)
 
         assert str(error.value) == (
@@ -354,7 +350,7 @@ class TestCheckTasks:
         family, tasks = task_family(families_dir, 'echo')
         break_setting(tasks[0], ('environment', 'cpus'), 'two')
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             check_tasks(family, tasks)
 
         assert str(error.value) == (
@@ -420,7 +416,7 @@ class TestAuthorVendors:
         task = case_task(family, 'echo')
         break_setting(task, ('metadata', field), value)
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             author_vendors(family, [task], models)
 
         assert str(error.value).startswith(

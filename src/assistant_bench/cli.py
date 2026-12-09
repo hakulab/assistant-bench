@@ -16,7 +16,6 @@ from uuid import uuid4
 import typer
 from dotenv import find_dotenv, load_dotenv
 from harbor.models.job.config import JobConfig
-from pydantic import TypeAdapter
 from typer.core import TyperGroup
 
 from assistant_bench import canaries, collection, execution, jobs, report
@@ -34,8 +33,10 @@ from assistant_bench.catalog import (
     SYSTEMS_FILE,
     CatalogModel,
     System,
+    format_system_label,
     load_models,
     load_systems,
+    system_label,
 )
 from assistant_bench.database import D1Error
 from assistant_bench.families import (
@@ -52,7 +53,13 @@ from assistant_bench.families import (
 from assistant_bench.harnesses import fingerprint
 from assistant_bench.harnesses.endpoint import SDK_HEADERS_VAR
 from assistant_bench.messages import InputError, code, count_of
-from assistant_bench.outputs import Output, pool_conflicts, read_outputs, tests_pass
+from assistant_bench.outputs import (
+    Output,
+    collection_system_names,
+    pool_conflicts,
+    read_outputs,
+    tests_pass,
+)
 from assistant_bench.runtime import (
     RunContext,
     implementation_revision,
@@ -81,7 +88,6 @@ from assistant_bench.tasks import (
 
 
 SYSTEMS_DOC = 'docs/guide/authoring.md#systems'
-HARBOR_DOC = 'docs/research/harbor.md#quirks-of-the-pinned-release'
 SYSTEM_RENAME_GUIDE = (
     'Assign a new family key in each affected family and keep the old alias '
     f'or table while other families list it, as `{SYSTEMS_DOC}` describes.'
@@ -270,7 +276,7 @@ def _run_families(
     for target, job in prepared:
         family = target.family
         labels = {
-            system.name: _system_label(system, family.name) for system in target.roster
+            system.name: system_label(system, family.name) for system in target.roster
         }
         spent, projections = _projection(family, target.selected, job, context)
         _echo_projection(family, labels, spent, projections)
@@ -291,7 +297,7 @@ def _run_families(
         ceiling = probe.ceiling_usd
         cost = f'${ceiling:.4f}' if ceiling is not None else 'unknown'
         typer.echo(
-            f'Canary {_system_label(probe.original)}: one request with a '
+            f'Canary {system_label(probe.original)}: one request with a '
             f'`{probe.actual.max_output_tokens}`-token completion allowance '
             f'including reasoning. Full-context cost ceiling: {cost}.'
         )
@@ -326,7 +332,10 @@ def _run_families(
                 pending = context.reconcile_publications(scopes=[family.name])
                 if pending:
                     _echo_publications(pending)
-                else:
+                elif (
+                    failure is None
+                    or context.state.artifact_generation(family.name).artifacts
+                ):
                     context.refresh_sources(family)
                     _echo_conflicts(
                         family, _collect(family, systems, models, context).outputs
@@ -385,7 +394,7 @@ def spend(
         for target, job in _prepare(targets, models, context):
             family = target.family
             labels = {
-                system.name: _system_label(system, family.name)
+                system.name: system_label(system, family.name)
                 for system in target.roster
             }
             spent, projections = _projection(family, target.selected, job, context)
@@ -438,7 +447,7 @@ def reset_canary(
             for key, source in contexts
         )
     typer.echo(
-        f'System {_format_label(system, condition)}: '
+        f'System {format_system_label(system, condition)}: '
         f'cleared {count_of(count, "canary baseline context")}.'
     )
 
@@ -536,27 +545,43 @@ def _close_votes(family: str, identity: str) -> report.Report:
 
 def _close_tests(family: Family) -> report.Report:
     with open_context() as context:
+        pending = context.reconcile_publications(scopes=[family.name])
+        if pending:
+            urls = code([publication.url for publication in pending])
+            raise InputError(
+                f'Family `{family.name}` has pending artifact publications '
+                f'awaiting review at {urls}. Merge them before closing.'
+            )
         family = load_family(family.name, root=context.public_root / 'families')
         models, systems = _catalog(context.public_root)
         collected = _collect(family, systems, models, context)
         sources = context.closing_sources(collected.generation)
         metadata = context.state.collection(collected.generation)
-        if metadata.system_names_json is None:
-            raise InputError('The collection has no frozen public system names.')
-        names = TypeAdapter(dict[str, str]).validate_json(metadata.system_names_json)
+        names = collection_system_names(metadata)
         generation = context.state.collection_generation(collected.generation)
-        close_round = (
-            report.close_checkers
-            if isinstance(sources.family.settings, CheckersSettings)
-            else report.close_tests
-        )
-        return close_round(
-            sources.family,
-            sources.cases,
-            read_outputs(family.name, context.state, generation=generation),
-            datetime.now(UTC),
-            system_names=names,
-        )
+        outputs = read_outputs(family.name, context.state, generation=generation)
+        now = datetime.now(UTC)
+        match sources.family.settings:
+            case CheckersSettings():
+                return report.close_checkers(
+                    sources.family,
+                    sources.cases,
+                    outputs,
+                    now,
+                    system_names=names,
+                )
+            case TaskTestsSettings():
+                return report.close_tests(
+                    sources.family,
+                    sources.cases,
+                    outputs,
+                    now,
+                    system_names=names,
+                )
+            case VotesSettings():
+                raise AssertionError('Voted families close through `_close_votes`.')
+            case _:
+                assert_never(sources.family.settings)
 
 
 @app.command()
@@ -870,15 +895,11 @@ def _refuse_drift(family: Family, systems: list[System], context: RunContext) ->
             if system.name in frozen and frozen[system.name] != fingerprint(system)
         ]
     )
-    drifted = (
-        jobs.drifted_systems(family, checked, context.sources(family))
-        if checked
-        else []
-    )
+    drifted = jobs.drifted_systems(checked, context.sources(family)) if checked else []
     moved = _moved(frozen, systems)
     if not drifted and not moved:
         return
-    labels = {system.name: _system_label(system) for system in systems}
+    labels = {system.name: system_label(system) for system in systems}
     reported = {system.name for system, _, _ in moved} | {
         name for name, _, _ in drifted if name in frozen and frozen[name] is None
     }
@@ -912,7 +933,7 @@ def _moved(
 
 def _moved_line(family: str, system: System, recorded: str, current: str) -> str:
     return (
-        f'Closed reports of `{family}` froze {_system_label(system)} under '
+        f'Closed reports of `{family}` froze {system_label(system)} under '
         f'fingerprint `{recorded}`, but it now resolves to `{current}`.'
     )
 
@@ -924,7 +945,7 @@ def _collect(
     context: RunContext,
 ) -> collection.Collection:
     resolved = jobs.resolve_family_systems(family, systems)
-    labels = {system.name: _system_label(system, family.name) for system in resolved}
+    labels = {system.name: system_label(system, family.name) for system in resolved}
     collected = collection.collect(
         family, {system.name: system for system in resolved}, context
     )
@@ -986,17 +1007,6 @@ def _echo_publications(publications: Sequence[Publication]) -> None:
 def _echo_conflicts(family: Family, outputs: list[Output]) -> None:
     for conflict in pool_conflicts(family, outputs):
         typer.echo(conflict)
-
-
-def _format_label(name: str, condition: str | None = None) -> str:
-    label = f'`{name}`'
-    return label if condition is None else f'{label} (condition `{condition}`)'
-
-
-def _system_label(system: System, family: str | None = None) -> str:
-    name = system.public_id(family) if family is not None else system.canonical_name
-    condition = system.condition if system.condition != 'default' else None
-    return _format_label(name, condition)
 
 
 def _spend_line(entry: Spend, labels: Mapping[str, str]) -> str:
@@ -1111,7 +1121,7 @@ def _author_rates(
             rates.append(f'{label} tasks {rate}')
 
         typer.echo(
-            f'System {_system_label(system, family.name)}: '
+            f'System {system_label(system, family.name)}: '
             f'pass rate on {", ".join(rates)}.'
         )
 

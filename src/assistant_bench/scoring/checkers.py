@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Sequence, Set as AbstractSet
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_inline.state_inline import StateInline
@@ -10,10 +10,10 @@ from markdown_it.token import Token
 from pydantic import BaseModel, ConfigDict
 
 from assistant_bench.families import CheckContext, CheckRule
-from assistant_bench.scoring.gates import PROSE_FENCES
+from assistant_bench.scoring.gates import MARKDOWN_FENCES, PROSE_FENCES, is_prose_fence
 
 
-REVISION = 'format-1'
+REVISION = 'format-2'
 _MARKDOWN = MarkdownIt('commonmark', {'html': False})
 _TREE_COMMENT = re.compile(r'\S([ \t]+)(#.*)$')
 
@@ -39,13 +39,13 @@ def evaluate(context: CheckContext, text: str | None, *, completed: bool) -> Che
     while quote_boundary in source:
         quote_boundary += '\x1e'
     for quote in context.quoted_input:
-        source = source.replace(quote, re.sub(r'[^\n]', ' ', quote))
         prose_source = prose_source.replace(
             quote, re.sub(r'[^\n]', quote_boundary, quote)
         )
-    documents = _documents(source)
+    fences = MARKDOWN_FENCES if context.kind == 'directory-tree' else PROSE_FENCES
+    documents = _documents(source, fences=fences)
     prose_documents = (
-        _documents(prose_source, _quoted_markdown(quote_boundary))
+        _documents(prose_source, _quoted_markdown(quote_boundary), fences=fences)
         if context.quoted_input
         else documents
     )
@@ -54,7 +54,7 @@ def evaluate(context: CheckContext, text: str | None, *, completed: bool) -> Che
         line
         for _, tokens in documents
         for token in tokens
-        if token.type in {'fence', 'code_block'}
+        if token.type in {'fence', 'code_block'} and not is_prose_fence(token, fences)
         for line in token.content.splitlines()
     ]
     has_content = any(span.strip() for span in prose) or (
@@ -122,13 +122,16 @@ def _quoted_markdown(boundary: str) -> MarkdownIt:
 
 
 def _documents(
-    source: str, markdown: MarkdownIt = _MARKDOWN
+    source: str,
+    markdown: MarkdownIt = _MARKDOWN,
+    *,
+    fences: AbstractSet[str] = PROSE_FENCES,
 ) -> list[tuple[str, list[Token]]]:
     tokens = markdown.parse(source)
     documents = [(source, tokens)]
     for token in tokens:
-        if token.type == 'fence' and token.info.strip().lower() in PROSE_FENCES:
-            documents.extend(_documents(token.content, markdown))
+        if is_prose_fence(token, fences):
+            documents.extend(_documents(token.content, markdown, fences=fences))
     return documents
 
 

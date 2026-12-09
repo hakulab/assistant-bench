@@ -27,7 +27,13 @@ import { aspects } from '@/lib/aspects';
 import { sharedDomain } from '@/lib/forest';
 import { categoryTerms, preliminaryTerm } from '@/lib/glossary';
 import { boardLabels } from '@/lib/method';
-import { displayVoteScores, fixedAnchor, isPreliminary, NET_DOMAIN } from '@/lib/ranking';
+import {
+  displayVoteScores,
+  fixedAnchor,
+  isNetMethod,
+  isPreliminary,
+  NET_DOMAIN,
+} from '@/lib/ranking';
 import type { Distribution, Standing } from '@/lib/report';
 import {
   boardPath,
@@ -70,7 +76,7 @@ if (latest === undefined || results === undefined || standing === undefined) {
   throw new Error(`${system} has no standing on ${family.config.display_name}`);
 }
 const { round, systems } = latest;
-const net = 'kind' in results.method;
+const net = isNetMethod(results.method);
 const names = reportNames(systems);
 const name = (item: string) => systemName(names, item);
 const standings = results.standings;
@@ -174,20 +180,22 @@ const latencyRows = distributionRows((item) => item.latency_sec);
       </Section>
     )}
 
-    <Section title={usage.title}>
-      <p class={note}>{usage.note}</p>
-      <div class="grid gap-6 lg:grid-cols-2">
-        {tokenRows.length > 0 && (
-          <DotRangePlot client:visible rows={tokenRows} label="Output tokens" format="tokens" />
-        )}
-        {latencyRows.length > 0 && (
-          <DotRangePlot client:visible rows={latencyRows} label="Latency" format="seconds" />
-        )}
-      </div>
-      <TableTwin>
-        <DistributionTable standings={standings} system={system} names={names} />
-      </TableTwin>
-    </Section>
+    {(tokenRows.length > 0 || latencyRows.length > 0) && (
+      <Section title={usage.title}>
+        <p class={note}>{usage.note}</p>
+        <div class="grid gap-6 lg:grid-cols-2">
+          {tokenRows.length > 0 && (
+            <DotRangePlot client:visible rows={tokenRows} label="Output tokens" format="tokens" />
+          )}
+          {latencyRows.length > 0 && (
+            <DotRangePlot client:visible rows={latencyRows} label="Latency" format="seconds" />
+          )}
+        </div>
+        <TableTwin>
+          <DistributionTable standings={standings} system={system} names={names} />
+        </TableTwin>
+      </Section>
+    )}
 
     {Object.keys(standing.defects).length > 0 && (
       <Section title="Issues">

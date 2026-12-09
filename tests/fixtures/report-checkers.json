@@ -15,7 +15,7 @@
   "results": {
     "scorer": "checkers",
     "samples": 1,
-    "checker_revision": "format-1",
+    "checker_revision": "format-2",
     "standings": [
       {
         "system": "acme",

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { CategoryForests } from '@/components/charts/CategoryForests';
 import {
+  ForestPlot,
   forestPlotHeight,
   forestPlotOptions,
   type ForestPlotRow,
@@ -42,10 +43,11 @@ describe('forestPlotOptions', () => {
 
     const points = [...svg.querySelectorAll('g[aria-label="dot"] circle')];
 
-    expect(points.map((point) => point.getAttribute('fill'))).toEqual([
-      'var(--background)',
-      'var(--background)',
-    ]);
+    expect(
+      points.map(
+        (point) => point.getAttribute('fill') ?? point.parentElement?.getAttribute('fill'),
+      ),
+    ).toEqual(['var(--background)', 'var(--background)']);
   });
 
   test('draws a score below the axis start as an arrowhead on the start gridline, with its score past the arrowhead', () => {
@@ -126,6 +128,22 @@ describe('forestPlotOptions', () => {
     );
 
     expect(references).toHaveLength(ruled);
+  });
+});
+
+describe('ForestPlot', () => {
+  beforeEach(() => {
+    stubPlotFrame();
+  });
+
+  afterEach(cleanup);
+
+  test('renders nothing when labels is empty', () => {
+    const { container } = render(
+      <ForestPlot rows={[]} labels={[]} domain={[600, 1100]} anchorScore={1000} />,
+    );
+
+    expect(container.firstChild).toBeNull();
   });
 });
 

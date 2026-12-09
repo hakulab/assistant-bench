@@ -43,6 +43,7 @@ from assistant_bench.database import (
 from assistant_bench.families import (
     Case,
     CaseSource,
+    CaseSplit,
     Category,
     Defect,
     Family,
@@ -63,7 +64,6 @@ from assistant_bench.scoring.length import text_length
 
 PUBLIC_SOURCES: tuple[CaseSource, ...] = ('public', 'synthetic')
 type VotingTarget = Literal['production', 'private']
-type CaseSplit = Literal['public', 'held-out', 'private']
 
 CASE_SPLITS: dict[CaseSource, CaseSplit] = {
     'synthetic': 'public',

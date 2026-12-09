@@ -1,8 +1,10 @@
 import { z } from 'astro/zod';
 
 import { categories } from '@/lib/categories';
+import { checkRules } from '@/lib/check-rules';
 import { defects } from '@/lib/defects';
 import { FAMILY_NAME_MAX_LENGTH, familyNamePattern } from '@/lib/family-name';
+import { isNetMethod } from '@/lib/ranking';
 
 // ── Shared ──
 
@@ -165,15 +167,9 @@ const testsResults = z.strictObject({
   decision,
 });
 
-const checkRule = z.enum([
-  'ellipsis',
-  'han-punctuation',
-  'curly-quotes',
-  'paragraph-lines',
-  'list-spacing',
-  'tree-comments',
-  'forbidden-marker',
-]);
+// ── Checkers Results ──
+
+const checkRule = z.enum(checkRules);
 
 const checkersStanding = z.strictObject({
   system: z.string(),
@@ -269,14 +265,18 @@ export const reportSchema = z
         reject('A cost gap is present only without a mean cost');
       }
 
-      if ('kind' in results.method) {
+      if (isNetMethod(results.method)) {
+        if (results.anchor !== results.reference) {
+          reject('Net scores require the configured reference');
+        }
         if (
-          results.anchor !== results.reference ||
           results.rules ||
           results.cutoffs ||
-          results.public_held_out
+          results.public_held_out ||
+          results.length !== null ||
+          results.split_half_tau !== null
         ) {
-          reject('Net scores require the configured reference');
+          reject('Net scores cannot include Elo rules, cutoffs, or diagnostics');
         }
         const points = [
           ...results.standings,
@@ -297,8 +297,9 @@ export const reportSchema = z
           !results.rules ||
           !results.cutoffs ||
           !results.public_held_out ||
-          (results.decision === null) !==
-            results.standings.some(({ interval }) => interval === null)
+          results.standings.some(
+            ({ interval }) => (interval === null) !== (results.decision === null),
+          )
         ) {
           reject('Elo rounds require rules and a decision when all intervals are present');
         }
@@ -312,60 +313,48 @@ export const reportSchema = z
         referenced.add(system);
         referenced.add(opponent);
       });
+      const voteCategories = results.categories.map(({ category }) => category);
+      if (new Set(voteCategories).size !== voteCategories.length) {
+        reject('Categories must be unique');
+      }
       results.categories.forEach(({ standings, unranked }) => {
         membership(standings, unranked);
       });
     }
 
-    if (results.scorer === 'tests') {
-      if (results.standings.some((row) => (row.pass_hat_k === null) !== (results.samples === 1))) {
+    if (results.scorer === 'tests' || results.scorer === 'checkers') {
+      if (
+        results.scorer === 'tests' &&
+        results.standings.some((row) => (row.pass_hat_k === null) !== (results.samples === 1))
+      ) {
         reject('pass^k is present exactly when tasks run several times');
       }
 
       if (
-        results.standings.some(
-          (row) =>
-            (row.cost_gap === null) !== (row.mean_cost_usd !== null || row.trials === row.errored),
-        )
+        results.standings.some((row) => {
+          const total = 'trials' in row ? row.trials : row.responses;
+          return (row.cost_gap === null) !== (row.mean_cost_usd !== null || total === row.errored);
+        })
       ) {
         reject('A cost gap is present exactly when finished trials lack a mean cost');
       }
 
       validateDecision(results.decision);
 
-      const categories = results.categories.map(({ category }) => category);
+      const categoryNames = results.categories.map(({ category }) => category);
       if (
-        new Set(categories).size !== categories.length ||
+        new Set(categoryNames).size !== categoryNames.length ||
         results.categories.some((board) => board.standings.some((row) => !standing.has(row.system)))
       ) {
         reject('Categories must be unique and list standing systems');
       }
-    }
 
-    if (results.scorer === 'checkers') {
       if (
-        results.standings.some(
-          (row) =>
-            (row.cost_gap === null) !==
-            (row.mean_cost_usd !== null || row.responses === row.errored),
-        )
-      ) {
-        reject('A cost gap is present exactly when finished trials lack a mean cost');
-      }
-
-      validateDecision(results.decision);
-      const categories = results.categories.map(({ category }) => category);
-      if (
-        new Set(categories).size !== categories.length ||
-        results.categories.some((board) => board.standings.some((row) => !standing.has(row.system)))
-      ) {
-        reject('Categories must be unique and list standing systems');
-      }
-      if (
-        results.rules.some((row) => !standing.has(row.system)) ||
-        results.prompt_effects.some(
-          (pair) => !standing.has(pair.bare) || !standing.has(pair.prompted),
-        )
+        results.scorer === 'checkers' &&
+        (results.rules.some((row) => !standing.has(row.system)) ||
+          results.prompt_effects.some(
+            (pair) => !standing.has(pair.bare) || !standing.has(pair.prompted),
+          ))
       ) {
         reject('Diagnostics and effects must name standing systems');
       }

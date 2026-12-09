@@ -42,7 +42,7 @@ export function makeState(overrides: Partial<PairState> = {}): PairState {
     },
     votes: 0,
     remaining: 2,
-    undo: false,
+    undo: null,
     ...overrides,
   };
 }

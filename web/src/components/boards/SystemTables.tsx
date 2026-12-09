@@ -26,7 +26,7 @@ import {
   terms,
 } from '@/lib/glossary';
 import { roundMethod } from '@/lib/method';
-import { isPreliminary } from '@/lib/ranking';
+import { isNetMethod, isPreliminary } from '@/lib/ranking';
 import type {
   Distribution,
   HeadToHead,
@@ -265,7 +265,7 @@ export function RoundsTable({
                     }}
                   >
                     {formatScore(past.score)}
-                    {'kind' in method && ' net / 100'}
+                    {isNetMethod(method) && ' net / 100'}
                   </Hint>
                 </TableCell>
                 <TableCell numeric>{formatCount(past.votes)}</TableCell>

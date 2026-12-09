@@ -1,4 +1,4 @@
-import asyncio
+import os
 import shutil
 import subprocess
 import sys
@@ -9,8 +9,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
-from harbor.job_diff import DiffAction, compare_job_trials, load_source_trials
-from harbor.job_plan import JobPlan
+from harbor.job_diff import DiffAction
 from harbor.models.environment_type import EnvironmentType
 from harbor.models.job import config as job_config
 from harbor.models.job.config import JobConfig, SourceJobConfig
@@ -21,17 +20,19 @@ from openai.types.responses import Response
 
 from assistant_bench import jobs
 from assistant_bench.artifacts import MaterializedTrial, build_manifest
-from assistant_bench.catalog import System
+from assistant_bench.catalog import System, SystemAlias, load_systems
 from assistant_bench.families import (
     Family,
     case_task,
     load_cases,
     load_family,
 )
-from assistant_bench.harnesses import HOST_ENVIRONMENT, fingerprint
+from assistant_bench.harnesses import HOST_ENVIRONMENT, agent_kwargs, fingerprint
+from assistant_bench.harnesses.docker import HOST_OVERLAY
 from assistant_bench.harnesses.native import NativeCompletionError
 from assistant_bench.harnesses.responses import ResponseResult
 from assistant_bench.messages import InputError
+from assistant_bench.paths import FAMILIES_DIR
 from assistant_bench.state import Run, State
 from assistant_bench.tasks import render_tasks
 from support import (
@@ -42,6 +43,7 @@ from support import (
     break_setting,
     finish_job,
     make_system,
+    planned_actions,
     response,
     reviewed_artifacts,
     voted_tasks,
@@ -51,6 +53,175 @@ from support import (
     write_trial,
     write_votes_family,
 )
+
+
+def prompted_family(
+    tmp_path: Path, family: Family = VOTES, **settings: object
+) -> Family:
+    prompt_file = tmp_path / family.name / 'prompts' / 'claude-code.txt'
+    prompt_file.parent.mkdir(parents=True, exist_ok=True)
+    prompt_file.write_text('# Instructions\n\nBe direct.\n')
+    return with_settings(family, **settings).model_copy(
+        update={'source_root': tmp_path}
+    )
+
+
+class TestListedSystems:
+    def test_instruction_pairs_keep_their_agent_kwargs_and_storage_keys(self) -> None:
+        systems = load_systems()
+        family = load_family('instructions-format')
+        prompt = (
+            (FAMILIES_DIR / 'instructions-format' / 'prompts' / 'claude-code.txt')
+            .read_text()
+            .strip()
+        )
+
+        members = jobs.listed_systems(family, systems)
+        jobs.check_systems(family, members)
+
+        assert {member.name for member in members} == set(systems) | {
+            f'{name}-nixos' for name in systems
+        }
+        for member in members:
+            prompted = member.name.endswith('-nixos')
+            name = member.name.removesuffix('-nixos')
+            base = systems[name]
+            expected = base.model_copy(
+                update={
+                    'name': member.name,
+                    'prompt': prompt if prompted else None,
+                }
+            )
+            assert agent_kwargs(member) == agent_kwargs(expected)
+            assert member.public_id(family.name) == f'instructions-format/{name}'
+            assert member.condition == ('prompted' if prompted else 'default')
+            assert member.display_name == (
+                f'{base.display_name} · Instructions' if prompted else base.display_name
+            )
+
+    @pytest.mark.parametrize(
+        ('key', 'model', 'api', 'harness', 'version', 'label'),
+        [
+            (
+                'opus-5.5-claude-code-high',
+                'opus-5.5-high',
+                'anthropic-messages',
+                'claude-code',
+                '2.1.319',
+                'Claude Opus 5.5 · Claude Code · High',
+            ),
+            (
+                'gpt-6.2-sol-codex-high',
+                'gpt-6.2-sol-high',
+                'openai-responses',
+                'codex',
+                '0.167.0',
+                'GPT-6.2 Sol · Codex · High',
+            ),
+        ],
+    )
+    def test_installed_arms_keep_their_transport_and_pinned_agent(
+        self, key: str, model: str, api: str, harness: str, version: str, label: str
+    ) -> None:
+        systems = load_systems()
+        family = load_family('coding-repo')
+        old = systems[model].model_copy(
+            update={'name': key, 'api': api, 'harness': harness, 'version': version}
+        )
+
+        listed = jobs.listed_systems(family, systems)
+        jobs.check_systems(family, listed)
+        members = {s.name: s for s in jobs.family_systems(family, listed)}
+
+        assert agent_kwargs(members[key]) == agent_kwargs(old)
+        assert members[key].public_id(family.name) == f'coding-repo/{model}'
+        assert members[key].condition == 'installed'
+        assert members[key].display_name == label
+        assert members[model].harness == 'terminus-2'
+        assert members[model].public_id(family.name) == members[key].public_id(
+            family.name
+        )
+        assert members[model].condition == 'default'
+
+    def test_refuses_alias_shadowing_canonical_key(self, tmp_path: Path) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='prompted',
+            display_name='Shadow',
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            systems=[base.name],
+            system_aliases={base.name: alias},
+        )
+
+        with pytest.raises(InputError, match='shadow canonical keys'):
+            jobs.listed_systems(family, {base.name: base})
+
+    def test_deduplicates_unknown_canonical_keys(self, tmp_path: Path) -> None:
+        alias = SystemAlias(
+            model_effort='missing-model',
+            condition='prompted',
+            display_name='Missing Prompted',
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            systems=['missing-model', 'missing-prompted'],
+            system_aliases={'missing-prompted': alias},
+        )
+
+        with pytest.raises(InputError) as error:
+            jobs.listed_systems(family, {})
+
+        assert str(error.value).startswith(
+            'Family `f` lists `missing-model`, which `systems.toml` does not define.'
+        )
+
+    def test_refuses_duplicate_display_name(self, tmp_path: Path) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='prompted',
+            display_name=base.display_name,
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            systems=[base.name, 'prompted'],
+            system_aliases={'prompted': alias},
+        )
+
+        with pytest.raises(
+            InputError, match=f'repeats the display name `{base.display_name}`'
+        ):
+            jobs.listed_systems(family, {base.name: base})
+
+    def test_refuses_two_aliases_with_the_same_public_id_and_condition(
+        self, tmp_path: Path
+    ) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='prompted',
+            display_name='First',
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            load_family('instructions-format'),
+            pairs=[],
+            systems=['first', 'second'],
+            system_aliases={
+                'first': alias,
+                'second': alias.model_copy(update={'display_name': 'Second'}),
+            },
+        )
+
+        with pytest.raises(InputError, match='repeats the `prompted` condition'):
+            jobs.listed_systems(family, {base.name: base})
 
 
 class TestCheckSystems:
@@ -100,10 +271,16 @@ class TestCheckSystems:
     ) -> None:
         family = with_settings(voted_tasks(families_dir), harness=harness)
 
-        with pytest.raises(ValueError) as error:
+        with pytest.raises(InputError) as error:
             jobs.check_systems(family, [system])
 
         assert str(error.value) == message
+
+    def test_requires_a_task_environment_for_an_installed_agent(self) -> None:
+        system = make_system(harness='codex', version='1.2.3', api='openai-responses')
+
+        with pytest.raises(InputError, match='requires a task environment'):
+            jobs.check_systems(VOTES, [system])
 
     @pytest.mark.parametrize(
         ('family', 'system'),
@@ -159,12 +336,60 @@ class TestFamilySystems:
         assert run == systems
 
 
+class TestResolveFamilySystems:
+    def test_allows_rekeying_a_canonical_configuration(self) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='default',
+            display_name='Acme Large v2',
+        )
+        family = with_settings(
+            VOTES,
+            systems=['acme-large-v2'],
+            system_aliases={'acme-large-v2': alias},
+        )
+
+        (resolved,) = jobs.resolve_family_systems(family, {base.name: base})
+
+        assert resolved.name == 'acme-large-v2'
+        assert resolved.canonical_name == base.name
+        assert resolved.condition == 'default'
+        assert fingerprint(resolved) == fingerprint(base)
+
+    def test_refuses_duplicate_canonical_fingerprint_bindings(
+        self, tmp_path: Path
+    ) -> None:
+        base = make_system()
+        alias = SystemAlias(
+            model_effort=base.name,
+            condition='first',
+            display_name='First',
+            prompt='prompts/claude-code.txt',
+        )
+        family = prompted_family(
+            tmp_path,
+            systems=['first', 'second'],
+            system_aliases={
+                'first': alias,
+                'second': alias.model_copy(
+                    update={'condition': 'second', 'display_name': 'Second'}
+                ),
+            },
+        )
+
+        with pytest.raises(
+            InputError, match='conditions `first` and `second` to the same fingerprint'
+        ):
+            jobs.resolve_family_systems(family, {base.name: base})
+
+
 class TestRunnableSystems:
     def test_names_an_undefined_system_and_its_family(self, families_dir: Path) -> None:
         write_votes_family(families_dir, ['missing'], name='writing')
 
         with pytest.raises(
-            ValueError, match='Family `writing`.*`missing`.*systems.toml'
+            InputError, match='Family `writing`.*`missing`.*systems.toml'
         ):
             jobs.runnable_systems({})
 
@@ -225,7 +450,7 @@ class TestDriftedSystems:
         )
 
         drifted = jobs.drifted_systems(
-            VOTES, [self.CURRENT], [jobs.job_source(data_dir / 'jobs' / 'f' / 'job-1')]
+            [self.CURRENT], [jobs.job_source(data_dir / 'jobs' / 'f' / 'job-1')]
         )
 
         assert drifted == expected
@@ -251,7 +476,7 @@ class TestDriftedSystems:
             )
 
         drifted = jobs.drifted_systems(
-            VOTES, [small, large], [jobs.job_source(data_dir / 'jobs' / 'f' / 'job-1')]
+            [small, large], [jobs.job_source(data_dir / 'jobs' / 'f' / 'job-1')]
         )
 
         assert drifted == [
@@ -375,15 +600,96 @@ class TestJob:
         current = jobs.job(
             family, systems, [task], root=data_dir, sources=[jobs.job_source(first)]
         )
-        plan = asyncio.run(JobPlan.from_config(current))
-        (source,) = current.source_jobs
-        diff = compare_job_trials(plan, load_source_trials([(source, first)]))
 
         assert Task(task).config.agent.timeout_sec == 120.0
         assert current.agents == old.agents
-        assert [(trial.task_name, trial.action) for trial in diff.trials] == [
-            ('f/echo', DiffAction.REUSE)
+        assert [
+            (task_name, action) for task_name, _, action in planned_actions(current)
+        ] == [('f/echo', DiffAction.REUSE)]
+
+    def test_lists_only_the_trial_proxy_in_a_mixed_harness_job(
+        self,
+        families_dir: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        credentials = {'GH_TOKEN': 'primary-token', 'GITHUB_TOKEN': 'fallback-token'}
+        for name, value in credentials.items():
+            monkeypatch.setenv(name, value)
+        family = voted_tasks(families_dir)
+        system = make_system(harness='codex', version='1.2.3', api='openai-responses')
+        ordinary = make_system(name='other')
+
+        selected = jobs.family_systems(family, [system, ordinary])
+        config = jobs.job(family, selected, [], root=tmp_path, sources=[])
+
+        assert [agent.import_path for agent in config.agents] == [
+            'assistant_bench.harnesses.installed:Codex',
+            'assistant_bench.harnesses.terminus:Terminus',
         ]
+        assert config.agents[0].model_name == 'openai/acme/large'
+        assert (
+            config.environment.import_path
+            == 'assistant_bench.harnesses.docker:InstalledDocker'
+        )
+        assert config.environment.extra_docker_compose == [HOST_OVERLAY]
+        assert config.agents[0].extra_allowed_hosts == ['host.docker.internal']
+        assert config.agents[1].extra_allowed_hosts == []
+        assert system.harness == 'codex'
+        assert all(
+            value not in config.model_dump_json() for value in credentials.values()
+        )
+
+    def test_uses_docker_environment_when_a_job_has_no_systems(
+        self, tmp_path: Path
+    ) -> None:
+        config = jobs.job(VOTES, [], [], root=tmp_path, sources=[])
+
+        assert config.environment == trial_config.EnvironmentConfig(
+            type=EnvironmentType.DOCKER
+        )
+
+    def test_harbor_reuses_and_regrades_the_original_installed_agent_trials(
+        self, families_dir: Path, data_dir: Path
+    ) -> None:
+        systems = load_systems()
+        family = load_family('coding-repo', root=FAMILIES_DIR)
+        fixture = voted_tasks(families_dir, 'keep', 'regrade')
+        tasks = [case_task(fixture, task) for task in ('keep', 'regrade')]
+        name = 'gpt-6.2-sol-codex-high'
+        previous = systems['gpt-6.2-sol-high'].model_copy(
+            update={
+                'name': name,
+                'api': 'openai-responses',
+                'harness': 'codex',
+                'version': '0.167.0',
+            }
+        )
+        archived = finish_job(
+            jobs.job(family, [previous], tasks, root=data_dir, sources=[])
+        )
+        files = {
+            path: path.read_bytes() for path in archived.rglob('*') if path.is_file()
+        }
+        break_setting(tasks[1], ('task', 'version'), '1.1.0')
+        selected = [
+            system
+            for system in jobs.listed_systems(family, systems)
+            if system.public_id(family.name) == 'coding-repo/gpt-6.2-sol-high'
+            and system.condition == 'installed'
+        ]
+        sources = [jobs.job_source(archived)]
+        current = jobs.job(family, selected, tasks, root=data_dir, sources=sources)
+
+        assert {
+            task_name: action for task_name, _, action in planned_actions(current)
+        } == {
+            'f/keep': DiffAction.REUSE,
+            'f/regrade': DiffAction.REGRADE,
+        }
+        assert {
+            path: path.read_bytes() for path in archived.rglob('*') if path.is_file()
+        } == files
 
     def test_diffs_against_the_earlier_jobs_of_the_family(self, data_dir: Path) -> None:
         jobs_dir = data_dir / 'jobs' / 'f'
@@ -556,11 +862,10 @@ class TestMaterializeSources:
                 root=tmp_path / 'fresh',
                 sources=sources,
             )
-            plan = asyncio.run(JobPlan.from_config(current))
-            diff = compare_job_trials(plan, load_source_trials(sources))
 
             assert Counter(
-                (trial.task_name, trial.action) for trial in diff.trials
+                (task_name, action)
+                for task_name, _, action in planned_actions(current, sources)
             ) == {
                 ('f/again', DiffAction.REUSE): 2,
                 ('f/echo', expected): 2,
@@ -602,10 +907,7 @@ class TestPendingTrials:
         job = jobs.job(
             family, systems, tasks, root=data_dir, sources=[jobs.job_source(first)]
         )
-        plan = asyncio.run(JobPlan.from_config(job))
-        (source,) = job.source_jobs
-        diff = compare_job_trials(plan, load_source_trials([(source, first)]))
-        assert [trial.action for trial in diff.trials] == [
+        assert [action for _, _, action in planned_actions(job)] == [
             DiffAction.REUSE,
             DiffAction.REGRADE,
         ]
@@ -633,11 +935,11 @@ class TestRunJob:
         harbor.chmod(0o755)
         monkeypatch.setenv('STUB_HARBOR_EXIT_CODE', str(exit_code))
         environment = jobs.harbor_environment()
-        monkeypatch.setattr(
-            jobs,
-            'harbor_environment',
-            lambda: environment | {'STUB_HARBOR_EXIT_CODE': str(exit_code)},
-        )
+
+        def stub_environment(extra_vars: object = ()) -> dict[str, str]:
+            return environment | {'STUB_HARBOR_EXIT_CODE': str(exit_code)}
+
+        monkeypatch.setattr(jobs, 'harbor_environment', stub_environment)
         monkeypatch.setattr(sys, 'executable', str(directory / 'python'))
         return harbor
 
@@ -658,13 +960,13 @@ class TestRunJob:
         monkeypatch.setattr(
             jobs,
             'check_local_context',
-            AsyncMock(side_effect=ValueError('context refused')),
+            AsyncMock(side_effect=InputError('context refused')),
         )
         monkeypatch.setattr(subprocess, 'check_output', engine)
         monkeypatch.setattr(jobs, 'artifact', download)
         monkeypatch.setattr(subprocess, 'run', run)
 
-        with pytest.raises(ValueError, match='context refused'):
+        with pytest.raises(InputError, match='context refused'):
             jobs.run_job(config)
 
         engine.assert_not_called()
@@ -739,3 +1041,79 @@ class TestRunJob:
             assert log.stat().st_mode & 0o777 == 0o600
             assert run.call_args.kwargs['stdout'].closed
         assert not jobs.job_path(job).exists()
+
+    def test_creates_private_logs_atomically_with_owner_only_mode(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.stub_harbor(tmp_path, monkeypatch, 0)
+        family = load_family('smoke')
+        job = jobs.check_job(family, [case_task(family, 'echo')], root=tmp_path)
+        log = job.jobs_dir / f'{job.job_name}.log'
+        real_open = os.open
+        opened: list[tuple[Path, int, int]] = []
+
+        def record_open(
+            path: str | bytes | os.PathLike[str], flags: int, mode: int = 0o777
+        ) -> int:
+            opened.append((Path(os.fsdecode(path)), flags, mode))
+            return real_open(path, flags, mode)
+
+        monkeypatch.setattr(os, 'open', record_open)
+
+        jobs.run_job(job, log=log)
+
+        assert [entry for entry in opened if entry[0] == log] == [
+            (log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        ]
+        assert log.stat().st_mode & 0o777 == 0o600
+
+
+class TestHarborEnvironment:
+    def test_keeps_host_tools_and_endpoint_files_while_dropping_assistant_settings(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        execution_only = (
+            'GH_TOKEN',
+            'GITHUB_TOKEN',
+            'BENCH_DATA_REPOSITORY',
+            'BENCH_D1_TOKEN_FILE',
+            'BENCH_D1_ENV_FILE',
+        )
+        values = {
+            'PATH': '/usr/bin',
+            'BENCH_API_KEY_FILE': '/tmp/example-key',
+            'DOCKER_HOST': 'unix:///tmp/example.sock',
+            'XDG_DATA_HOME': '/tmp/example-data',
+            'GH_TOKEN': 'primary-token',
+            'GITHUB_TOKEN': 'fallback-token',
+            'BENCH_DATA_REPOSITORY': 'example/private-data',
+            'BENCH_D1_TOKEN_FILE': '/tmp/example-d1-token',
+            'BENCH_D1_ENV_FILE': '/tmp/example-d1-env',
+            'OPENAI_API_KEY': 'host-secret',
+            'ANTHROPIC_CUSTOM_HEADERS': 'x-host: host-secret',
+            'CLAUDE_CODE_MAX_TURNS': '1',
+        }
+        for name, value in values.items():
+            monkeypatch.setenv(name, value)
+
+        default = jobs.harbor_environment()
+        opted_in = jobs.harbor_environment(execution_only)
+
+        for name in (
+            'PATH',
+            'BENCH_API_KEY_FILE',
+            'DOCKER_HOST',
+            'XDG_DATA_HOME',
+        ):
+            assert default[name] == values[name]
+            assert opted_in[name] == values[name]
+        for name in execution_only:
+            assert name not in default
+            assert opted_in[name] == values[name]
+        for name in (
+            'OPENAI_API_KEY',
+            'ANTHROPIC_CUSTOM_HEADERS',
+            'CLAUDE_CODE_MAX_TURNS',
+        ):
+            assert name not in default
+            assert name not in opted_in

@@ -11,9 +11,8 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from harbor.job import Job
-from harbor.job_diff import DiffAction, compare_job_trials, load_source_trials
-from harbor.job_plan import JobPlan
-from harbor.models.job.config import JobConfig, SourceJobConfig
+from harbor.job_diff import DiffAction
+from harbor.models.job.config import JobConfig
 from harbor.models.job.plugin import BaseJobPlugin
 from harbor.models.job.result import JobResult
 from harbor.models.trial.config import TrialConfig
@@ -21,7 +20,12 @@ from harbor.trial.hooks import TrialHookEvent
 from pydantic import BaseModel, ConfigDict
 
 from assistant_bench import jobs
-from assistant_bench.arena.d1 import connect, token as d1_token
+from assistant_bench.arena.d1 import (
+    ENV_FILE_VAR,
+    TOKEN_FILE_VAR,
+    connect,
+    token as d1_token,
+)
 from assistant_bench.artifacts import (
     ArtifactRepository,
     MaterializedTrial,
@@ -41,6 +45,19 @@ from assistant_bench.messages import InputError
 from assistant_bench.runtime import REPOSITORY_VAR, RunContext
 from assistant_bench.spend import Accounting, Entry
 from assistant_bench.state import Claim, Run, State
+
+
+_EXECUTION_PLUGIN = f'{__name__}:ExecutionPlugin'
+_EXECUTION_ENV_VARS = (
+    'GH_TOKEN',
+    'GITHUB_TOKEN',
+    REPOSITORY_VAR,
+    TOKEN_FILE_VAR,
+    ENV_FILE_VAR,
+)
+
+
+# ── Execution ──
 
 
 class ExecutionInput(BaseModel):
@@ -85,7 +102,11 @@ def execute(
     failure: BaseException | None = None
     try:
         jobs.run_job(
-            config, log=log, plugin_context=path, source_root=context.public_root
+            config,
+            log=log,
+            plugin=jobs.PluginSpec(_EXECUTION_PLUGIN, {'context_file': str(path)}),
+            extra_env_vars=_EXECUTION_ENV_VARS,
+            source_root=context.public_root,
         )
     except BaseException as error:
         failure = error
@@ -105,6 +126,9 @@ def execute(
     ) and not context.state.pending_claims_authorized(run.id):
         raise InputError('The execution has unsettled work and cannot complete.')
     return run
+
+
+# ── Harbor Plugin ──
 
 
 class ExecutionPlugin(BaseJobPlugin):
@@ -132,17 +156,7 @@ class ExecutionPlugin(BaseJobPlugin):
             raise InputError('The execution metadata differs from its cloud record.')
         await asyncio.to_thread(self._repository.head)
         self._job_dir = job.job_dir
-        plan = await JobPlan.from_config(
-            job.config.model_copy(deep=True), job_id=job.id
-        )
-        sources: list[tuple[SourceJobConfig, Path]] = []
-        for source in job.config.source_jobs:
-            if source.type != 'local' or source.path is None:
-                raise InputError(
-                    'Cloud execution sources must be materialized local jobs.'
-                )
-            sources.append((source, source.path))
-        diff = compare_job_trials(plan, load_source_trials(sources))
+        plan, diff = await jobs.diff_job(job.config, job_id=job.id, local_only=True)
         expected = [
             (index, config, change)
             for index, (config, change) in enumerate(

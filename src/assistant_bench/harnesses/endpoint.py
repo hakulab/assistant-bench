@@ -64,6 +64,9 @@ _headers = TypeAdapter(dict[str, str], config=ConfigDict(hide_input_in_errors=Tr
 _AUTH_HEADERS = frozenset(('authorization', 'proxy-authorization', 'x-api-key'))
 
 
+# ── Configuration ──
+
+
 class HeaderSettings(BaseModel):
     """Configured headers and the explicit boundary for confidential values."""
 
@@ -211,6 +214,9 @@ class Endpoint(HeaderSettings):
         )
 
 
+# ── HTTP Client ──
+
+
 type _TraceCallback = Callable[
     [str, dict[str, object]], Coroutine[object, object, None]
 ]
@@ -292,8 +298,8 @@ class _Client(httpx2.AsyncClient):
         )
 
     async def _confirm(self, response: httpx2.Response) -> None:
-        request_id = response.request.extensions.get(REQUEST_ID)
-        if not isinstance(request_id, str):
+        admission_id = response.request.extensions.get(REQUEST_ID)
+        if not isinstance(admission_id, str):
             return
         if is_event_stream(response):
             return
@@ -303,12 +309,12 @@ class _Client(httpx2.AsyncClient):
         except ValueError:
             payload = None
         await self._accounting().confirm(
-            request_id,
+            admission_id,
             receipt(
                 self._api,
                 payload,
                 response.status_code,
-                response.headers.get('x-request-id'),
+                request_id(self._api, response.headers),
             ),
         )
 
@@ -317,8 +323,8 @@ class _Client(httpx2.AsyncClient):
         try:
             return await super().send(request, **kwargs)
         except BaseException as error:
-            request_id = request.extensions.get(REQUEST_ID)
-            if isinstance(request_id, str):
+            admission_id = request.extensions.get(REQUEST_ID)
+            if isinstance(admission_id, str):
                 recorder = self._accounting()
                 trace = request.extensions.get('trace')
                 if isinstance(trace, _DispatchTrace) and trace.proves_no_dispatch(
@@ -326,7 +332,7 @@ class _Client(httpx2.AsyncClient):
                 ):
                     try:
                         await recorder.confirm(
-                            request_id,
+                            admission_id,
                             NotDispatched(api=self._api, reason='connect_timeout'),
                         )
                     except AccountingError as accounting_error:
@@ -334,6 +340,9 @@ class _Client(httpx2.AsyncClient):
                 else:
                     await recorder.uncertain()
             raise
+
+
+# ── Receipts and Preflight ──
 
 
 def _parse_headers(value: str | bytes) -> dict[str, str]:
@@ -370,6 +379,12 @@ def is_event_stream(response: httpx2.Response) -> bool:
     )
 
 
+def request_id(api: Api, headers: Mapping[str, str]) -> str | None:
+    if api == 'anthropic-messages':
+        return headers.get('request-id') or headers.get('x-request-id')
+    return headers.get('x-request-id')
+
+
 def receipt(
     api: Api,
     payload: object,
@@ -383,8 +398,7 @@ def receipt(
         values = _payload.validate_python(payload)
     except ValidationError:
         values = {}
-        outcome = 'malformed'
-    if http_status >= 400:
+    if not 200 <= http_status < 300:
         outcome = 'http_error'
     elif values.get('error') is not None:
         outcome = 'failed'
@@ -407,10 +421,10 @@ def receipt(
                 elif any(choice.get('finish_reason') == 'length' for choice in choices):
                     outcome = 'incomplete'
             case 'anthropic-messages':
-                if values.get('stop_reason') == 'max_tokens':
-                    outcome = 'incomplete'
-                elif values.get('type') != 'message':
+                if values.get('type') != 'message':
                     outcome = 'malformed'
+                elif values.get('stop_reason') == 'max_tokens':
+                    outcome = 'incomplete'
             case _:
                 assert_never(api)
     return RequestReceipt(
@@ -448,7 +462,9 @@ def preflight(env: Mapping[str, str] | None, api: Api) -> None:
     missing = [var for var in required if not lookup(var)]
     if missing:
         raise ValueError(f'Set {code(missing)}. Copy `.env.example` to `.env`.')
-    Endpoint.read(lookup, api).verify()
+    configured = Endpoint.read(lookup, api)
+    configured.verify()
+    configured.resolve()
 
 
 def _base_var(api: Api) -> str:

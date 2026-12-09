@@ -67,12 +67,12 @@ describe('methodSteps', () => {
   test.each([
     ['text', { render: 'text' }, 'text: Every system answers each case in text.'],
     [
-      'diffs under an agent and a turn budget',
-      { render: 'diff', harness: 'terminus-2', max_turns: 40 },
-      "diff: Every system changes each task's repository through the Terminus 2 agent, within 40 turns.",
+      'diffs under an agent',
+      { render: 'diff', harness: 'terminus-2' },
+      "diff: Every system changes each task's repository through the Terminus 2 agent.",
     ],
     [
-      'diffs without an agent or a turn budget',
+      'diffs without an agent',
       { render: 'diff' },
       "diff: Every system changes each task's repository.",
     ],
@@ -101,7 +101,7 @@ describe('methodSteps', () => {
   });
 
   test('gates the solutions of a family that renders diffs on their tests', () => {
-    const family = config({ render: 'diff', harness: 'terminus-2', max_turns: 40 });
+    const family = config({ render: 'diff', harness: 'terminus-2' });
 
     const steps = methodSteps(family);
 
@@ -110,7 +110,7 @@ describe('methodSteps', () => {
       [
         'diff',
         'same tasks for all',
-        "Every system changes each task's repository through the Terminus 2 agent, within 40 turns.",
+        "Every system changes each task's repository through the Terminus 2 agent.",
       ],
       [
         'tests',

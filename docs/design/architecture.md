@@ -42,12 +42,12 @@ src/assistant_bench/
 │   └── usage.py         # Validated measured token counters shared by every transport
 ├── scoring/
 │   ├── checkers.py      # Deterministic instruction checks for collected replies
+│   ├── elo.py           # Archived Elo Bradley-Terry ratings, actor weights, and diagnostics
 │   ├── expected_net.py  # Reference-adjusted vote preferences and joint rejection
 │   ├── gates.py         # Eligibility gates for voted outputs
 │   ├── length.py        # Shared output length measurement
 │   ├── pass_rates.py    # Task-clustered pass-rate intervals, pass^k, and the paired leader test
-│   ├── ranking.py       # Bradley-Terry point fit and its descriptive diagnostics
-│   └── weighting.py     # Archived Elo voter weights
+│   └── ranking.py       # Shared penalized Bradley-Terry core for pairwise vote models
 ├── families.py          # Family, gate, case and vote models with explicit pinned source roots
 ├── catalog.py           # Models and systems from models.toml and systems.toml, with aliases and family-relative prompts
 ├── state.py             # Private run claims, immutable records and active collection pointers
