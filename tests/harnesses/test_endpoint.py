@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from assistant_bench import jobs
 from assistant_bench.artifacts import ArtifactRef, audit_trial
-from assistant_bench.catalog import EXPORT_VAR, Api
+from assistant_bench.catalog import Api
 from assistant_bench.database import SQLiteDatabase
 from assistant_bench.families import load_cases, load_family
 from assistant_bench.harnesses.accounting import (
@@ -57,9 +57,6 @@ from support import (
     response,
     review_publications,
 )
-
-
-pytestmark = pytest.mark.usefixtures('export')
 
 
 async def request_native(
@@ -1040,15 +1037,13 @@ class TestPreflight:
 
         assert endpoint.requests == []
 
-    def test_names_each_missing_variable(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv(EXPORT_VAR)
-
+    def test_names_each_missing_variable(self) -> None:
         with pytest.raises(ValueError) as error:
             preflight({}, 'openai-chat-completions')
 
         assert str(error.value) == (
-            'Set `BENCH_API_BASE_URL`, `BENCH_API_KEY_FILE`, `BENCH_NIXOS_CONFIG`. '
-            'Copy `.env.example` to `.env`, and run inside `nix develop`.'
+            'Set `BENCH_API_BASE_URL`, `BENCH_API_KEY_FILE`. '
+            'Copy `.env.example` to `.env`.'
         )
 
     @pytest.mark.parametrize(

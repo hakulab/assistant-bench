@@ -14,7 +14,7 @@ from harbor.models.agent.context import AgentContext
 from openai.types.responses import Response
 
 from assistant_bench import collection, jobs
-from assistant_bench.catalog import EXPORT_VAR, Api, NixosConfigExport, Price, System
+from assistant_bench.catalog import Api, Price, System
 from assistant_bench.families import Gate, VotesSettings, load_cases, load_family
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses import agent_kwargs, fingerprint
@@ -45,8 +45,6 @@ from support import (
     review_publications,
 )
 
-
-pytestmark = pytest.mark.usefixtures('export')
 
 OPTIONS: dict[str, Any] = {
     'api': 'openai-chat-completions',
@@ -167,11 +165,7 @@ class TestGenerate:
             with pytest.raises(ValueError, match="Unknown option 'temperature'"):
                 Generate.preflight(OPTIONS | {'temperature': 0}, endpoint.env)
 
-        def test_checks_the_endpoint_variables(
-            self, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            monkeypatch.delenv(EXPORT_VAR)
-
+        def test_checks_the_endpoint_variables(self) -> None:
             with pytest.raises(ValueError, match='^Set `BENCH_API_BASE_URL`'):
                 Generate.preflight(OPTIONS, {})
 
@@ -446,7 +440,6 @@ class TestGenerate:
             endpoint: StubEndpoint,
             endpoint_clients: list[openai.AsyncOpenAI],
             messages_clients: list[AsyncAnthropic],
-            export: NixosConfigExport,
             model_requests: list[httpx2.Request],
             logs_dir: Path,
             api: str,
@@ -512,14 +505,12 @@ class TestGenerate:
                 context.cost_usd,
             ) == (None, None, None, None)
             assert context.metadata is not None
-            assert context.metadata['nixos_config_rev'] == export.rev
             if api == 'anthropic-messages':
                 assert context.metadata['response_status'] == 'incomplete'
                 assert context.metadata['reported_usage'] is None
             else:
                 assert context.metadata == {
                     'latency_sec': context.metadata['latency_sec'],
-                    'nixos_config_rev': export.rev,
                 }
             assert context.metadata['latency_sec'] >= 0
 
@@ -584,7 +575,6 @@ class TestGenerate:
                 'response_id': 'resp-1',
                 'request_id': 'req-1',
                 'response_error': None,
-                'nixos_config_rev': '0123456789abcdef0123456789abcdef01234567',
             }
 
         def test_keeps_all_responses_text_exactly_and_excludes_reasoning(
@@ -758,10 +748,6 @@ class TestGenerate:
             assert context.metadata is not None
             assert context.metadata['response_status'] == status
             assert context.metadata['request_id'] == 'req-1'
-            assert (
-                context.metadata['nixos_config_rev']
-                == '0123456789abcdef0123456789abcdef01234567'
-            )
             assert context.metadata['latency_sec'] >= 0
             assert len(endpoint.requests) == 1
 
@@ -838,23 +824,6 @@ class TestGenerate:
             assert second.metadata is not None
             assert second.metadata['finish_reason'] == 'stop'
 
-        def test_uses_the_same_agent_export_for_preflight_and_metadata(
-            self,
-            private_state: State,
-            agent_export: tuple[dict[str, str], NixosConfigExport],
-            endpoint: StubEndpoint,
-            logs_dir: Path,
-        ) -> None:
-            env, export = agent_export
-            Generate.preflight(OPTIONS, endpoint.env | env)
-
-            context, output = run_agent(private_state, endpoint, logs_dir, env=env)
-
-            assert output.read_text() == 'Hello there.'
-            assert len(endpoint.requests) == 1
-            assert context.metadata is not None
-            assert context.metadata['nixos_config_rev'] == export.rev
-
         @pytest.mark.parametrize('effort', ['high', 'max'])
         def test_sends_one_request_and_records_the_reply(
             self,
@@ -901,7 +870,6 @@ class TestGenerate:
                 'refusal': None,
                 'response_model': 'large-2026',
                 'request_id': 'req-1',
-                'nixos_config_rev': '0123456789abcdef0123456789abcdef01234567',
             }
 
         def test_omits_effort_and_prepends_a_system_prompt(

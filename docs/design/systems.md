@@ -4,27 +4,27 @@ A runnable configuration combines the model and effort declared in [`systems.tom
 
 ## Resolution
 
-A system names a catalog model with `model`, which supplies its vendor, single route, prices, configured completion and context allowances, and effort rules. A model with effort rules requires the system's `effort` to be one of its `thinking.efforts`, and a model without them rejects any effort. Every system sets its [display name](../guide/authoring.md#systems). A channel priced at zero reports as unpriced.
+A system names an entry in [`models.toml`](../../models.toml) with `model`, which supplies its vendor, serving route (defaulting to the model key when `route` is omitted), optional prices, configured completion and context allowances, and effort rules. A model with `efforts` requires the system's `effort` to be one of those values, and a model without them rejects any effort. Every system sets its [display name](../guide/authoring.md#systems). A model without a `price` table, or priced at zero, reports as unpriced.
 
-The catalog's `maxTokens` is the completion allowance the bench configures, including reasoning. The benchmark baseline selects high effort or its supported equivalent for every model, so every system runs at one configured level. Terminus uses the configured context window minus the completion allowance as its input limit, reserving completion space through Harbor's native context management.
+The catalog's `max_output_tokens` is the completion allowance the bench configures, including reasoning. The benchmark baseline selects high effort or its supported equivalent for every model, so every system runs at one configured level. Terminus uses the configured `context_window` minus `max_output_tokens` as its input limit, reserving completion space through Harbor's native context management.
 
-`api` selects `openai-chat-completions` by default, `openai-responses`, or `anthropic-messages`. The catalog declares supported APIs in `apis` and supported efforts in `thinking.efforts`. An unsupported API or effort is rejected during resolution, and native Messages also requires the catalog model's thinking rules. Systems on native Messages use adaptive thinking, while GPT systems use Responses. Requests never substitute an effort or transport after a failure.
+`api` selects `openai-chat-completions` by default, `openai-responses`, or `anthropic-messages`. The catalog declares supported APIs in `apis` and supported efforts in `efforts`. An unsupported API or effort is rejected during resolution, and native Messages also requires the catalog model to declare `efforts`. Systems on native Messages use adaptive thinking, while GPT systems use Responses. Requests never substitute an effort or transport after a failure.
 
-`prompt` resolves to text before anything hashes or sends it, where `nixos-config:<client>` selects a rendered instruction file from the export.
+`prompt` resolves to text before anything hashes or sends it, reading a path relative to the family directory (such as `prompts/claude-code.txt`).
 
 ## Fingerprints
 
 A system's fingerprint hashes only what shapes model, harness, and prompt behavior: its harness, canonical catalog `model`, generation version, and every kwarg the harness gives its agent except the trial labels. Those kwargs carry the resolved API, effort, and completion allowance, the resolved prompt under `generate`, the context window as the input limit under `terminus-2`, the thinking mode of native Messages, and the pinned CLI version and configuration under installed agents. The generation version adds the generation protocol that `pyproject.toml`'s `[tool.assistant-bench]` declares, the locked Harbor version under `terminus-2` and installed agents, and the native protocol and API version of native Messages.
 
-Operational, routing, packaging, and metadata details are excluded so they never invalidate a benchmark pool: the serving `route` (provider channel ID, allowing pools to span route changes for the same model), Nix store path prefixes in exported `nixos-config:*` instructions (omitted from the export via stable placeholders), SDK versions, the `nixos-config` commit `rev`, the table or storage key `name`, public labels (`display_name`), `vendor`, billing and `price` metadata, and `context_window` under harnesses that do not pass it (`generate` and `claude-code`). A task family binds its harness before fingerprinting, so a system has a distinct identity on case and task families.
+Operational, routing, packaging, and metadata details are excluded so they never invalidate a benchmark pool: the serving `route` (allowing pools to span route changes for the same model), SDK versions, the table or storage key `name`, public labels (`display_name`), `vendor`, billing and `price` metadata, and `context_window` under harnesses that do not pass it (`generate` and `claude-code`). A task family binds its harness before fingerprinting, so a system has a distinct identity on case and task families.
 
-Votes and scores pool only within one fingerprint. A nixos-config bump that leaves the resolved generation settings unchanged, including a route change or an unrelated commit, keeps its pool.
+Votes and scores pool only within one fingerprint. A catalog edit that leaves the resolved generation settings unchanged, such as a `route` or `price` update, keeps its pool.
 
 In a task family, a configuration absent from the family's closed reports can keep its family key when its fingerprint changes. Its earlier trials stay in the archive. Their agent configuration carries the old fingerprint, so Harbor excludes them from reuse and regrading and collection excludes them from current outputs. After a report freezes the current fingerprint, the configuration can continue under that fingerprint while older trials remain archived. For voted families, [official publication](arena.md#publication-and-closing) also checks the evidence in both voting stores before the changed fingerprint can serve under that key.
 
 The [fingerprint check](../conventions/ci.md#checks), `bench fingerprints`, compares each runnable configuration with the fingerprint that a closed report froze under the same family key. A mismatch fails the check. A report that recorded no fingerprint for an entrant leaves the check nothing to compare. [`fingerprints.json`](../../fingerprints.json) records each runnable configuration's fingerprint, and a test fails when the manifest is stale.
 
-A local `bench run` refuses the same mismatch before Harbor starts, even when the system has no trials yet. When retained trials carry a different fingerprint, it also requires a new name for systems in case families and for task systems whose closed reports name them without a fingerprint. Every output also records the nixos-config rev it ran under.
+A local `bench run` refuses the same mismatch before Harbor starts, even when the system has no trials yet. When retained trials carry a different fingerprint, it also requires a new name for systems in case families and for task systems whose closed reports name them without a fingerprint.
 
 [Reports](reports.md#frozen-identity) owns frozen public identities. A retired system can carry its latest prior identity into a new report only when known fingerprints match. Unknown provenance remains null and cannot prove retired continuity.
 
@@ -39,6 +39,8 @@ Harbor records a configuration's family key in the agent kwargs. Collection matc
 | `coding-repo`         | `opus-5.5-claude-code-high`   | `opus-5.5-high`         | `installed` |
 | `coding-repo`         | `gpt-6.2-sol-codex-high`      | `gpt-6.2-sol-high`      | `installed` |
 | `coding-repo`         | `gemini-3.8-flash-codex-high` | `gemini-3.8-flash-high` | `installed` |
+
+The `instructions-format` prompted condition keeps its recorded `<model-effort>-nixos` storage keys for historical trial continuity, while reading its prompt from [`families/instructions-format/prompts/claude-code.txt`](../../families/instructions-format/prompts/claude-code.txt).
 
 ### Model Swaps
 
@@ -68,15 +70,20 @@ Each installed trial uses a host proxy authenticated by a temporary token. The p
 
 Harbor records each trial's agent and environment import paths in the job's `config.json`, and `harbor job resume` imports them from there, so an import path must never change once a job uses it.
 
-## The nixos-config Export
+## The Model Catalog
 
-The flake takes [nixos-config](https://github.com/hakulab/nixos-config) as a `flake = false` input and imports only pure Nix files from it, which evaluate without Nixpkgs or a host. Its `nixos-config` package writes one JSON file, which the dev shell exports as `BENCH_NIXOS_CONFIG`:
+[`models.toml`](../../models.toml) defines each available model as one top-level table keyed by its canonical model ID:
 
-| Field          | Content                                                                                                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rev`          | The input's commit, recorded on every output                                                                                                                                       |
-| `catalog`      | The model catalog: vendors, channels and routes, prices, effort rules, and display names                                                                                           |
-| `instructions` | Each client's rendered global instruction file, keyed as `claudeCode`, `codex`, and `omp`, keeping stable `@docsDir@` and `@devkitSource@` placeholders instead of Nix store paths |
+| Field               | Content                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Table key           | The canonical model ID referenced by `systems.toml` and hashed into fingerprints                                                                |
+| `vendor`            | The model's vendor ID, shared with task `author_vendor` metadata                                                                                |
+| `apis`              | Supported APIs (`openai-chat-completions`, `openai-responses`, `anthropic-messages`)                                                            |
+| `context_window`    | Configured context capacity in tokens                                                                                                           |
+| `max_output_tokens` | Configured completion allowance in tokens, including reasoning                                                                                  |
+| `efforts`           | Optional list of supported reasoning efforts. When omitted, the model accepts no effort                                                         |
+| `route`             | Optional serving model ID sent to the endpoint, defaulting to the bare model key when omitted (excluded from fingerprints)                      |
+| `price`             | Optional USD per million tokens table (`input`, `output`, `cache_read`, and optional `cache_write`). Omitted or zero entries report as unpriced |
 
 ## Concurrency
 

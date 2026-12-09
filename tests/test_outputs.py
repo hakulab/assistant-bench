@@ -131,12 +131,8 @@ class TestPoolConflicts:
 
 
 class TestReadOutputs:
-    def test_names_an_invalid_record_from_a_stored_collection(
-        self, private_state: State
-    ) -> None:
-        record = json.loads(make_output().model_dump_json())
-        del record['response_models']
-        value = json.dumps(record)
+    @staticmethod
+    def _store_raw(private_state: State, value: str) -> None:
         private_state.begin_collection(
             Collection(
                 id='stored',
@@ -152,6 +148,43 @@ class TestReadOutputs:
         private_state.stage_outputs('stored', [(0, value)])
         private_state.seal_collection('stored')
         assert private_state.activate_collection('stored', None)
+
+    def test_accepts_legacy_nixos_config_rev_and_omits_it_on_dump(
+        self, private_state: State
+    ) -> None:
+        baseline = make_output()
+        record = json.loads(baseline.model_dump_json())
+        assert 'nixos_config_rev' not in record
+        record['nixos_config_rev'] = '0123456789abcdef0123456789abcdef01234567'
+        self._store_raw(private_state, json.dumps(record))
+
+        (loaded,) = read_outputs('f', private_state)
+
+        assert loaded.nixos_config_rev == '0123456789abcdef0123456789abcdef01234567'
+        assert loaded.model_dump() == baseline.model_dump()
+        assert 'nixos_config_rev' not in json.loads(loaded.model_dump_json())
+
+    def test_rejects_other_unknown_keys_in_a_stored_collection(
+        self, private_state: State
+    ) -> None:
+        record = json.loads(make_output().model_dump_json())
+        record['unexpected_key'] = 'value'
+        self._store_raw(private_state, json.dumps(record))
+
+        with pytest.raises(InputError) as raised:
+            read_outputs('f', private_state)
+
+        assert str(raised.value) == (
+            'Outputs of `f`: `unexpected_key`: Extra inputs are not permitted.\n'
+            'Run `uv run bench collect f` to rewrite it.'
+        )
+
+    def test_names_an_invalid_record_from_a_stored_collection(
+        self, private_state: State
+    ) -> None:
+        record = json.loads(make_output().model_dump_json())
+        del record['response_models']
+        self._store_raw(private_state, json.dumps(record))
 
         with pytest.raises(InputError) as raised:
             read_outputs('f', private_state)

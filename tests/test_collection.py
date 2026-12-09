@@ -408,12 +408,12 @@ class TestCollect:
             ('b', None),
         ]
         assert (outputs[0].cost_usd, outputs[0].gate_failures) == (None, None)
+        assert outputs[1].nixos_config_rev is None
         assert outputs[1].model_dump(exclude={'case', 'error'}) == {
             'trial': 'b__1',
             'job': 'job-1',
             'system': 'acme-large',
             'fingerprint': fingerprint(system),
-            'nixos_config_rev': 'rev-a',
             'harness_version': None,
             'text': 'Hi.',
             'reward': None,

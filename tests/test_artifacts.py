@@ -50,8 +50,6 @@ from support import (
 )
 
 
-pytestmark = pytest.mark.usefixtures('export')
-
 SLUG = 'example/private-data'
 CODE_REVISION = '1' * 40
 

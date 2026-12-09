@@ -84,6 +84,7 @@ numpy
 nums
 nvmrc
 Orchidarium
+pgrep
 pinv
 pkgs
 Priya
@@ -148,6 +149,7 @@ writingf
 writingzh
 WRONLY
 xdist
+xhigh
 xlink
 zhon
 zstd

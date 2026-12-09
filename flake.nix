@@ -15,17 +15,6 @@
       url = "github:hakulab/devkit/v5";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # Only pure data and prompt files are imported, so these inputs skip their own flake inputs.
-    agents-nix = {
-      url = "github:hakulab/agents.nix";
-      flake = false;
-    };
-
-    nixos-config = {
-      url = "github:hakulab/nixos-config";
-      flake = false;
-    };
   };
 
   # ------------------------------------------------------------------------------------------------
@@ -35,8 +24,6 @@
     {
       nixpkgs,
       devkit,
-      agents-nix,
-      nixos-config,
       ...
     }:
     devkit.lib.eachSystem devkit.lib.systems (
@@ -44,50 +31,6 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
         dk = devkit.lib.mkLib pkgs;
-
-        # ------------------------------------------------------------------------------------------
-        # nixos-config Export
-        # ------------------------------------------------------------------------------------------
-        modelsLib = import (agents-nix + "/lib/models.nix") { inherit (pkgs) lib; };
-        prompts = import (agents-nix + "/lib/prompts.nix") { inherit (pkgs) lib; };
-
-        nixosCatalog = import "${nixos-config}/data/llm-models.nix";
-        catalog =
-          nixosCatalog
-          // modelsLib.extendCatalog {
-            models = nixosCatalog.models or { };
-            defaults = nixosCatalog.defaults or { };
-          };
-
-        promptRenderer = prompts.mkPromptRenderer {
-          "@comments@\n" = agents-nix + "/assets/prompt-fragments/comments.md";
-          "@phrasing@\n" = agents-nix + "/assets/prompt-fragments/phrasing.md";
-          "@proseTics@\n" = agents-nix + "/assets/prompt-fragments/prose-tics.md";
-          "@readOnly@\n" = agents-nix + "/assets/prompt-fragments/read-only.md";
-        };
-
-        # Omit Nix store paths so unrelated agents.nix or devkit bumps keep rendered prompts stable.
-        baseInstructions = promptRenderer.renderPrompt {
-          "@docsDir@" = "docs";
-          "@devkitSource@" = "devkit";
-        } (agents-nix + "/assets/instructions/instructions.md");
-
-        nixosConfigExport = pkgs.writeText "nixos-config.json" (
-          builtins.toJSON {
-            inherit (nixos-config) rev;
-            inherit catalog;
-
-            instructions = {
-              claudeCode = prompts.joinSections [
-                baseInstructions
-                (builtins.readFile (agents-nix + "/assets/instructions/claude-code.md"))
-              ];
-
-              codex = baseInstructions;
-              omp = baseInstructions;
-            };
-          }
-        );
 
         # ------------------------------------------------------------------------------------------
         # Pre-commit Hooks
@@ -141,14 +84,7 @@
 
           packages = builtins.attrValues dk.nodeToolchain ++ builtins.attrValues dk.uvToolchain;
           inputsFrom = [ preCommit ];
-
-          env.BENCH_NIXOS_CONFIG = nixosConfigExport;
         };
-
-        # ------------------------------------------------------------------------------------------
-        # Packages
-        # ------------------------------------------------------------------------------------------
-        packages.nixos-config = nixosConfigExport;
 
         # ------------------------------------------------------------------------------------------
         # Checks

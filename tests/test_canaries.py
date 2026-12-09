@@ -45,9 +45,6 @@ from support import (
 )
 
 
-pytestmark = pytest.mark.usefixtures('export')
-
-
 def benchmark(
     system: System, root: Path, *, previous: JobConfig | None = None
 ) -> JobConfig:

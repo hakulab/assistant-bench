@@ -21,7 +21,7 @@ from openai.types.responses import Response
 
 from assistant_bench import jobs
 from assistant_bench.artifacts import MaterializedTrial, build_manifest
-from assistant_bench.catalog import NixosConfigExport, System
+from assistant_bench.catalog import System
 from assistant_bench.families import (
     Family,
     case_task,
@@ -160,18 +160,16 @@ class TestFamilySystems:
 
 
 class TestRunnableSystems:
-    def test_names_an_undefined_system_and_its_family(
-        self, families_dir: Path, export: NixosConfigExport
-    ) -> None:
+    def test_names_an_undefined_system_and_its_family(self, families_dir: Path) -> None:
         write_votes_family(families_dir, ['missing'], name='writing')
 
         with pytest.raises(
             ValueError, match='Family `writing`.*`missing`.*systems.toml'
         ):
-            jobs.runnable_systems({}, export)
+            jobs.runnable_systems({})
 
     def test_resolves_only_listed_systems_under_each_family_harness(
-        self, families_dir: Path, export: NixosConfigExport
+        self, families_dir: Path
     ) -> None:
         write_votes_family(families_dir, ['large'], name='writing')
         write_task_family(families_dir, 'echo', name='coding', systems=('large',))
@@ -179,8 +177,7 @@ class TestRunnableSystems:
         system = make_system(name='large')
 
         runnable = jobs.runnable_systems(
-            {'large': system, 'author-only': make_system(name='author-only')},
-            export,
+            {'large': system, 'author-only': make_system(name='author-only')}
         )
 
         assert runnable == {

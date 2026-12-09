@@ -121,6 +121,7 @@ class TestSelectedTasks:
             '.python-version',
             'flake.nix',
             'flake.lock',
+            'models.toml',
             'systems.toml',
             'families/coding-repo/family.toml',
             '.github/workflows/ci.yml',

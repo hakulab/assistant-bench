@@ -133,7 +133,7 @@ Before adding family trials, a run also sends the [route canaries](../design/sys
 
 ### Model Swaps
 
-A fingerprint hashes a system's route, so an endpoint that starts serving another model under an unchanged route keeps the fingerprint. The summary names each system whose pool shows a swap by the signals [Systems](../design/systems.md#model-swaps) defines, with the jobs behind each signal. `bench arena prepare` and `bench close` on a `tests` family refuse such a family, since publishing would start votes on the mixed pool and closing would freeze it.
+A fingerprint hashes a system's catalog model, so an endpoint that starts serving another model behind its route keeps the fingerprint. The summary names each system whose pool shows a swap by the signals [Systems](../design/systems.md#model-swaps) defines, with the jobs behind each signal. `bench arena prepare` and `bench close` on a `tests` family refuse such a family, since publishing would start votes on the mixed pool and closing would freeze it.
 
 When the route serves another model, give the system a new name once its route is fixed, as [Authoring](authoring.md#systems) describes.
 

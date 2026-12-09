@@ -312,7 +312,6 @@ def _output(
         case=case,
         system=candidate.system,
         fingerprint=candidate.fingerprint,
-        nixos_config_rev=metadata.get('nixos_config_rev'),
         harness_version=metadata.get('harbor_version'),
         error=candidate.error,
         text=text,

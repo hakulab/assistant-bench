@@ -11,7 +11,6 @@ systems = [
   "gpt-6.1-terra-high",
   "gpt-6.2-astra-high",
   "gpt-6.2-sol-high",
-  "gemini-4-carbon-high",
   "gemini-4-neon-high",
   "gemini-4-hydrogen-high",
   "deepseek-v4.1-flash-1017-high",

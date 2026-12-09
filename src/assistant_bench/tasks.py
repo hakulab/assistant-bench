@@ -2,6 +2,7 @@
 
 import hashlib
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import assert_never
 
@@ -14,7 +15,7 @@ from harbor.publisher.packager import Packager
 from harbor.trial.network_policy import resolve_trial_network_plan
 from pydantic import BaseModel, Field, ValidationError
 
-from assistant_bench.catalog import NixosConfigExport
+from assistant_bench.catalog import CatalogModel
 from assistant_bench.families import Case, Family, case_task, task_location
 from assistant_bench.jobs import source_trials
 from assistant_bench.messages import InputError, code, error_lines
@@ -178,11 +179,11 @@ class TaskAuthor(BaseModel):
 def author_vendors(
     family: Family,
     tasks: list[Path],
-    export: NixosConfigExport,
+    models: Mapping[str, CatalogModel],
     *,
     private_root: Path | None = None,
 ) -> dict[str, str]:
-    known = {model.vendor for model in export.catalog.models.values()}
+    known = {model.vendor for model in models.values()}
     authors: dict[str, str] = {}
     problems: list[str] = []
     for task in tasks:

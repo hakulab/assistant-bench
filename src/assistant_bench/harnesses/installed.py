@@ -2,10 +2,8 @@
 
 import asyncio
 import hashlib
-import os
 import re
 import shlex
-from collections import ChainMap
 from collections.abc import Awaitable, Callable, Mapping
 from importlib import metadata
 from pathlib import Path
@@ -24,7 +22,6 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from assistant_bench.catalog import load_export
 from assistant_bench.harnesses import cache, proxy
 from assistant_bench.harnesses.accounting import TrialAccounting, current_trial
 from assistant_bench.harnesses.docker import check_local_context
@@ -289,7 +286,6 @@ def _record(
     context.metadata = {
         **(context.metadata or {}),
         'binary_sha256': agent.binary_sha256,
-        'nixos_config_rev': load_export(ChainMap(agent.extra_env, os.environ).get).rev,
         'harbor_version': metadata.version('harbor'),
     }
     record_calls(context, calls)

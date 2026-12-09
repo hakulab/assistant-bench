@@ -30,9 +30,6 @@ from support import (
 )
 
 
-pytestmark = pytest.mark.usefixtures('export')
-
-
 class TestInstalled:
     @pytest.mark.parametrize(
         'agent_type', [ClaudeCode, Codex], ids=['claude-code', 'codex']

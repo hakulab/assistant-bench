@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 
 from assistant_bench import cli, runtime
 from assistant_bench.artifacts import ArtifactRepository
-from assistant_bench.catalog import NixosConfigExport, System
+from assistant_bench.catalog import CatalogModel, System
 from assistant_bench.messages import InputError
 from assistant_bench.outputs import write_outputs
 from assistant_bench.runtime import RunContext
@@ -134,8 +134,12 @@ def repository(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock]:
 
 
 @pytest.fixture
-def catalog(export: NixosConfigExport, monkeypatch: pytest.MonkeyPatch) -> None:
-    def load_systems(export: NixosConfigExport) -> dict[str, System]:
+def catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    def load_systems(
+        models: Mapping[str, CatalogModel] | None = None,
+        *,
+        root: Path | None = None,
+    ) -> dict[str, System]:
         return {'acme-large': make_system()}
 
     monkeypatch.setattr(cli, 'load_systems', load_systems)

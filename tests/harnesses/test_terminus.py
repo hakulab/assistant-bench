@@ -34,7 +34,7 @@ from openai.types.chat import ChatCompletion
 from openai.types.responses import Response
 
 from assistant_bench import collection, jobs
-from assistant_bench.catalog import EXPORT_VAR, Api, NixosConfigExport, Price, System
+from assistant_bench.catalog import Api, Price, System
 from assistant_bench.families import case_task, load_family
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses import HARNESSES, agent_kwargs
@@ -77,7 +77,7 @@ from support import (
 )
 
 
-pytestmark = pytest.mark.usefixtures('export', 'begun_trial')
+pytestmark = pytest.mark.usefixtures('begun_trial')
 
 OPTIONS = {'api': 'openai-chat-completions', 'system': 's', 'fingerprint': 'f'}
 
@@ -357,10 +357,7 @@ class TestTerminus:
 
             assert endpoint.requests == []
 
-        def test_checks_the_endpoint_variables(
-            self, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            monkeypatch.delenv(EXPORT_VAR)
+        def test_checks_the_endpoint_variables(self) -> None:
             config = trial_config.AgentConfig(
                 import_path=HARNESSES['terminus-2'].import_path,
                 model_name='acme/large',
@@ -1202,7 +1199,6 @@ class TestTerminus:
             private_state: State,
             endpoint: StubEndpoint,
             endpoint_clients: list[openai.AsyncOpenAI],
-            export: NixosConfigExport,
             model_requests: list[httpx2.Request],
             terminal_session: TmuxSession,
             logs_dir: Path,
@@ -1281,7 +1277,6 @@ class TestTerminus:
             if prior_usage is None:
                 assert context.rollout_details == []
             assert context.metadata is not None
-            assert context.metadata['nixos_config_rev'] == export.rev
             assert context.metadata['harbor_version'] == metadata.version('harbor')
             assert len(context.metadata['api_request_times_msec']) == (
                 0 if prior_usage is None else 1
@@ -1921,20 +1916,18 @@ class TestTerminus:
         def test_closes_the_transport_and_keeps_metadata_after_the_parent_finishes(
             self,
             private_state: State,
-            agent_export: tuple[dict[str, str], NixosConfigExport],
             endpoint: StubEndpoint,
             monkeypatch: pytest.MonkeyPatch,
             logs_dir: Path,
             api: str,
             fails: bool,
         ) -> None:
-            env, export = agent_export
             kwargs = agent_kwargs(make_system(harness='terminus-2', api=api))
-            Terminus.preflight(kwargs, endpoint.env | env)
+            Terminus.preflight(kwargs, endpoint.env)
             agent = NativeProbe(
                 logs_dir=logs_dir,
                 model_name='acme/large',
-                extra_env=endpoint.env | env,
+                extra_env=endpoint.env,
                 **kwargs,
             )
             context = AgentContext()
@@ -1966,7 +1959,6 @@ class TestTerminus:
             assert is_closed()
             expected: dict[str, Any] = {
                 'n_episodes': 1,
-                'nixos_config_rev': export.rev,
                 'harbor_version': metadata.version('harbor'),
                 'finish_reason': None,
                 'stop_details': None,

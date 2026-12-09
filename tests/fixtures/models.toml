@@ -1,0 +1,30 @@
+["acme-large"]
+vendor = "acme"
+apis = ["openai-chat-completions", "openai-responses", "anthropic-messages"]
+context_window = 8192
+max_output_tokens = 64
+efforts = ["low", "medium", "high"]
+route = "acme/large"
+price = { input = 2.0, output = 10.0, cache_read = 0.2, cache_write = 2.5 }
+
+["acme-small"]
+vendor = "acme"
+apis = ["openai-chat-completions"]
+context_window = 2048
+max_output_tokens = 32
+route = "acme/small"
+price = { input = 0.1, output = 0.5, cache_read = 0.01, cache_write = 0.1 }
+
+["acme-bare"]
+vendor = "acme"
+apis = ["openai-chat-completions"]
+context_window = 8192
+max_output_tokens = 64
+
+["local-model"]
+vendor = "other"
+apis = ["openai-chat-completions"]
+context_window = 8192
+max_output_tokens = 64
+route = "local/model"
+price = { input = 0.0, output = 0.0, cache_read = 0.0, cache_write = 0.0 }

@@ -32,9 +32,9 @@ from assistant_bench.arguments import (
 from assistant_bench.artifacts import Publication
 from assistant_bench.catalog import (
     SYSTEMS_FILE,
-    NixosConfigExport,
+    CatalogModel,
     System,
-    load_export,
+    load_models,
     load_systems,
 )
 from assistant_bench.database import D1Error
@@ -165,10 +165,10 @@ def _check(
     private_root: Path | None,
 ) -> None:
     check_case_entries(private_root=private_root)
-    export, systems = _catalog()
+    models, systems = _catalog()
     task_families: list[tuple[Family, list[Path]]] = []
     for family in map(load_family, families or family_names()):
-        jobs.resolve_family_systems(family, systems, export)
+        jobs.resolve_family_systems(family, systems)
         if family.source == 'cases':
             if task_names:
                 raise InputError(
@@ -181,7 +181,7 @@ def _check(
             )
             typer.echo(f'Family `{family.name}`: {cases}.')
             continue
-        tasks = _task_dirs(family, export, private_root=private_root)
+        tasks = _task_dirs(family, models, private_root=private_root)
         if task_names:
             known_names(
                 task_names,
@@ -216,8 +216,8 @@ def _check(
 @app.command()
 def systems(families: FamilyArguments = None) -> None:
     """List runnable system IDs, conditions, and display names by family."""
-    export, catalog = _catalog()
-    for target in _run_targets(families, None, catalog, export):
+    _, catalog = _catalog()
+    for target in _run_targets(families, None, catalog):
         for system in target.selected:
             typer.echo(
                 f'{system.public_id(target.family.name)}\t{system.condition}\t'
@@ -239,21 +239,20 @@ def run(
     `budget_usd` refuses the whole run.
     """
     with open_context() as context:
-        export, systems = _catalog(context.public_root)
+        models, systems = _catalog(context.public_root)
         targets = _run_targets(
             families,
             names,
             systems,
-            export,
             condition=condition,
             root=context.public_root / 'families',
         )
-        _run_families(targets, export, systems, context)
+        _run_families(targets, models, systems, context)
 
 
 def _run_families(
     targets: list[_RunTarget],
-    export: NixosConfigExport,
+    models: Mapping[str, CatalogModel],
     systems: dict[str, System],
     context: RunContext,
 ) -> None:
@@ -266,7 +265,7 @@ def _run_families(
     if pending:
         _echo_publications(pending)
         return
-    prepared = _prepare(targets, export, context)
+    prepared = _prepare(targets, models, context)
     problems: list[str] = []
     for target, job in prepared:
         family = target.family
@@ -330,7 +329,7 @@ def _run_families(
                 else:
                     context.refresh_sources(family)
                     _echo_conflicts(
-                        family, _collect(family, systems, export, context).outputs
+                        family, _collect(family, systems, models, context).outputs
                     )
             except Exception:
                 if failure is None:
@@ -375,16 +374,15 @@ def spend(
     Nothing runs, and no request reaches the endpoint.
     """
     with open_context() as context:
-        export, systems = _catalog(context.public_root)
+        models, systems = _catalog(context.public_root)
         targets = _run_targets(
             families,
             names,
             systems,
-            export,
             condition=condition,
             root=context.public_root / 'families',
         )
-        for target, job in _prepare(targets, export, context):
+        for target, job in _prepare(targets, models, context):
             family = target.family
             labels = {
                 system.name: _system_label(system, family.name)
@@ -415,14 +413,13 @@ def reset_canary(
     """
     contexts: list[tuple[str, str | None]] = [(system, None)]
     if '/' in system:
-        export, catalog = _catalog()
+        _, catalog = _catalog()
         contexts = [
             (member.name, fingerprint(canaries.source_generate(member)))
             for target in _run_targets(
                 None,
                 [system],
                 catalog,
-                export,
                 condition=condition,
                 system_hint="'SYSTEM'",
             )
@@ -465,11 +462,11 @@ def collect(families: FamilyArguments = None) -> None:
         if not names:
             typer.echo('No family has jobs yet. Run `uv run bench run` first.')
             return
-        export, systems = _catalog(context.public_root)
+        models, systems = _catalog(context.public_root)
         for name in names:
             selected = load_family(name, root=context.public_root / 'families')
             _echo_conflicts(
-                selected, _collect(selected, systems, export, context).outputs
+                selected, _collect(selected, systems, models, context).outputs
             )
 
 
@@ -540,8 +537,8 @@ def _close_votes(family: str, identity: str) -> report.Report:
 def _close_tests(family: Family) -> report.Report:
     with open_context() as context:
         family = load_family(family.name, root=context.public_root / 'families')
-        export, systems = _catalog(context.public_root)
-        collected = _collect(family, systems, export, context)
+        models, systems = _catalog(context.public_root)
+        collected = _collect(family, systems, models, context)
         sources = context.closing_sources(collected.generation)
         metadata = context.state.collection(collected.generation)
         if metadata.system_names_json is None:
@@ -565,10 +562,10 @@ def _close_tests(family: Family) -> report.Report:
 @app.command()
 def fingerprints() -> None:
     """Fail when a system left the fingerprint its family's closed reports froze."""
-    export, systems = _catalog()
+    _, systems = _catalog()
     moved = [
         _moved_line(family, *change)
-        for family, members in jobs.runnable_systems(systems, export).items()
+        for family, members in jobs.runnable_systems(systems).items()
         for change in _moved(report.reported_fingerprints(family), members)
     ]
     if moved:
@@ -579,11 +576,14 @@ def fingerprints() -> None:
 # ── Helpers ──
 
 
-def _catalog(root: Path | None = None) -> tuple[NixosConfigExport, dict[str, System]]:
-    export = load_export()
-    return export, load_systems(
-        export, root=root
-    ) if root is not None else load_systems(export)
+def _catalog(
+    root: Path | None = None,
+) -> tuple[dict[str, CatalogModel], dict[str, System]]:
+    models = load_models(root=root) if root is not None else load_models()
+    systems = (
+        load_systems(models, root=root) if root is not None else load_systems(models)
+    )
+    return models, systems
 
 
 def _render_tasks(
@@ -596,7 +596,10 @@ def _render_tasks(
 
 
 def _task_dirs(
-    family: Family, export: NixosConfigExport, *, private_root: Path | None = None
+    family: Family,
+    models: Mapping[str, CatalogModel],
+    *,
+    private_root: Path | None = None,
 ) -> list[Path]:
     """Return a task family's task directories once each is fit to run."""
     tasks = [
@@ -605,7 +608,7 @@ def _task_dirs(
     ]
     check_tasks(family, tasks, private_root=private_root)
     if family.settings.systems:
-        author_vendors(family, tasks, export, private_root=private_root)
+        author_vendors(family, tasks, models, private_root=private_root)
 
     return tasks
 
@@ -657,7 +660,7 @@ def _families_with_jobs(context: RunContext) -> list[str]:
 
 def _prepare(
     targets: list[_RunTarget],
-    export: NixosConfigExport,
+    models: Mapping[str, CatalogModel],
     context: RunContext,
 ) -> list[tuple[_RunTarget, JobConfig]]:
     """Return each run target with its job."""
@@ -677,7 +680,7 @@ def _prepare(
         tasks = (
             _render_tasks(family, root=context.root, private_root=context.private_root)
             if family.source == 'cases'
-            else _task_dirs(family, export, private_root=context.private_root)
+            else _task_dirs(family, models, private_root=context.private_root)
         )
         sources = context.sources(family)
         if changed := changed_tasks(family, tasks, sources):
@@ -724,7 +727,6 @@ def _run_targets(
     families: list[str] | None,
     names: list[str] | None,
     systems: Mapping[str, System],
-    export: NixosConfigExport,
     *,
     condition: str | None = None,
     root: Path | None = None,
@@ -738,7 +740,7 @@ def _run_targets(
             family = load_family(name, root=root)
             if families is None and not family.settings.systems:
                 continue
-            roster = jobs.resolve_family_systems(family, systems, export)
+            roster = jobs.resolve_family_systems(family, systems)
             selected = roster
             if condition is not None:
                 selected = [
@@ -798,7 +800,7 @@ def _run_targets(
         if not bare and not local:
             continue
         family = load_family(family_name, root=root)
-        members = jobs.resolve_family_systems(family, systems, export)
+        members = jobs.resolve_family_systems(family, systems)
         short = dict.fromkeys(system.canonical_name for system in members)
         full = dict.fromkeys(system.public_id(family_name) for system in members)
         known_names(
@@ -918,10 +920,10 @@ def _moved_line(family: str, system: System, recorded: str, current: str) -> str
 def _collect(
     family: Family,
     systems: dict[str, System],
-    export: NixosConfigExport,
+    models: Mapping[str, CatalogModel],
     context: RunContext,
 ) -> collection.Collection:
-    resolved = jobs.resolve_family_systems(family, systems, export)
+    resolved = jobs.resolve_family_systems(family, systems)
     labels = {system.name: _system_label(system, family.name) for system in resolved}
     collected = collection.collect(
         family, {system.name: system for system in resolved}, context
@@ -963,7 +965,7 @@ def _collect(
             family,
             outputs,
             resolved,
-            export,
+            models,
             private_root=context.private_root,
         )
 
@@ -1081,7 +1083,7 @@ def _author_rates(
     family: Family,
     outputs: list[Output],
     systems: list[System],
-    export: NixosConfigExport,
+    models: Mapping[str, CatalogModel],
     *,
     private_root: Path,
 ) -> None:
@@ -1089,7 +1091,7 @@ def _author_rates(
         case_task(family, case.id, private_root=private_root)
         for case in load_cases(family, private_root=private_root)
     ]
-    vendors = author_vendors(family, tasks, export, private_root=private_root)
+    vendors = author_vendors(family, tasks, models, private_root=private_root)
 
     for system in systems:
         rates: list[str] = []
