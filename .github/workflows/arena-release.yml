@@ -66,7 +66,7 @@ jobs:
 
       - name: Set up Nix
         if: steps.deployed.outputs.ready == 'true'
-        uses: hakulab/devkit/.github/actions/setup-nix@v5
+        uses: hakulab/devkit/.github/actions/setup-nix@v6
 
       - name: Process the Arena schedule
         if: steps.deployed.outputs.ready == 'true'
