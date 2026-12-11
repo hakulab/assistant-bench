@@ -30,7 +30,11 @@ from assistant_bench.families import (
     load_cases,
     load_family,
 )
-from assistant_bench.harnesses import fingerprint
+from assistant_bench.harnesses import (
+    fingerprint,
+    generation_spec,
+    identity as harness_identity,
+)
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.messages import InputError
 from assistant_bench.outputs import read_outputs
@@ -438,7 +442,6 @@ class TestCollect:
         ('agent', 'kwargs', 'environment', 'verifier'),
         [
             pytest.param({}, {'max_output_tokens': 600}, {}, {}, id='agent-request'),
-            pytest.param({'model_name': 'acme/old'}, {}, {}, {}, id='agent-route'),
             pytest.param(
                 {'import_path': 'legacy:Generate'}, {}, {}, {}, id='agent-import'
             ),
@@ -499,6 +502,41 @@ class TestCollect:
         shutil.rmtree(data_dir / 'jobs' / 'f' / 'job-2')
 
         assert self.collect(family, {system.name: system}).outputs == []
+
+    @pytest.mark.parametrize(
+        'agent',
+        [
+            pytest.param(
+                {'model_name': 'acme/old', 'concurrency_group': 'acme/old'},
+                id='agent-route',
+            ),
+            pytest.param({'n_concurrent': 2}, id='n-concurrent'),
+            pytest.param({'concurrency_group': 'other-group'}, id='concurrency-group'),
+        ],
+    )
+    def test_reuses_a_trial_across_operational_agent_changes(
+        self, agent: dict[str, Any]
+    ) -> None:
+        family = votes_family(samples=1)
+        system = make_system()
+        tasks = render_cases(
+            family,
+            [Case(id='a', category='reply', source='held-out', instruction='Hi.')],
+        )
+        current = jobs.job(family, [system], tasks, root=bench_data_dir(), sources=[])
+        (current_agent_config,) = current.agents
+        prior = current.model_copy(
+            update={
+                'job_name': 'job-1',
+                'agents': [current_agent_config.model_copy(update=agent)],
+            }
+        )
+        finish_generation(prior, 'prior operational config')
+        finish_generation(current.model_copy(update={'job_name': 'job-2'}), 'later run')
+
+        (output,) = self.collect(family, {system.name: system}).outputs
+
+        assert (output.job, output.text) == ('job-1', 'prior operational config')
 
     @pytest.mark.parametrize(
         ('boundary', 'change', 'accepted'),
@@ -681,7 +719,7 @@ class TestCollect:
         'change',
         [
             pytest.param({'name': 'old-name'}, id='renamed'),
-            pytest.param({'route': 'acme/old'}, id='new-fingerprint'),
+            pytest.param({'model': 'acme-old'}, id='new-fingerprint'),
             pytest.param({'api': 'openai-responses'}, id='changed-transport'),
         ],
     )
@@ -706,6 +744,51 @@ class TestCollect:
         assert [
             (output.system, output.fingerprint, output.text) for output in outputs
         ] == [(system.name, fingerprint(system), 'job-2')]
+
+    @pytest.mark.parametrize(
+        ('ignored_path', 'change'),
+        [
+            pytest.param('options.effort', {'effort': 'low'}, id='effort'),
+            pytest.param(
+                'options.prompt_digest', {'prompt': 'Be brief.'}, id='prompt-digest'
+            ),
+        ],
+    )
+    def test_collects_trials_across_ignored_spec_paths_and_persists_specs(
+        self,
+        data_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        ignored_path: str,
+        change: dict[str, str],
+    ) -> None:
+        family = votes_family(samples=1)
+        system = make_system()
+        unlisted = make_system(name='acme-unlisted')
+        previous = system.model_copy(update=change)
+        record_trial(
+            data_dir / 'jobs' / 'f' / 'job-1',
+            'a__1',
+            current_agent(family, previous),
+            task='f/a',
+            output='prior-reply',
+            context=AgentContext(metadata={'finish_reason': 'stop'}),
+            family=family,
+        )
+
+        assert self.collect(family, {system.name: system}).outputs == []
+
+        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', (ignored_path,))
+        result = self.collect(family, {system.name: system, unlisted.name: unlisted})
+
+        assert [
+            (output.system, output.fingerprint, output.text)
+            for output in result.outputs
+        ] == [(system.name, fingerprint(system), 'prior-reply')]
+        sealed = self.context.state.collection(result.generation)
+        assert sealed is not None
+        assert json.loads(sealed.system_specs_json) == {
+            system.name: generation_spec(system).model_dump(mode='json')
+        }
 
     def test_gates_each_output_against_its_case_instruction(
         self, data_dir: Path

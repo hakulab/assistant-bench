@@ -27,7 +27,14 @@ from assistant_bench.families import (
     load_cases,
     load_family,
 )
-from assistant_bench.harnesses import HOST_ENVIRONMENT, agent_kwargs, fingerprint
+from assistant_bench.harnesses import (
+    HOST_ENVIRONMENT,
+    agent_kwargs,
+    fingerprint,
+    generation_spec,
+    identity as harness_identity,
+    pool_digest,
+)
 from assistant_bench.harnesses.docker import HOST_OVERLAY
 from assistant_bench.harnesses.native import NativeCompletionError
 from assistant_bench.harnesses.responses import ResponseResult
@@ -455,29 +462,39 @@ class TestDriftedSystems:
 
         assert drifted == expected
 
-    def test_accepts_only_the_retained_trial_with_the_matching_legacy_pair(
+    def test_accepts_only_the_retained_trial_with_matching_ignored_spec_path(
         self, data_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        system = make_system(name='gpt-6-astra-high')
-        current = '0e867a39fe2d4d74'
-        monkeypatch.setattr(jobs, 'fingerprint', Mock(return_value=current))
+        system = make_system(name='gpt-6-astra-high', effort='high')
+        ignored_spec = generation_spec(
+            make_system(name='gpt-6-astra-high', effort='low')
+        )
+        changed_spec = generation_spec(
+            make_system(name='gpt-6-astra-high', max_output_tokens=128)
+        )
         source = data_dir / 'jobs' / 'f' / 'job-1'
-        for trial, recorded in [
-            ('legacy', 'b2b9822608744d3b'),
-            ('other', '12689b65138772c2'),
+        for trial, spec in [
+            ('ignored', ignored_spec),
+            ('changed', changed_spec),
         ]:
             write_trial(
                 source,
                 trial,
                 trial_config.AgentConfig(
                     import_path='x:Y',
-                    kwargs={'system': system.name, 'fingerprint': recorded},
+                    kwargs={
+                        'system': system.name,
+                        'fingerprint': pool_digest(spec),
+                        'spec': spec.model_dump(mode='json'),
+                    },
                 ),
                 task=f'f/{trial}',
             )
 
+        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ('options.effort',))
+
         assert jobs.drifted_systems([system], [jobs.job_source(source)]) == [
-            (system.name, '12689b65138772c2', current)
+            (system.name, pool_digest(changed_spec), fingerprint(system))
         ]
 
     def test_returns_each_system_once_per_recorded_fingerprint(
@@ -563,6 +580,7 @@ class TestJob:
             'api': 'openai-chat-completions',
             'system': 'acme-large',
             'fingerprint': fingerprint(large),
+            'spec': generation_spec(large).model_dump(mode='json'),
             'effort': 'medium',
             'system_prompt': 'Be brief.',
             'max_output_tokens': 64,
@@ -596,6 +614,7 @@ class TestJob:
             'api': 'openai-chat-completions',
             'system': 'acme-large',
             'fingerprint': fingerprint(systems[0]),
+            'spec': generation_spec(systems[0]).model_dump(mode='json'),
             'llm_call_kwargs': {'max_completion_tokens': 64},
             'model_info': {'max_input_tokens': 8128, 'max_output_tokens': 64},
             'reasoning_effort': 'medium',

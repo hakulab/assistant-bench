@@ -31,6 +31,7 @@ def capture(
     if published is None and held is None:
         return None
 
+    votes.validate_cut_fingerprints(cut for cut in (published, held) if cut is not None)
     return votes.Snapshot(
         family=family.name,
         taken_at=taken_at,
@@ -72,5 +73,6 @@ def score(snapshot: votes.Snapshot, evidence: report.AnalysisInput) -> report.Re
         snapshot.closed_at,
         fingerprints=votes.fingerprints(snapshot),
         system_names=votes.system_names(snapshot),
+        system_specs=snapshot.system_specs(),
         net=snapshot.method == 'expected_net',
     )

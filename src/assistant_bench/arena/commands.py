@@ -12,7 +12,12 @@ from assistant_bench.arguments import FamilyArgument, OptionalFamilyArgument
 from assistant_bench.database import Database
 from assistant_bench.families import Choice
 from assistant_bench.messages import InputError, code, count_of
-from assistant_bench.outputs import Output, collection_system_names, read_outputs
+from assistant_bench.outputs import (
+    Output,
+    collection_system_names,
+    collection_system_specs,
+    read_outputs,
+)
 from assistant_bench.runtime import open_context
 from assistant_bench.state import State
 
@@ -53,6 +58,7 @@ def prepare(family: FamilyArgument, target: publication.VotingTarget) -> None:
             raise InputError(f'Family `{family}` has no sealed output collection.')
         metadata = context.state.collection(generation.id)
         names = collection_system_names(metadata)
+        specs = collection_system_specs(metadata)
         sources = context.closing_sources(generation.id)
         outputs = read_outputs(family, context.state, generation=generation)
         prepared = publication.prepare(
@@ -61,6 +67,7 @@ def prepare(family: FamilyArgument, target: publication.VotingTarget) -> None:
             outputs,
             names,
             target=target,
+            system_specs=specs,
         )
         now = datetime.now(UTC)
         publication.stage(database, prepared, now)

@@ -8,9 +8,25 @@ import { isNetMethod } from '@/lib/ranking';
 
 // ── Shared ──
 
+const specValue = z.union([
+  z.string(),
+  z.int(),
+  z.boolean(),
+  z.null(),
+  z.record(z.string().min(1), z.int()),
+]);
+
+const generationSpec = z.strictObject({
+  harness: z.string().min(1),
+  model: z.string().min(1),
+  version: z.string().min(1),
+  options: z.record(z.string().min(1), specValue),
+});
+
 const publicSystem = z.strictObject({
   display_name: z.string().refine((name) => name.trim().length > 0),
   fingerprint: z.string().nullable(),
+  spec: generationSpec.nullish(),
 });
 
 const distribution = z.strictObject({

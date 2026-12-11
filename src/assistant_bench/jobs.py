@@ -1,6 +1,7 @@
 """Harbor job configs for a family's systems, and their runs."""
 
 import asyncio
+import copy
 import hashlib
 import os
 import shutil
@@ -12,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import assert_never, cast
+from typing import Any, assert_never, cast
 from uuid import UUID
 
 from harbor.job_diff import (
@@ -55,12 +56,15 @@ from assistant_bench.harnesses import (
     HOST_ENVIRONMENT,
     INSTALLED_DOCKER_ENVIRONMENT,
     agent_kwargs,
-    canonical_fingerprint,
     fingerprint,
+    generation_spec,
+    identity as harness_identity,
+    pool_digest,
 )
 from assistant_bench.harnesses.cache import InstalledHarness, artifact
 from assistant_bench.harnesses.docker import HOST_OVERLAY, check_local_context
 from assistant_bench.harnesses.endpoint import ENDPOINT_VARS
+from assistant_bench.harnesses.identity import drop_spec_path, kwargs_pool_digest
 from assistant_bench.harnesses.native import NativeCompletionError
 from assistant_bench.messages import InputError, code
 from assistant_bench.state import ArtifactGeneration, State
@@ -291,20 +295,22 @@ def drifted_systems(
     InputError
         A source job is not a job directory, or a trial record is unreadable.
     """
-    current = {system.name: fingerprint(system) for system in systems}
+    current = {system.name: pool_digest(generation_spec(system)) for system in systems}
     recorded: defaultdict[str, set[str]] = defaultdict(set)
     for trial in source_trials(sources):
         kwargs = trial.result.config.agent.kwargs
         name = kwargs.get('system')
-        label = kwargs.get('fingerprint')
-        if name in current and isinstance(label, str):
+        if name not in current:
+            continue
+        label = kwargs_pool_digest(kwargs)
+        if label is not None:
             recorded[name].add(label)
 
     return sorted(
         (name, label, current[name])
         for name, labels in recorded.items()
         for label in labels
-        if canonical_fingerprint(name, label) != current[name]
+        if label != current[name]
     )
 
 
@@ -413,13 +419,43 @@ def environment_inputs(
     )
 
 
+type AgentBehavior = tuple[trial_config.AgentConfig, str | None]
+
+
+def agent_behavior(agent: trial_config.AgentConfig) -> AgentBehavior:
+    """Return the behavior-shaping agent config and derived pool digest.
+
+    Strips operational scheduling and routing fields (`model_name`,
+    `n_concurrent`, `concurrency_group`), label fields (`fingerprint`, `spec`),
+    and any `options.<path>` ignored by `IGNORED_SPEC_PATHS`.
+    """
+    digest = kwargs_pool_digest(agent.kwargs)
+    kwargs: dict[str, Any] = copy.deepcopy(agent.kwargs)
+    kwargs.pop('spec', None)
+    kwargs.pop('fingerprint', None)
+    for path in harness_identity.IGNORED_SPEC_PATHS:
+        if path == 'options.prompt_digest':
+            kwargs.pop('system_prompt', None)
+        elif path.startswith('options.'):
+            drop_spec_path(kwargs, path.removeprefix('options.').split('.'))
+    stripped = agent.model_copy(
+        update={
+            'model_name': None,
+            'n_concurrent': None,
+            'concurrency_group': None,
+            'kwargs': kwargs,
+        }
+    )
+    return stripped, digest
+
+
 def current_inputs(
     family: Family, systems: list[System]
-) -> dict[str, tuple[trial_config.AgentConfig, EnvironmentInputs, bool]]:
+) -> dict[str, tuple[AgentBehavior, EnvironmentInputs, bool]]:
     """Map each system the family lists to the inputs a current trial records.
 
-    The inputs are the agent config, the environment config, and whether the
-    verifier is disabled.
+    The inputs are the behavioral agent config and pool digest, the environment
+    config, and whether the verifier is disabled.
     """
     roster = family_systems(
         family, [system for system in systems if system.name in family.settings.systems]
@@ -433,7 +469,7 @@ def current_inputs(
     identity = environment_inputs(environment, overlays or None)
     return {
         system.name: (
-            _agent_config(system),
+            agent_behavior(_agent_config(system)),
             identity,
             family.source != 'tasks',
         )

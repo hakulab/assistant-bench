@@ -105,6 +105,7 @@ class Collection(_Model):
     code_revision: str | None
     case_revision: str | None
     system_names_json: str | None
+    system_specs_json: str = '{}'
 
 
 class OutputGeneration(_Model):
@@ -1000,6 +1001,7 @@ class State:
                 code_revision=collection.code_revision,
                 case_revision=collection.case_revision,
                 system_names_json=collection.system_names_json,
+                system_specs_json=collection.system_specs_json,
             )
             .on_conflict_do_nothing(index_elements=[collections.id]),
         )

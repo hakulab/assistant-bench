@@ -32,6 +32,7 @@ src/assistant_bench/
 │   ├── endpoint.py      # Endpoint variables and native SDK transports
 │   ├── generate.py      # The single-call agent
 │   ├── host.py          # The Harbor environment for single-call jobs, which starts no container
+│   ├── identity.py      # Canonical generation specs, derived pool digests, and spec diffs
 │   ├── installed.py     # Installed agent adapters and native trace collection
 │   ├── messages.py      # Native Messages streaming and conversation content
 │   ├── native.py        # The native SDK model client, conversation, and errors Terminus shares

@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from assistant_bench.catalog import Api, SystemIdentity
+from assistant_bench.harnesses.identity import GenerationSpec
 
 
 ThinkingMode = Literal['anthropic-adaptive']
@@ -13,6 +14,7 @@ ThinkingMode = Literal['anthropic-adaptive']
 class Labels(BaseModel):
     system: str
     fingerprint: str
+    spec: GenerationSpec | None = None
 
 
 class ApiOptions(BaseModel):

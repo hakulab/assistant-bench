@@ -1,6 +1,5 @@
 import hashlib
 import json
-import shutil
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -10,15 +9,21 @@ import pytest
 
 from assistant_bench.arena import d1, leaderboard, publication, settlement, votes
 from assistant_bench.database import D1Error, SQLiteDatabase
+from assistant_bench.harnesses import (
+    FingerprintMismatchError,
+    identity as harness_identity,
+    pool_digest,
+)
 from assistant_bench.messages import InputError
-from assistant_bench.paths import REPO_ROOT
 from assistant_bench.report import PublishedFingerprintError, Report
 from support import (
     ARENA_NAMES,
     ARENA_SYSTEMS,
     arena_database,
+    arena_specs,
     fingerprinted_publication,
     make_case,
+    make_spec,
     make_trial,
     make_votes_family,
     record_vote,
@@ -37,9 +42,9 @@ def closed_report() -> Report:
 
 class TestCapture:
     @pytest.mark.parametrize(
-        ('recorded', 'matches_archive'),
-        [('b2b9822608744d3b', True), ('different', False)],
-        ids=['legacy-fingerprint', 'genuine-drift'],
+        ('ignored_paths', 'matches_archive'),
+        [(('options.effort',), True), ((), False)],
+        ids=['ignored-spec-path', 'genuine-drift'],
     )
     def test_compares_captured_outputs_with_the_dated_report_before_staging(
         self,
@@ -47,35 +52,72 @@ class TestCapture:
         arena_store: SQLiteDatabase,
         reports_dir: Path,
         tmp_path: Path,
-        recorded: str,
+        monkeypatch: pytest.MonkeyPatch,
+        ignored_paths: tuple[str, ...],
         matches_archive: bool,
     ) -> None:
         system = 'gpt-6-astra-high'
         family = make_votes_family('writing-en')
-        archive = reports_dir / family.name / '2026-11-22.json'
-        archive.parent.mkdir(parents=True)
-        shutil.copyfile(REPO_ROOT / 'reports' / family.name / archive.name, archive)
-        prepared = fingerprinted_publication(system, recorded, family=family.name)
-        captured = datetime(2026, 12, 1, tzinfo=UTC)
-        stage_and_activate(arena_store, prepared, captured - timedelta(days=1))
+        recorded_spec = make_spec(
+            system,
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'high',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        incoming_spec = make_spec(
+            system,
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'medium',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        initial = fingerprinted_publication(system, recorded_spec, family=family.name)
+        first_captured = datetime(2026, 11, 22, 12, tzinfo=UTC)
+        stage_and_activate(arena_store, initial, first_captured - timedelta(days=1))
         record_vote(
-            arena_store, prepared, captured, actor='reader', age=timedelta(hours=1)
+            arena_store, initial, first_captured, actor='first', age=timedelta(hours=1)
         )
+        initial_snapshot = settlement.capture(
+            family, private_store, arena_store, first_captured, revision=None
+        )
+        assert initial_snapshot is not None
+        dated = settlement.score(
+            initial_snapshot, settlement.analysis(private_store, initial_snapshot)
+        )
+        archive = reports_dir / family.name / f'{dated.round}.json'
+        archive.parent.mkdir(parents=True)
+        archive.write_text(f'{dated.model_dump_json(indent=2)}\n')
 
-        if not matches_archive:
-            with pytest.raises(
-                PublishedFingerprintError, match='changed its published fingerprint'
-            ):
-                leaderboard.capture(private_store, arena_store, [family], captured)
-            assert (
-                private_store.execute('SELECT family FROM leaderboard_candidates').rows
-                == []
+        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ignored_paths)
+        captured = datetime(2026, 12, 1, tzinfo=UTC)
+        prepared = fingerprinted_publication(system, incoming_spec, family=family.name)
+        with arena_database() as next_store:
+            stage_and_activate(next_store, prepared, captured - timedelta(days=1))
+            record_vote(
+                next_store, prepared, captured, actor='reader', age=timedelta(hours=1)
             )
-            return
+            if not matches_archive:
+                with pytest.raises(
+                    PublishedFingerprintError, match='changed its published fingerprint'
+                ) as raised:
+                    leaderboard.capture(private_store, next_store, [family], captured)
+                assert 'options.effort' in str(raised.value)
+                assert (
+                    private_store.execute(
+                        'SELECT family FROM leaderboard_candidates'
+                    ).rows
+                    == []
+                )
+                return
 
-        leaderboard.capture(
-            private_store, arena_store, [family], captured, now=lambda: captured
-        )
+            leaderboard.capture(
+                private_store, next_store, [family], captured, now=lambda: captured
+            )
         output, manifest = tmp_path / 'current.json', tmp_path / 'manifest.json'
         assert leaderboard.export(
             private_store,
@@ -85,7 +127,8 @@ class TestCapture:
             captured + leaderboard.EMBARGO,
         )
         released = Report.model_validate(json.loads(output.read_bytes())[family.name])
-        assert released.systems[system].fingerprint == '0e867a39fe2d4d74'
+        assert released.systems[system].fingerprint == pool_digest(incoming_spec)
+        assert released.systems[system].spec == incoming_spec
         assert json.loads(manifest.read_bytes()) == {
             family.name: int(captured.timestamp() * 1000)
         }
@@ -104,10 +147,20 @@ class TestCapture:
             make_trial(case.id, system) for case in cases for system in ARENA_SYSTEMS
         ]
         production = publication.prepare(
-            family, cases, trials, ARENA_NAMES, target='production'
+            family,
+            cases,
+            trials,
+            ARENA_NAMES,
+            target='production',
+            system_specs=arena_specs(),
         )
         private = publication.prepare(
-            family, cases, trials, ARENA_NAMES, target='private'
+            family,
+            cases,
+            trials,
+            ARENA_NAMES,
+            target='private',
+            system_specs=arena_specs(),
         )
 
         for database, published in (
@@ -189,7 +242,12 @@ class TestCapture:
         cases = [make_case('public')]
         trials = [make_trial('public', system) for system in ARENA_SYSTEMS]
         production = publication.prepare(
-            family, cases, trials, ARENA_NAMES, target='production'
+            family,
+            cases,
+            trials,
+            ARENA_NAMES,
+            target='production',
+            system_specs=arena_specs(),
         )
         stage_and_activate(arena_store, production, prepared_at)
         record_vote(arena_store, production, NOW, actor='voter', age=timedelta(hours=1))
@@ -464,10 +522,65 @@ class TestMain:
         assert caught.value.__suppress_context__
         assert capsys.readouterr() == ('', '')
 
+    def test_logs_fingerprint_mismatch_for_cross_store_spec_drift(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        private_store: SQLiteDatabase,
+        arena_store: SQLiteDatabase,
+    ) -> None:
+        family = make_votes_family()
+        system = ARENA_SYSTEMS[1]
+        production_spec = make_spec(
+            system,
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'high',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        private_spec = make_spec(
+            system,
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'medium',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        production_pub = fingerprinted_publication(system, production_spec)
+        private_pub = fingerprinted_publication(
+            system, private_spec, target='private', case_id='held'
+        )
+        prepared_at = datetime(2000, 1, 1, tzinfo=UTC)
+        stage_and_activate(arena_store, production_pub, prepared_at)
+        stage_and_activate(private_store, private_pub, prepared_at)
+
+        def connect(target: d1.TargetName) -> nullcontext[SQLiteDatabase]:
+            return nullcontext(
+                {'private': private_store, 'production': arena_store}[target]
+            )
+
+        monkeypatch.setattr('sys.argv', ['leaderboard', 'capture'])
+        monkeypatch.setattr(d1, 'connect', connect)
+        monkeypatch.setattr(leaderboard, '_public_families', lambda: [family])
+
+        with pytest.raises(SystemExit) as caught:
+            leaderboard.main()
+
+        assert caught.value.code == (
+            'Arena leaderboard `capture` failed while capturing snapshot for '
+            '`writing-fixture` (fingerprint mismatch).'
+        )
+        assert caught.value.__suppress_context__
+        assert capsys.readouterr() == ('', '')
+
     @pytest.mark.parametrize(
         ('error_type', 'category'),
         [
             (PublishedFingerprintError, 'published fingerprint mismatch'),
+            (FingerprintMismatchError, 'fingerprint mismatch'),
             (InputError, 'input error'),
             (RuntimeError, 'unexpected error'),
             (OSError, 'unexpected error'),
@@ -483,7 +596,7 @@ class TestMain:
         category: str,
     ) -> None:
         family = make_votes_family()
-        published = fingerprinted_publication(ARENA_SYSTEMS[1], 'fixture-fingerprint')
+        published = fingerprinted_publication(ARENA_SYSTEMS[1])
         captured = datetime(2000, 1, 1, tzinfo=UTC)
         stage_and_activate(arena_store, published, captured - timedelta(days=1))
         record_vote(

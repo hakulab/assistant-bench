@@ -24,6 +24,7 @@ from assistant_bench.families import (
     family_names,
     load_family,
 )
+from assistant_bench.harnesses.identity import FingerprintMismatchError
 from assistant_bench.messages import InputError
 from assistant_bench.paths import REPORTS_DIR, write_atomically
 
@@ -345,6 +346,8 @@ def main() -> None:
 def _failure_category(error: Exception, step: str) -> str:
     if isinstance(error, report.PublishedFingerprintError):
         return 'published fingerprint mismatch'
+    if isinstance(error, FingerprintMismatchError):
+        return 'fingerprint mismatch'
     if isinstance(error, (D1Error, sqlite3.Error)):
         return 'database error'
     if isinstance(error, ValidationError) and step == 'capturing snapshot':

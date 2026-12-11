@@ -59,7 +59,7 @@ from assistant_bench.families import (
     load_cases,
     load_family,
 )
-from assistant_bench.harnesses import fingerprint
+from assistant_bench.harnesses import fingerprint, pool_digest
 from assistant_bench.harnesses.accounting import RequestReceipt
 from assistant_bench.harnesses.docker import HOST_OVERLAY
 from assistant_bench.harnesses.endpoint import SDK_HEADERS_VAR, SECRET_HEADERS_FILE_VAR
@@ -77,11 +77,13 @@ from support import (
     START,
     StubEndpoint,
     accounted_trial,
+    arena_specs,
     break_setting,
     current_fingerprints,
     finish_job,
     insert_attempt_entry,
     make_output,
+    make_spec,
     make_system,
     make_trial,
     planned_actions as support_planned_actions,
@@ -247,6 +249,7 @@ def archive_stale_job(
         root=context.root,
         sources=context.sources(family),
     )
+    config.agents[0].kwargs.pop('spec', None)
     config.agents[0].kwargs['fingerprint'] = 'fp-old'
     archive_job(context, config, database)
 
@@ -2916,6 +2919,7 @@ class TestClose:
             outputs,
             {'large': 'Public Large', 'small': 'Public Small'},
             target=target,
+            system_specs=arena_specs(('large', 'small')),
         )
         now = datetime.now(UTC)
         publication.stage(private_store, published, now)
@@ -2991,7 +2995,9 @@ class TestClose:
         assert closed.results.scorer == 'votes'
         assert (closed.results.votes, closed.results.voters) == (3, 3)
         assert closed.systems['large'] == report.PublicSystem(
-            display_name='Public Large', fingerprint='fp-large'
+            display_name='Public Large',
+            fingerprint=pool_digest(make_spec('large')),
+            spec=make_spec('large'),
         )
         assert closed.results.standings[0].mean_cost_usd == 0.5
         assert closed.results.method == report.NET_METHOD
@@ -3088,6 +3094,7 @@ class TestClose:
             ],
             {'large': 'Public Large', 'small': 'Public Small'},
             target='production',
+            system_specs=arena_specs(('large', 'small')),
         )
         stage_and_activate(arena_store, formerly_public, now)
         record_vote(

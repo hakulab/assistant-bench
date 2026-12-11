@@ -56,6 +56,7 @@ from assistant_bench.messages import InputError, code, count_of
 from assistant_bench.outputs import (
     Output,
     collection_system_names,
+    collection_system_specs,
     pool_conflicts,
     read_outputs,
     tests_pass,
@@ -558,6 +559,7 @@ def _close_tests(family: Family) -> report.Report:
         sources = context.closing_sources(collected.generation)
         metadata = context.state.collection(collected.generation)
         names = collection_system_names(metadata)
+        specs = collection_system_specs(metadata)
         generation = context.state.collection_generation(collected.generation)
         outputs = read_outputs(family.name, context.state, generation=generation)
         now = datetime.now(UTC)
@@ -569,6 +571,7 @@ def _close_tests(family: Family) -> report.Report:
                     outputs,
                     now,
                     system_names=names,
+                    system_specs=specs,
                 )
             case TaskTestsSettings():
                 return report.close_tests(
@@ -577,6 +580,7 @@ def _close_tests(family: Family) -> report.Report:
                     outputs,
                     now,
                     system_names=names,
+                    system_specs=specs,
                 )
             case VotesSettings():
                 raise AssertionError('Voted families close through `_close_votes`.')
