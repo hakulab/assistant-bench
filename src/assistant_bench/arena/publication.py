@@ -824,7 +824,7 @@ def record_preparation(database: Database, metadata: Preparation) -> None:
 
 
 def preparation(database: Database, publication_id: str) -> Preparation | None:
-    """Return its preparation, absent for an unmapped historical publication."""
+    """Return a publication's preparation, or None before it is prepared."""
     preparations = schema.PublicationPreparations
     return fetch_one(
         database,
