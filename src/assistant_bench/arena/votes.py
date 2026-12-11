@@ -27,6 +27,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects import sqlite
+from sqlalchemy.orm import InstrumentedAttribute
 
 from assistant_bench import schema
 from assistant_bench.arena.publication import (
@@ -1033,46 +1034,34 @@ def _read_snapshot(database: Database, identity: str, *, sealed: bool) -> Snapsh
             .order_by(store_table.target),
             _SnapshotStore,
         )
-        case_table = schema.VoteSnapshotCases
-        output_table = schema.VoteSnapshotOutputs
-        vote_table = schema.VoteSnapshotVotes
         cuts: dict[VotingTarget, Cut] = {}
         for store in stores:
-            cases = tuple(
-                CaseFacts.model_validate_json(str(row['facts_json']))
-                for row in execute(
-                    database,
-                    select(case_table.facts_json)
-                    .where(
-                        case_table.snapshot_id == identity,
-                        case_table.target == store.target,
-                    )
-                    .order_by(case_table.case_key),
-                ).rows
+            cases = _read_snapshot_rows(
+                database,
+                identity,
+                store.target,
+                schema.VoteSnapshotCases,
+                schema.VoteSnapshotCases.facts_json,
+                schema.VoteSnapshotCases.case_key,
+                CaseFacts,
             )
-            outputs = tuple(
-                OutputFacts.model_validate_json(str(row['facts_json']))
-                for row in execute(
-                    database,
-                    select(output_table.facts_json)
-                    .where(
-                        output_table.snapshot_id == identity,
-                        output_table.target == store.target,
-                    )
-                    .order_by(output_table.output_key),
-                ).rows
+            outputs = _read_snapshot_rows(
+                database,
+                identity,
+                store.target,
+                schema.VoteSnapshotOutputs,
+                schema.VoteSnapshotOutputs.facts_json,
+                schema.VoteSnapshotOutputs.output_key,
+                OutputFacts,
             )
-            votes = tuple(
-                Vote.model_validate_json(str(row['vote_json']))
-                for row in execute(
-                    database,
-                    select(vote_table.vote_json)
-                    .where(
-                        vote_table.snapshot_id == identity,
-                        vote_table.target == store.target,
-                    )
-                    .order_by(vote_table.vote_id),
-                ).rows
+            votes = _read_snapshot_rows(
+                database,
+                identity,
+                store.target,
+                schema.VoteSnapshotVotes,
+                schema.VoteSnapshotVotes.vote_json,
+                schema.VoteSnapshotVotes.vote_id,
+                Vote,
             )
             cuts[store.target] = Cut(
                 inventory=Inventory(
@@ -1122,6 +1111,26 @@ def _read_snapshot(database: Database, identity: str, *, sealed: bool) -> Snapsh
     ):
         raise InputError(f'Snapshot `{identity}` has incomplete or conflicting facts.')
     return snapshot
+
+
+def _read_snapshot_rows[T: ArenaModel](
+    database: Database,
+    identity: str,
+    target: VotingTarget,
+    table: type[
+        schema.VoteSnapshotCases | schema.VoteSnapshotOutputs | schema.VoteSnapshotVotes
+    ],
+    payload: InstrumentedAttribute[str],
+    order_by: InstrumentedAttribute[str] | InstrumentedAttribute[int],
+    model: type[T],
+) -> tuple[T, ...]:
+    rows = execute(
+        database,
+        select(payload.label('payload'))
+        .where(table.snapshot_id == identity, table.target == target)
+        .order_by(order_by),
+    ).rows
+    return tuple(model.model_validate_json(str(row['payload'])) for row in rows)
 
 
 # ── Closing ──
