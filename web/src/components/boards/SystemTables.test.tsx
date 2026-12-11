@@ -23,13 +23,12 @@ async function round() {
 describe('RoundsTable', () => {
   afterEach(cleanup);
 
-  test("uses each historical row's own label, preliminary threshold, and method", async () => {
+  test("uses each historical row's own label and method", async () => {
     const past = await round();
-    const standing = { ...past.standings[0], interval: { lower: 1018, upper: 1118 } };
-    const appearances = [60, 40].map((threshold, i) => ({
+    const standing = { ...past.standings[0], score: 42 };
+    const appearances = [0.05, 0.01].map((penalty, i) => ({
       round: i === 0 ? '2026-10-07' : '2026-10-21',
       reference: 'acme-large',
-      anchor: 'acme-large',
       standing,
       systems: {
         ...past.systems,
@@ -38,19 +37,17 @@ describe('RoundsTable', () => {
           display_name: i === 0 ? 'Historical Pro' : 'Current Pro',
         },
       },
-      method: { ...past.method, anchor_score: i === 0 ? 1234 : 1000 },
-      rules: { ...past.rules, preliminary_half_width: threshold },
+      method: { ...past.method, l2_penalty: penalty },
     }));
     const { container } = render(<RoundsTable appearances={appearances} />);
 
     const rows = [...container.querySelectorAll('tbody tr')];
-    expect(rows.map((row) => row.textContent.includes('Preliminary'))).toEqual([true, false]);
-    await userEvent.setup().click(screen.getAllByRole('button', { name: '1,068' })[1]);
+    expect(rows.map((row) => row.textContent.includes('Preliminary'))).toEqual([true, true]);
+    await userEvent.setup().click(screen.getAllByRole('button', { name: '42 net / 100' })[1]);
 
     const historical = await screen.findByRole('dialog', { name: 'Round settings' });
     expect(historical.textContent).toContain('Historical Pro');
-    expect(historical.textContent).toContain('anchor 1,234');
-    expect(historical.textContent).toContain('wider than ±60 points');
+    expect(historical.textContent).toContain('L2 penalty of 0.05');
     expect(historical.textContent).not.toContain('Current Pro');
   });
 
@@ -70,13 +67,11 @@ describe('RoundsTable', () => {
       ].map(({ round, fingerprint }) => ({
         round,
         reference: 'acme-large',
-        anchor: 'acme-large',
         systems: {
           ...past.systems,
           [past.standings[0].system]: { ...past.systems[past.standings[0].system], fingerprint },
         },
         method: past.method,
-        rules: past.rules,
         standing: past.standings[0],
       }));
       render(<RoundsTable appearances={appearances} />);
@@ -143,10 +138,8 @@ describe('vote counts', () => {
             {
               round: '2026-10-21',
               reference: past.reference,
-              anchor: past.anchor,
               systems: past.systems,
               method: past.method,
-              rules: past.rules,
               standing: { ...past.standings[0], votes: 1234 },
             },
           ]}
@@ -166,25 +159,18 @@ describe('vote counts', () => {
 describe('SystemStats', () => {
   afterEach(cleanup);
 
-  test.each([
-    {
-      name: 'with an interval',
-      interval: { lower: 950, upper: 1050 },
-      expected: '1,000 (950–1,050)',
-    },
-    { name: 'without an interval', interval: null, expected: '1,000' },
-  ])('shows the score $name', async ({ interval, expected }) => {
+  test('shows the score as net points per 100', async () => {
     const { standings } = await round();
 
     render(
       <SystemStats
-        standing={{ ...standings[0], score: 1000, interval }}
+        standing={{ ...standings[0], score: 42 }}
         round="2026-10-21"
         roundHref="/writing/en/rounds/2026-10-21/"
       />,
     );
 
-    expect(screen.getByText('Score').nextElementSibling?.textContent).toBe(expected);
+    expect(screen.getByText('Net points per 100').nextElementSibling?.textContent).toBe('42');
   });
 
   test('opens what decisive means from the decisive count', async () => {

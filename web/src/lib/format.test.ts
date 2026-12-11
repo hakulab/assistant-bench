@@ -1,13 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import {
-  formatLengthBias,
-  formatPercent,
-  formatPercentRange,
-  formatScore,
-  formatTau,
-  MISSING,
-} from '@/lib/format';
+import { formatPercent, formatPercentRange, formatScore, MISSING } from '@/lib/format';
 
 describe('formatScore', () => {
   test.each([
@@ -15,15 +8,6 @@ describe('formatScore', () => {
     [1628.2, '1,628'],
   ])('prints %d as a whole score with a minus sign', (score, text) => {
     expect(formatScore(score)).toBe(text);
-  });
-});
-
-describe('formatTau', () => {
-  test.each([
-    [-0.25, '\u22120.25'],
-    [0.6, '0.60'],
-  ])('prints %d with a minus sign where it is negative', (value, text) => {
-    expect(formatTau(value)).toBe(text);
   });
 });
 
@@ -52,14 +36,5 @@ describe('formatPercentRange', () => {
     [{ lower: -0.08, upper: 0.12 }, '−8–12%'],
   ])('rounds %j to whole percents on both ends', (interval, text) => {
     expect(formatPercentRange(interval)).toBe(text);
-  });
-});
-
-describe('formatLengthBias', () => {
-  test.each([
-    [-6.54, 'Favors shorter, 6.5'],
-    [3, 'Favors longer, 3.0'],
-  ])('names the length a bias of %d favors', (bias, text) => {
-    expect(formatLengthBias(bias)).toBe(text);
   });
 });

@@ -8,7 +8,7 @@ interface Props {
 }
 
 const { family } = Astro.props;
-const { rows, caption, domain, anchorScore } = panelForest(family);
+const { rows, caption, domain } = panelForest(family);
 ---
 
-<Forest client:visible caption={caption} rows={rows} domain={domain} anchorScore={anchorScore} />
+<Forest client:visible caption={caption} rows={rows} domain={domain} />

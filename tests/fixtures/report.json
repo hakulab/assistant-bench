@@ -39,41 +39,23 @@
   "results": {
     "scorer": "votes",
     "method": {
-      "l2_penalty": 0.01,
-      "points_per_logit": 173.71779276130073,
-      "anchor_score": 1000.0,
-      "actor_cap": 100,
-      "interval_level": 0.95
-    },
-    "rules": {
-      "preliminary_half_width": 50.0
-    },
-    "cutoffs": {
-      "production": {
-        "id": 337,
-        "votes": 337
-      },
-      "private": null
+      "kind": "expected_net",
+      "l2_penalty": 0.01
     },
     "reference": "acme-large",
-    "anchor": "acme-large",
     "cases": 30,
     "votes": 315,
-    "effective_votes": 286.0,
+    "effective_votes": 315.0,
     "dropped_votes": 42,
     "voters": 7,
     "standings": [
       {
         "system": "acme-pro",
-        "score": 1068.1970538152352,
-        "interval": {
-          "lower": 1002.0138399438695,
-          "upper": 1134.380267686601
-        },
+        "score": 0.05577836369971291,
         "rank": 1,
         "votes": 98,
         "decisive_votes": 82,
-        "both_bad_rate": 0.07957605768395448,
+        "both_bad_rate": 0.08163265306122448,
         "gate_failure_rate": 0.0,
         "pass_rate": null,
         "mean_cost_usd": 0.012477,
@@ -100,15 +82,11 @@
       },
       {
         "system": "acme-large",
-        "score": 1000.0,
-        "interval": {
-          "lower": 934.5418153932717,
-          "upper": 1065.4581846067283
-        },
+        "score": -0.08364860285806418,
         "rank": 2,
         "votes": 98,
         "decisive_votes": 78,
-        "both_bad_rate": 0.07997904479175762,
+        "both_bad_rate": 0.08163265306122448,
         "gate_failure_rate": 0.05,
         "pass_rate": null,
         "mean_cost_usd": 0.004385333333333334,
@@ -135,15 +113,11 @@
       },
       {
         "system": "acme-small",
-        "score": 971.6917226288978,
-        "interval": {
-          "lower": 920.3244517977472,
-          "upper": 1023.0589934600483
-        },
+        "score": -0.23175663544537561,
         "rank": 3,
         "votes": 120,
         "decisive_votes": 90,
-        "both_bad_rate": 0.0975298126064736,
+        "both_bad_rate": 0.1,
         "gate_failure_rate": 0.016666666666666666,
         "pass_rate": null,
         "mean_cost_usd": 0.009195333333333333,
@@ -170,15 +144,11 @@
       },
       {
         "system": "acme-flash",
-        "score": 933.8506947029468,
-        "interval": {
-          "lower": 883.1357141685611,
-          "upper": 984.5656752373326
-        },
+        "score": -0.27080628846522725,
         "rank": 4,
         "votes": 131,
         "decisive_votes": 101,
-        "both_bad_rate": 0.05291828793774319,
+        "both_bad_rate": 0.05343511450381679,
         "gate_failure_rate": 0.05,
         "pass_rate": null,
         "mean_cost_usd": 0.019370666666666668,
@@ -205,15 +175,11 @@
       },
       {
         "system": "acme-mini",
-        "score": 884.6514181469806,
-        "interval": {
-          "lower": 816.1772639181912,
-          "upper": 953.12557237577
-        },
+        "score": -0.4237625341644079,
         "rank": 5,
         "votes": 103,
         "decisive_votes": 83,
-        "both_bad_rate": 0.06843341160684335,
+        "both_bad_rate": 0.06796116504854369,
         "gate_failure_rate": 0.05,
         "pass_rate": null,
         "mean_cost_usd": 0.022150000000000003,
@@ -240,11 +206,7 @@
       },
       {
         "system": "acme-tiny",
-        "score": 346.1822120208009,
-        "interval": {
-          "lower": 248.89460198783877,
-          "upper": 443.469822053763
-        },
+        "score": -0.988773869837734,
         "rank": 6,
         "votes": 0,
         "decisive_votes": 0,
@@ -278,12 +240,6 @@
       "acme-edge",
       "acme-nano"
     ],
-    "decision": {
-      "leader": "acme-pro",
-      "tied": [
-        "acme-large"
-      ]
-    },
     "head_to_head": [
       {
         "system": "acme-edge",
@@ -293,7 +249,7 @@
         "losses": 11,
         "ties": 5,
         "both_bad": 3,
-        "win_rate": 0.6219122657580919
+        "win_rate": 0.5875
       },
       {
         "system": "acme-flash",
@@ -303,7 +259,7 @@
         "losses": 14,
         "ties": 3,
         "both_bad": 3,
-        "win_rate": 0.3470856741573034
+        "win_rate": 0.26
       },
       {
         "system": "acme-flash",
@@ -313,7 +269,7 @@
         "losses": 13,
         "ties": 5,
         "both_bad": 1,
-        "win_rate": 0.5711909514304724
+        "win_rate": 0.5769230769230769
       },
       {
         "system": "acme-flash",
@@ -323,7 +279,7 @@
         "losses": 12,
         "ties": 4,
         "both_bad": 1,
-        "win_rate": 0.2647547797173732
+        "win_rate": 0.25
       },
       {
         "system": "acme-flash",
@@ -333,7 +289,7 @@
         "losses": 16,
         "ties": 11,
         "both_bad": 2,
-        "win_rate": 0.5176772140710625
+        "win_rate": 0.5
       },
       {
         "system": "acme-large",
@@ -343,7 +299,7 @@
         "losses": 5,
         "ties": 3,
         "both_bad": 3,
-        "win_rate": 0.6529143258426966
+        "win_rate": 0.62
       },
       {
         "system": "acme-large",
@@ -353,7 +309,7 @@
         "losses": 4,
         "ties": 3,
         "both_bad": 3,
-        "win_rate": 0.7478376580172987
+        "win_rate": 0.6730769230769231
       },
       {
         "system": "acme-large",
@@ -363,7 +319,7 @@
         "losses": 12,
         "ties": 3,
         "both_bad": 0,
-        "win_rate": 0.39616497829233
+        "win_rate": 0.41304347826086957
       },
       {
         "system": "acme-large",
@@ -373,7 +329,7 @@
         "losses": 9,
         "ties": 3,
         "both_bad": 2,
-        "win_rate": 0.49717813051146387
+        "win_rate": 0.4791666666666667
       },
       {
         "system": "acme-mini",
@@ -383,7 +339,7 @@
         "losses": 20,
         "ties": 5,
         "both_bad": 1,
-        "win_rate": 0.4288090485695276
+        "win_rate": 0.3974358974358974
       },
       {
         "system": "acme-mini",
@@ -393,7 +349,7 @@
         "losses": 16,
         "ties": 3,
         "both_bad": 3,
-        "win_rate": 0.2521623419827012
+        "win_rate": 0.21153846153846154
       },
       {
         "system": "acme-mini",
@@ -403,7 +359,7 @@
         "losses": 13,
         "ties": 1,
         "both_bad": 1,
-        "win_rate": 0.3610787737679472
+        "win_rate": 0.3409090909090909
       },
       {
         "system": "acme-mini",
@@ -413,7 +369,7 @@
         "losses": 7,
         "ties": 4,
         "both_bad": 2,
-        "win_rate": 0.35917030567685587
+        "win_rate": 0.3125
       },
       {
         "system": "acme-nano",
@@ -423,7 +379,7 @@
         "losses": 21,
         "ties": 5,
         "both_bad": 3,
-        "win_rate": 0.378087734241908
+        "win_rate": 0.3375
       },
       {
         "system": "acme-pro",
@@ -433,7 +389,7 @@
         "losses": 3,
         "ties": 4,
         "both_bad": 1,
-        "win_rate": 0.7352452202826268
+        "win_rate": 0.7
       },
       {
         "system": "acme-pro",
@@ -443,7 +399,7 @@
         "losses": 8,
         "ties": 3,
         "both_bad": 0,
-        "win_rate": 0.6038350217076701
+        "win_rate": 0.5869565217391305
       },
       {
         "system": "acme-pro",
@@ -453,7 +409,7 @@
         "losses": 7,
         "ties": 1,
         "both_bad": 1,
-        "win_rate": 0.6389212262320527
+        "win_rate": 0.6136363636363636
       },
       {
         "system": "acme-pro",
@@ -463,7 +419,7 @@
         "losses": 11,
         "ties": 0,
         "both_bad": 6,
-        "win_rate": 0.6087938363443145
+        "win_rate": 0.48484848484848486
       },
       {
         "system": "acme-small",
@@ -473,7 +429,7 @@
         "losses": 18,
         "ties": 11,
         "both_bad": 2,
-        "win_rate": 0.4823227859289376
+        "win_rate": 0.4574468085106383
       },
       {
         "system": "acme-small",
@@ -483,7 +439,7 @@
         "losses": 10,
         "ties": 3,
         "both_bad": 2,
-        "win_rate": 0.5028218694885361
+        "win_rate": 0.4375
       },
       {
         "system": "acme-small",
@@ -493,7 +449,7 @@
         "losses": 3,
         "ties": 4,
         "both_bad": 2,
-        "win_rate": 0.6408296943231441
+        "win_rate": 0.5625
       },
       {
         "system": "acme-small",
@@ -503,43 +459,43 @@
         "losses": 16,
         "ties": 0,
         "both_bad": 6,
-        "win_rate": 0.3912061636556854
+        "win_rate": 0.3333333333333333
       }
     ],
     "categories": [
       {
         "category": "docs",
         "votes": 132,
-        "effective_votes": 119.86046511627907,
+        "effective_votes": 132.0,
         "standings": [
           {
             "system": "acme-flash",
-            "score": 960.7707077069883,
+            "score": -0.20496111106048254,
             "votes": 41
           },
           {
             "system": "acme-large",
-            "score": 1000.0,
+            "score": -0.2119530361822064,
             "votes": 31
           },
           {
             "system": "acme-mini",
-            "score": 857.48314312915,
+            "score": -0.46874284799409394,
             "votes": 36
           },
           {
             "system": "acme-pro",
-            "score": 1001.1468874001722,
+            "score": -0.15429896107755342,
             "votes": 34
           },
           {
             "system": "acme-small",
-            "score": 923.3532645248899,
+            "score": -0.4416512363883332,
             "votes": 42
           },
           {
             "system": "acme-tiny",
-            "score": -147.3094357340301,
+            "score": -0.9974593328537302,
             "votes": 0
           }
         ],
@@ -551,36 +507,36 @@
       {
         "category": "message",
         "votes": 92,
-        "effective_votes": 83.90697674418605,
+        "effective_votes": 92.0,
         "standings": [
           {
             "system": "acme-flash",
-            "score": 918.391171886005,
+            "score": -0.31119891872824235,
             "votes": 43
           },
           {
             "system": "acme-large",
-            "score": 1000.0,
+            "score": -0.05888443880463997,
             "votes": 38
           },
           {
             "system": "acme-mini",
-            "score": 846.8254699941199,
+            "score": -0.5179220037487997,
             "votes": 31
           },
           {
             "system": "acme-pro",
-            "score": 1036.462218962427,
+            "score": -0.012323564260272334,
             "votes": 33
           },
           {
             "system": "acme-small",
-            "score": 967.8555270139425,
+            "score": -0.21597904259034084,
             "votes": 39
           },
           {
             "system": "acme-tiny",
-            "score": 443.72408728039545,
+            "score": -0.9661349595619305,
             "votes": 0
           }
         ],
@@ -589,49 +545,41 @@
       {
         "category": "reply",
         "votes": 91,
-        "effective_votes": 82.23255813953489,
+        "effective_votes": 91.0,
         "standings": [
           {
             "system": "acme-flash",
-            "score": 942.3364717833222,
+            "score": -0.2278426845424047,
             "votes": 47
           },
           {
             "system": "acme-large",
-            "score": 1000.0,
+            "score": -0.042835319711392934,
             "votes": 29
           },
           {
             "system": "acme-mini",
-            "score": 934.4366915792641,
+            "score": -0.2912317488784195,
             "votes": 36
           },
           {
             "system": "acme-pro",
-            "score": 1144.9954777096696,
+            "score": 0.273688991157255,
             "votes": 31
           },
           {
             "system": "acme-small",
-            "score": 1035.6689868256553,
+            "score": 0.00326910423475113,
             "votes": 39
           },
           {
             "system": "acme-tiny",
-            "score": 383.8555770582035,
+            "score": -0.9977428217932656,
             "votes": 0
           }
         ],
         "unranked": []
       }
-    ],
-    "length": 29.857460748704252,
-    "split_half_tau": 0.39999999999999997,
-    "public_held_out": {
-      "public_cases": 30,
-      "held_out_cases": 0,
-      "unavailable": "no_common_field",
-      "scores": []
-    }
+    ]
   }
 }

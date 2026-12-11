@@ -11,6 +11,7 @@ import {
   type ForestPlotRow,
 } from '@/components/charts/ForestPlot';
 import type { Category } from '@/lib/categories';
+import { NET_DOMAIN } from '@/lib/ranking';
 import type { CategoryBoard, CategoryStanding } from '@/lib/report';
 import { stubPlotFrame } from '@/test/plot';
 
@@ -20,26 +21,23 @@ const frame = { width: 600, measure: (text: string) => text.length * 7 };
 
 function draw(
   rows: ForestPlotRow[],
-  domain: [number, number],
+  domain: [number, number] = NET_DOMAIN,
   labels = rows.map((row) => row.label),
   unranked: string[] = [],
 ): Element {
   return Plot.plot({
-    ...forestPlotOptions({ rows, labels, unranked, domain, anchorScore: 1000 }, frame),
+    ...forestPlotOptions({ rows, labels, unranked, domain }, frame),
     width: frame.width,
     height: forestPlotHeight(labels),
   });
 }
 
 describe('forestPlotOptions', () => {
-  test('draws every refit as a hollow preliminary point, since a refit has no interval', () => {
-    const svg = draw(
-      [
-        { label: 'top', refit: refit('top', 1000) },
-        { label: 'low', refit: refit('low', 900) },
-      ],
-      [600, 1100],
-    );
+  test('draws every refit as a hollow preliminary point', () => {
+    const svg = draw([
+      { label: 'top', refit: refit('top', 40) },
+      { label: 'low', refit: refit('low', -20) },
+    ]);
 
     const points = [...svg.querySelectorAll('g[aria-label="dot"] circle')];
 
@@ -50,50 +48,10 @@ describe('forestPlotOptions', () => {
     ).toEqual(['var(--background)', 'var(--background)']);
   });
 
-  test('draws a score below the axis start as an arrowhead on the start gridline, with its score past the arrowhead', () => {
-    const svg = draw(
-      [
-        { label: 'top', refit: refit('top', 1000) },
-        { label: 'far', refit: refit('far', 233) },
-      ],
-      [400, 1100],
-    );
-
-    const arrow = svg.querySelector('g[aria-label="dot"] path');
-    const start = Number(svg.querySelector('g[aria-label="x-grid"] line')?.getAttribute('x1'));
-    const offset = (element: Element | null | undefined) =>
-      Number(/translate\((-?[\d.]+)/.exec(element?.getAttribute('transform') ?? '')?.[1]);
-    const labels = [...svg.querySelectorAll('g[aria-label="text"] text')];
-    const label = labels[0];
-
-    expect(arrow?.getAttribute('d')).toBe('M0,0L10,-6L10,6Z');
-    expect(offset(arrow)).toBe(start);
-    expect(labels.map((node) => node.textContent)).toEqual(['233']);
-    expect(offset(label.parentElement) + offset(label)).toBeGreaterThan(
-      offset(arrow?.parentElement) + offset(arrow) + 10,
-    );
-  });
-
-  test('prints a negative score below the axis with a minus sign, haloed against crossing rules', () => {
-    const svg = draw(
-      [
-        { label: 'top', refit: refit('top', 1000) },
-        { label: 'far', refit: refit('far', -161) },
-      ],
-      [400, 1100],
-    );
-
-    const label = svg.querySelector('g[aria-label="text"]');
-
-    expect(label?.textContent).toBe('\u2212161');
-    expect(label?.getAttribute('stroke')).toBe('var(--background)');
-    expect(label?.getAttribute('paint-order')).toBe('stroke');
-  });
-
   test('names why a row without a point is empty', () => {
     const svg = draw(
-      [{ label: 'top', refit: refit('top', 1000) }],
-      [600, 1100],
+      [{ label: 'top', refit: refit('top', 40) }],
+      NET_DOMAIN,
       ['top', 'silent', 'loose'],
       ['loose'],
     );
@@ -116,19 +74,6 @@ describe('forestPlotOptions', () => {
       ['unranked', rows.loose],
     ]);
   });
-
-  test.each<[string, [number, number], number]>([
-    ['on the axis', [600, 1100], 1],
-    ['below the axis start', [1200, 1800], 0],
-  ])('rules an anchor %s only where the axis holds it', (_, domain, ruled) => {
-    const svg = draw([{ label: 'top', refit: refit('top', domain[1]) }], domain);
-
-    const references = [...svg.querySelectorAll('g[aria-label="rule"]')].filter(
-      (rule) => rule.getAttribute('stroke') === 'var(--chart-reference)',
-    );
-
-    expect(references).toHaveLength(ruled);
-  });
 });
 
 describe('ForestPlot', () => {
@@ -139,9 +84,7 @@ describe('ForestPlot', () => {
   afterEach(cleanup);
 
   test('renders nothing when labels is empty', () => {
-    const { container } = render(
-      <ForestPlot rows={[]} labels={[]} domain={[600, 1100]} anchorScore={1000} />,
-    );
+    const { container } = render(<ForestPlot rows={[]} labels={[]} domain={NET_DOMAIN} />);
 
     expect(container.firstChild).toBeNull();
   });
@@ -163,17 +106,12 @@ describe('CategoryForests', () => {
       unranked: [],
     });
     const categories = [
-      board('docs', [refit('a', 1400), refit('b', 1000)]),
-      board('message', [refit('a', 1000), refit('b', 750)]),
+      board('docs', [refit('a', 40), refit('b', 0)]),
+      board('message', [refit('a', 10), refit('b', -25)]),
     ];
 
     const { container } = render(
-      <CategoryForests
-        categories={categories}
-        systems={['a', 'b']}
-        names={{ a: 'A', b: 'B' }}
-        anchorScore={1000}
-      />,
+      <CategoryForests categories={categories} systems={['a', 'b']} names={{ a: 'A', b: 'B' }} />,
     );
     await vi.waitFor(() => {
       expect(container.querySelectorAll('svg')).toHaveLength(2);

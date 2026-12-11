@@ -1,14 +1,7 @@
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 
-import {
-  AnchorRule,
-  CutArrow,
-  IntervalBar,
-  ScoreDot,
-  ScoreTrack,
-  TrackAxis,
-} from '@/components/site/ScoreTrack';
+import { ScoreDot, ScoreTrack, TrackAxis } from '@/components/site/ScoreTrack';
 import { Hint } from '@/components/site/Term';
 import {
   Table,
@@ -18,15 +11,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { ARROWHEAD, unplacedText, type ForestRow, type LegendMark } from '@/lib/forest';
-import { formatScore, formatScoreWithRange } from '@/lib/format';
+import { unplacedText, type ForestRow, type LegendMark } from '@/lib/forest';
+import { formatScore } from '@/lib/format';
 import type { Term } from '@/lib/glossary';
 
 interface ForestProps {
   rows: ForestRow[];
   domain: [number, number];
   caption: string;
-  anchorScore?: number;
   large?: boolean;
 }
 
@@ -35,8 +27,7 @@ function scoreText(row: ForestRow): string {
     return unplacedText[row.unplaced];
   }
 
-  const { score, interval } = row.estimate;
-  return `${formatScoreWithRange(score, interval)}${row.preliminary ? ', preliminary' : ''}`;
+  return `${formatScore(row.estimate.score)}${row.preliminary ? ', preliminary' : ''}`;
 }
 
 function details(row: ForestRow): Term {
@@ -54,30 +45,9 @@ function details(row: ForestRow): Term {
 const legendKey: Record<LegendMark, { label: string; mark: ReactNode }> = {
   score: { label: 'Point score', mark: <ScoreDot preliminary={false} left="50%" /> },
   preliminary: { label: 'Preliminary', mark: <ScoreDot preliminary left="50%" /> },
-  interval: { label: 'Score interval', mark: <IntervalBar left="0%" width="100%" /> },
-  cut: {
-    label: 'Score below the axis',
-    mark: (
-      <span
-        className="absolute inset-y-0 left-1/2 -translate-x-1/2"
-        style={{ width: ARROWHEAD.width }}
-      >
-        <CutArrow />
-      </span>
-    ),
-  },
-  anchor: { label: 'Anchor', mark: <AnchorRule left="50%" /> },
 };
 
-export function ForestLegend({
-  marks,
-  className,
-  anchorScore,
-}: {
-  marks: LegendMark[];
-  className?: string;
-  anchorScore?: number;
-}) {
+export function ForestLegend({ marks, className }: { marks: LegendMark[]; className?: string }) {
   if (marks.length === 0) {
     return null;
   }
@@ -92,16 +62,14 @@ export function ForestLegend({
           <span aria-hidden="true" className="relative h-4 w-9 shrink-0">
             {legendKey[key].mark}
           </span>
-          {key === 'anchor' && anchorScore !== undefined
-            ? `Anchor, ${formatScore(anchorScore)}`
-            : legendKey[key].label}
+          {legendKey[key].label}
         </li>
       ))}
     </ul>
   );
 }
 
-export function Forest({ rows, domain, caption, anchorScore, large = false }: ForestProps) {
+export function Forest({ rows, domain, caption, large = false }: ForestProps) {
   return (
     <Table className="table-fixed">
       <caption className="sr-only">{caption}</caption>
@@ -115,7 +83,7 @@ export function Forest({ rows, domain, caption, anchorScore, large = false }: Fo
           <TableHead className="sr-only">System</TableHead>
           <TableHead className="h-6 p-0">
             <span className="sr-only">Point score axis</span>
-            <TrackAxis domain={domain} anchorScore={anchorScore} />
+            <TrackAxis domain={domain} />
           </TableHead>
           <TableHead className="sr-only">Score</TableHead>
         </TableRow>
@@ -130,7 +98,6 @@ export function Forest({ rows, domain, caption, anchorScore, large = false }: Fo
               <span className="sr-only">{scoreText(row)}</span>
               <ScoreTrack
                 domain={domain}
-                anchorScore={anchorScore}
                 estimate={
                   'estimate' in row ? { ...row.estimate, preliminary: row.preliminary } : undefined
                 }

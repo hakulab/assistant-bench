@@ -1,14 +1,9 @@
 /** How a table row's `ScoreTrack` draws its system, read from the classes that style each mark. */
 export interface TrackDrawing {
   dot: 'filled' | 'hollow' | 'none';
-  /** The sides of the axis where an arrowhead marks a score the axis cuts off. */
-  arrows: ('start' | 'end')[];
-  /** The dot's, the anchor rule's, and each gridline's positions on the axis, as `left` styles. */
+  /** The dot's and each gridline's positions on the axis, as `left` styles. */
   dotAt: string | null;
-  ruleAt: string | null;
   gridAt: string[];
-  /** The score interval's start and width on the axis, as `left` and `width` styles. */
-  interval: [string, string] | null;
 }
 
 export function trackDrawing(row: Element): TrackDrawing {
@@ -17,11 +12,7 @@ export function trackDrawing(row: Element): TrackDrawing {
     throw new Error(`the row "${row.textContent}" draws no score track`);
   }
 
-  const dot = track.querySelector<HTMLElement>('.rounded-full:not([data-slot="score-interval"])');
-  const interval = track.querySelector<HTMLElement>('[data-slot="score-interval"]');
-  const arrows = [...track.querySelectorAll('svg')].map((svg) =>
-    svg.classList.contains('left-0') ? 'start' : 'end',
-  );
+  const dot = track.querySelector<HTMLElement>('.rounded-full');
 
   return {
     dot:
@@ -32,12 +23,9 @@ export function trackDrawing(row: Element): TrackDrawing {
           : dot.classList.contains('bg-chart-series')
             ? 'filled'
             : 'none',
-    arrows,
     dotAt: dot?.style.left ?? null,
-    ruleAt: track.querySelector<HTMLElement>('.bg-chart-reference')?.style.left ?? null,
     gridAt: [...track.querySelectorAll<HTMLElement>('.bg-chart-grid')].map(
       (line) => line.style.left,
     ),
-    interval: interval && [interval.style.left, interval.style.width],
   };
 }

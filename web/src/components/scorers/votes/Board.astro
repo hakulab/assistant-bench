@@ -2,8 +2,9 @@
 import { VotesBoard } from '@/components/boards/VotesBoard';
 import { Forest, ForestLegend } from '@/components/site/Forest';
 import { note } from '@/components/site/PageParts';
-import { EMPTY_DOMAIN, legendMarks, unmeasuredRows } from '@/lib/forest';
+import { legendMarks, unmeasuredRows } from '@/lib/forest';
 import { boardLabels } from '@/lib/method';
+import { NET_DOMAIN } from '@/lib/ranking';
 import { boardPath, type VotesFamily, type VotesReport } from '@/lib/reports';
 
 interface Props {
@@ -26,10 +27,10 @@ const rows = round === undefined ? unmeasuredRows(config.systems, family.systemN
       client:visible
       caption={`${family.title} systems, none measured yet`}
       rows={rows}
-      domain={EMPTY_DOMAIN}
+      domain={NET_DOMAIN}
       large
     />
-    <ForestLegend marks={legendMarks(rows, EMPTY_DOMAIN)} />
+    <ForestLegend marks={legendMarks(rows)} />
   </div>
 ) : (
   <VotesBoard client:load base={boardPath(family)} round={round} labels={boardLabels(config)} />

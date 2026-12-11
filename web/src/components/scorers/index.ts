@@ -51,10 +51,7 @@ export const scorerViews = {
     Panel: VotesPanel,
     Method: VotesMethod,
     parts: votesParts,
-    marks: (family) => {
-      const { rows, domain, anchorScore } = panelForest(family);
-      return legendMarks(rows, domain, anchorScore);
-    },
+    marks: (family) => legendMarks(panelForest(family).rows),
     roundDetail: (family) => {
       const round = currentReport(family);
       return round ? formatCountOf(round.results.votes, 'vote') : null;

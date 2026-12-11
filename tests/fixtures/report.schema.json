@@ -17,7 +17,7 @@
     },
     "CategoryBoard": {
       "additionalProperties": false,
-      "description": "A category point fit in the overall anchor's connected component.",
+      "description": "A category point fit against the family's reference.",
       "properties": {
         "category": {
           "$ref": "#/$defs/Category"
@@ -65,6 +65,8 @@
           "type": "string"
         },
         "score": {
+          "maximum": 1,
+          "minimum": -1,
           "title": "Score",
           "type": "number"
         },
@@ -279,62 +281,6 @@
         "unreported"
       ],
       "type": "string"
-    },
-    "Cutoff": {
-      "additionalProperties": false,
-      "description": "The store watermark and eligible vote count recorded by an archived round.",
-      "properties": {
-        "id": {
-          "description": "The largest vote ID older than the undo window, or 0 when the store held none.",
-          "minimum": 0,
-          "title": "Id",
-          "type": "integer"
-        },
-        "votes": {
-          "description": "Votes old enough to count that no exclusion removed, before combining stores.",
-          "minimum": 0,
-          "title": "Votes",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "id",
-        "votes"
-      ],
-      "title": "Cutoff",
-      "type": "object"
-    },
-    "Cutoffs": {
-      "additionalProperties": false,
-      "description": "Each store's cutoff at closing, null when it contributed no cut.",
-      "properties": {
-        "production": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Cutoff"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "private": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Cutoff"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "production",
-        "private"
-      ],
-      "title": "Cutoffs",
-      "type": "object"
     },
     "Decision": {
       "additionalProperties": false,
@@ -687,7 +633,7 @@
     },
     "ScoreInterval": {
       "additionalProperties": false,
-      "description": "A score interval's bounds on the round's recorded score scale.",
+      "description": "A paired bootstrap interval for a prompt effect.",
       "properties": {
         "lower": {
           "title": "Lower",
@@ -739,78 +685,6 @@
         }
       ]
     },
-    "SplitDiagnostic": {
-      "additionalProperties": false,
-      "description": "Descriptive public-minus-held-out scores centered on the common field mean.",
-      "properties": {
-        "public_cases": {
-          "minimum": 0,
-          "title": "Public Cases",
-          "type": "integer"
-        },
-        "held_out_cases": {
-          "minimum": 0,
-          "title": "Held Out Cases",
-          "type": "integer"
-        },
-        "unavailable": {
-          "anyOf": [
-            {
-              "enum": [
-                "insufficient_cases",
-                "no_common_field",
-                "disconnected_field",
-                "unidentifiable_field",
-                "separated_fit"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Unavailable"
-        },
-        "scores": {
-          "items": {
-            "$ref": "#/$defs/SplitScoreDifference"
-          },
-          "title": "Scores",
-          "type": "array"
-        }
-      },
-      "required": [
-        "public_cases",
-        "held_out_cases",
-        "unavailable",
-        "scores"
-      ],
-      "title": "SplitDiagnostic",
-      "type": "object"
-    },
-    "SplitScoreDifference": {
-      "additionalProperties": false,
-      "properties": {
-        "system": {
-          "title": "System",
-          "type": "string"
-        },
-        "difference": {
-          "title": "Difference",
-          "type": "number"
-        },
-        "interval": {
-          "$ref": "#/$defs/ScoreInterval"
-        }
-      },
-      "required": [
-        "system",
-        "difference",
-        "interval"
-      ],
-      "title": "SplitScoreDifference",
-      "type": "object"
-    },
     "Standing": {
       "additionalProperties": false,
       "properties": {
@@ -819,20 +693,11 @@
           "type": "string"
         },
         "score": {
-          "description": "Point estimate on the round's recorded score scale.",
+          "description": "Expected net points per comparison against the family's reference.",
+          "maximum": 1,
+          "minimum": -1,
           "title": "Score",
           "type": "number"
-        },
-        "interval": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ScoreInterval"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The case-clustered interval at `method.interval_level`, null below two cases\nor when the round's comparisons are separated."
         },
         "rank": {
           "description": "Competition rank of the point score.",
@@ -941,7 +806,6 @@
       "required": [
         "system",
         "score",
-        "interval",
         "rank",
         "votes",
         "decisive_votes",
@@ -1132,51 +996,9 @@
       "title": "TestsStanding",
       "type": "object"
     },
-    "VotesMethod": {
-      "additionalProperties": false,
-      "properties": {
-        "l2_penalty": {
-          "description": "Penalty on system logits, excluding the sided intercept.",
-          "exclusiveMinimum": 0,
-          "title": "L2 Penalty",
-          "type": "number"
-        },
-        "points_per_logit": {
-          "exclusiveMinimum": 0,
-          "title": "Points Per Logit",
-          "type": "number"
-        },
-        "anchor_score": {
-          "title": "Anchor Score",
-          "type": "number"
-        },
-        "actor_cap": {
-          "description": "Each of an actor's `n` eligible choices weighs `min(1, actor_cap / n)`.",
-          "exclusiveMinimum": 0,
-          "title": "Actor Cap",
-          "type": "integer"
-        },
-        "interval_level": {
-          "description": "Coverage of the case-clustered score intervals, whose complement is the\nleader test's size.",
-          "exclusiveMaximum": 1,
-          "exclusiveMinimum": 0,
-          "title": "Interval Level",
-          "type": "number"
-        }
-      },
-      "required": [
-        "l2_penalty",
-        "points_per_logit",
-        "anchor_score",
-        "actor_cap",
-        "interval_level"
-      ],
-      "title": "VotesMethod",
-      "type": "object"
-    },
     "VotesResults": {
       "additionalProperties": false,
-      "description": "Point estimates, their intervals and leader decision, and diagnostics.",
+      "description": "Expected net point estimates and vote aggregates.",
       "properties": {
         "scorer": {
           "const": "votes",
@@ -1184,50 +1006,15 @@
           "type": "string"
         },
         "method": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/VotesMethod"
-            },
-            {
-              "$ref": "#/$defs/ExpectedNetMethod"
-            }
-          ],
-          "title": "Method"
-        },
-        "rules": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/VotesRules"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "cutoffs": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Cutoffs"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/ExpectedNetMethod"
         },
         "reference": {
           "description": "Configured reference, whether or not comparisons connect it.",
           "title": "Reference",
           "type": "string"
         },
-        "anchor": {
-          "description": "The configured reference, or the substitute anchor in an archived Elo round.",
-          "title": "Anchor",
-          "type": "string"
-        },
         "cases": {
-          "description": "Cases in the evaluation, limited to the ranked component for archived Elo.",
+          "description": "Cases in the evaluation.",
           "minimum": 0,
           "title": "Cases",
           "type": "integer"
@@ -1269,17 +1056,6 @@
           "title": "Unranked",
           "type": "array"
         },
-        "decision": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Decision"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The top score and the systems a clustered Wald test cannot separate from it,\nnull without intervals."
-        },
         "head_to_head": {
           "items": {
             "$ref": "#/$defs/HeadToHead"
@@ -1293,48 +1069,12 @@
           },
           "title": "Categories",
           "type": "array"
-        },
-        "length": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Score points per length-difference standard deviation, if identifiable.",
-          "title": "Length"
-        },
-        "split_half_tau": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Order agreement between alternating eligible votes, when measurable.",
-          "title": "Split Half Tau"
-        },
-        "public_held_out": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SplitDiagnostic"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         }
       },
       "required": [
         "scorer",
         "method",
         "reference",
-        "anchor",
         "cases",
         "votes",
         "effective_votes",
@@ -1342,29 +1082,10 @@
         "voters",
         "standings",
         "unranked",
-        "decision",
         "head_to_head",
-        "categories",
-        "length",
-        "split_half_tau"
+        "categories"
       ],
       "title": "VotesResults",
-      "type": "object"
-    },
-    "VotesRules": {
-      "additionalProperties": false,
-      "properties": {
-        "preliminary_half_width": {
-          "description": "Score interval half-width above which a standing is preliminary.",
-          "exclusiveMinimum": 0,
-          "title": "Preliminary Half Width",
-          "type": "number"
-        }
-      },
-      "required": [
-        "preliminary_half_width"
-      ],
-      "title": "VotesRules",
       "type": "object"
     }
   },

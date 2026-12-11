@@ -30,7 +30,7 @@ import RoundPage from '@/pages/[aspect]/[board]/rounds/[round].astro';
 import NotFoundPage from '@/pages/404.astro';
 import HomePage from '@/pages/index.astro';
 import MethodologyPage from '@/pages/methodology.astro';
-import { FIXTURE_NAMES, netReport, readReport, shownSlugs, visitIslandProps } from '@/test/fixture';
+import { FIXTURE_NAMES, readReport, shownSlugs, visitIslandProps } from '@/test/fixture';
 
 const listed = vi.hoisted(() => ({ families: [] as Family[] }));
 vi.mock(import('@/lib/reports'), async (importOriginal) => ({
@@ -64,7 +64,7 @@ async function family(): Promise<VotesFamily> {
   earlier.round = '2026-10-07';
   earlier.closed_at = '2026-10-07T18:00:00Z';
   for (const standing of earlier.results.standings) {
-    standing.score = 900;
+    standing.score = -0.32;
   }
   for (const report of [earlier, latest]) {
     for (const metadata of Object.values(report.systems)) {
@@ -217,9 +217,9 @@ describe('family page', () => {
       'ranked from votes',
     ]);
     expect(new JSDOM(html).window.document.querySelector('dl dd')?.textContent).toBe(
-      '315 from 7 voters on 30 cases, 42 left out',
+      '315 from 7 voters · 30 cases, 42 left out',
     );
-    expect(text(html)).toContain('1 Acme Pro Preliminary 1,068 1,002–1,134 98');
+    expect(text(html)).toContain('1 Acme Pro Preliminary 6 98');
   });
 
   test('lists every system with no votes before the first round closes', async () => {
@@ -346,11 +346,11 @@ describe('methodology page', () => {
     expect(stepHints(html)).toEqual([]);
   });
 
-  test('shows net points and explains the scope of archived intervals', async () => {
+  test('shows example net points on the methodology page', async () => {
     const html = await render(MethodologyPage, {});
 
     expect(text(html)).toContain(
-      "Each score's interval covers new cases like the round's, judged by the same voters, and does not extend to new voters.",
+      'Net scores are preliminary point estimates. Systems stay unranked until their comparisons support an estimate against the reference.',
     );
     expect(islandHints(html, 'Forest')).toEqual(['42', '9', '−61', 'no votes']);
   });
@@ -365,12 +365,10 @@ describe('methodology page', () => {
       [...row.querySelectorAll('td')].map((cell) => cell.textContent),
     );
     expect(rows).toEqual(
-      [
-        terms.failedTests,
-        terms.passRateInterval,
-        terms.solutionCostLatency,
-        terms.diffLengthBias,
-      ].map((term) => [term.term, term.definition]),
+      [terms.failedTests, terms.passRateInterval, terms.solutionCostLatency].map((term) => [
+        term.term,
+        term.definition,
+      ]),
     );
   });
 });
@@ -417,23 +415,22 @@ describe('family panel', () => {
     const html = await render(FamilyPanel, { family: await family() });
 
     expect(text(html)).toContain('Votes: Round 2026-10-21 · 315 votes');
-    expect(text(html)).toContain('Acme Pro 1,068');
+    expect(text(html)).toContain('Acme Pro 6');
   });
 
   test('labels a measured family panel with its net score units', async () => {
     const arena = await family();
-    arena.rounds[1] = netReport(arena.rounds[1]);
 
     const html = await render(FamilyPanel, { family: arena });
 
     expect(text(html)).toContain(`${arena.title} net points per 100 comparisons`);
-    expect(islandHints(html, 'Forest')).toContain('42');
+    expect(islandHints(html, 'Forest')).toContain('6');
   });
 
   test("gives each row's point score a hint", async () => {
     const html = await render(FamilyPanel, { family: await family() });
 
-    expect(islandHints(html, 'Forest')).toContain('1,068');
+    expect(islandHints(html, 'Forest')).toContain('6');
   });
 
   test('keeps only the report\x27s unranked systems after the round', async () => {
@@ -482,28 +479,14 @@ describe('family panel', () => {
 });
 
 describe('system page', () => {
-  test('uses net units in the current standing and preserves the earlier Elo score', async () => {
+  test('uses net units in the current standing and rounds table', async () => {
     const arena = await family();
-    arena.rounds[1] = netReport(arena.rounds[1]);
 
     const html = await render(SystemPage, { family: arena, system: 'acme-pro', boards: [] });
 
-    expect(headerStats(html)[0]).toBe('Net points per 100 42');
+    expect(headerStats(html)[0]).toBe('Net points per 100 6');
     expect(text(html)).toContain('Each vote counts once.');
-    expect(text(html)).toContain('42 net / 100');
-    expect(text(html)).toContain('900');
-  });
-
-  test("renders win rates under each voter's weight", async () => {
-    const html = await render(SystemPage, {
-      family: await family(),
-      system: 'acme-large',
-      boards: [],
-    });
-
-    expect(text(html)).toContain("Counts show raw votes, while win rates use each voter's weight.");
-    expect(text(html)).toContain('65%');
-    expect(text(html)).not.toContain('68%');
+    expect(text(html)).toContain('6 net / 100');
   });
 
   test('renders closed labels after runnable entries retire or change their names', async () => {
@@ -546,9 +529,9 @@ describe('system page', () => {
       boards: [],
     });
 
-    expect(text(html)).toContain('Writing Arena Writing Acme Pro Preliminary Score');
+    expect(text(html)).toContain('Writing Arena Writing Acme Pro Preliminary Net points per 100');
     expect(headerStats(html)).toEqual([
-      'Score 1,068 (1,002–1,134)',
+      'Net points per 100 6',
       'Rank 1',
       'Votes 98 (82 decisive)',
       'Round 2026-10-21',
@@ -577,10 +560,10 @@ describe('system page', () => {
     expect(islandHints(html, 'RoundsTable')).toEqual([
       '2026-10-21',
       'Preliminary',
-      '1,068',
+      '6 net / 100',
       '2026-10-07',
       'Preliminary',
-      '900',
+      '−32 net / 100',
     ]);
   });
 
@@ -669,26 +652,6 @@ describe('system page', () => {
     expect(document.querySelector('[role="img"][aria-label="Latency"]')).not.toBeNull();
   });
 
-  test.each([
-    ['marks a round whose anchor differs from the reference', 'acme-pro', ['2026-10-07']],
-    ['leaves every round unmarked when its anchor is the reference', 'acme-large', []],
-  ])('%s', async (_, earlierAnchor, marked) => {
-    const arena = await family();
-    const earlier = arena.rounds[0].results;
-    earlier.anchor = earlierAnchor;
-
-    const html = await render(SystemPage, {
-      family: arena,
-      system: 'acme-pro',
-      boards: [],
-    });
-
-    expect(text(html)).toContain('Round Score Votes');
-    expect(
-      ['2026-10-07', '2026-10-21'].filter((round) => text(html).includes(`${round} Anchor`)),
-    ).toEqual(marked);
-  });
-
   test('leaves out the head-to-head chart for a system without votes', async () => {
     const html = await render(SystemPage, {
       family: await family(),
@@ -697,7 +660,7 @@ describe('system page', () => {
     });
 
     expect(headerStats(html).slice(0, 3)).toEqual([
-      'Score 346 (249–443)',
+      'Net points per 100 −99',
       'Rank 6',
       'Votes 0 (0 decisive)',
     ]);

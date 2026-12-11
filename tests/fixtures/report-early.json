@@ -39,24 +39,10 @@
   "results": {
     "scorer": "votes",
     "method": {
-      "l2_penalty": 0.01,
-      "points_per_logit": 173.71779276130073,
-      "anchor_score": 1000.0,
-      "actor_cap": 100,
-      "interval_level": 0.95
-    },
-    "rules": {
-      "preliminary_half_width": 50.0
-    },
-    "cutoffs": {
-      "production": {
-        "id": 33,
-        "votes": 33
-      },
-      "private": null
+      "kind": "expected_net",
+      "l2_penalty": 0.01
     },
     "reference": "acme-large",
-    "anchor": "acme-large",
     "cases": 30,
     "votes": 33,
     "effective_votes": 33.0,
@@ -65,11 +51,7 @@
     "standings": [
       {
         "system": "acme-pro",
-        "score": 1183.0751151967304,
-        "interval": {
-          "lower": 1037.0717678393912,
-          "upper": 1329.0784625540696
-        },
+        "score": 0.28901455255608477,
         "rank": 1,
         "votes": 11,
         "decisive_votes": 8,
@@ -99,48 +81,9 @@
         }
       },
       {
-        "system": "acme-small",
-        "score": 1068.052185161281,
-        "interval": {
-          "lower": 951.0755312319418,
-          "upper": 1185.02883909062
-        },
-        "rank": 2,
-        "votes": 12,
-        "decisive_votes": 6,
-        "both_bad_rate": 0.3333333333333333,
-        "gate_failure_rate": 0.016666666666666666,
-        "pass_rate": null,
-        "mean_cost_usd": 0.009195333333333333,
-        "cost_gap": null,
-        "output_tokens": {
-          "p10": 145.0,
-          "p50": 413.0,
-          "p90": 764.8
-        },
-        "latency_sec": {
-          "p10": 5.000667139112841,
-          "p50": 23.43129221058306,
-          "p90": 36.5976454242129
-        },
-        "defects": {
-          "scope": 2,
-          "facts": 0,
-          "clarity": 0,
-          "tone": 0,
-          "mechanics": 1,
-          "formulaic": 0,
-          "length": 1
-        }
-      },
-      {
         "system": "acme-flash",
-        "score": 1054.235938163578,
-        "interval": {
-          "lower": 905.2660037833102,
-          "upper": 1203.205872543846
-        },
-        "rank": 3,
+        "score": 0.027953067137427012,
+        "rank": 2,
         "votes": 13,
         "decisive_votes": 9,
         "both_bad_rate": 0.15384615384615385,
@@ -169,48 +112,9 @@
         }
       },
       {
-        "system": "acme-large",
-        "score": 1000.0,
-        "interval": {
-          "lower": 833.8432916242189,
-          "upper": 1166.1567083757811
-        },
-        "rank": 4,
-        "votes": 6,
-        "decisive_votes": 5,
-        "both_bad_rate": 0.16666666666666666,
-        "gate_failure_rate": 0.05,
-        "pass_rate": null,
-        "mean_cost_usd": 0.004385333333333334,
-        "cost_gap": null,
-        "output_tokens": {
-          "p10": 163.8,
-          "p50": 422.0,
-          "p90": 748.4
-        },
-        "latency_sec": {
-          "p10": 6.136335394830338,
-          "p50": 17.56367775849482,
-          "p90": 31.165036678283254
-        },
-        "defects": {
-          "scope": 0,
-          "facts": 0,
-          "clarity": 0,
-          "tone": 0,
-          "mechanics": 0,
-          "formulaic": 0,
-          "length": 0
-        }
-      },
-      {
         "system": "acme-mini",
-        "score": 990.000674529062,
-        "interval": {
-          "lower": 855.2061626837129,
-          "upper": 1124.795186374411
-        },
-        "rank": 5,
+        "score": -0.06951598026127533,
+        "rank": 3,
         "votes": 16,
         "decisive_votes": 14,
         "both_bad_rate": 0.0,
@@ -239,12 +143,70 @@
         }
       },
       {
-        "system": "acme-tiny",
-        "score": 432.0795850773063,
-        "interval": {
-          "lower": 337.6476366108999,
-          "upper": 526.5115335437127
+        "system": "acme-small",
+        "score": -0.09049308558843751,
+        "rank": 4,
+        "votes": 12,
+        "decisive_votes": 6,
+        "both_bad_rate": 0.3333333333333333,
+        "gate_failure_rate": 0.016666666666666666,
+        "pass_rate": null,
+        "mean_cost_usd": 0.009195333333333333,
+        "cost_gap": null,
+        "output_tokens": {
+          "p10": 145.0,
+          "p50": 413.0,
+          "p90": 764.8
         },
+        "latency_sec": {
+          "p10": 5.000667139112841,
+          "p50": 23.43129221058306,
+          "p90": 36.5976454242129
+        },
+        "defects": {
+          "scope": 2,
+          "facts": 0,
+          "clarity": 0,
+          "tone": 0,
+          "mechanics": 1,
+          "formulaic": 0,
+          "length": 1
+        }
+      },
+      {
+        "system": "acme-large",
+        "score": -0.10371408334395008,
+        "rank": 5,
+        "votes": 6,
+        "decisive_votes": 5,
+        "both_bad_rate": 0.16666666666666666,
+        "gate_failure_rate": 0.05,
+        "pass_rate": null,
+        "mean_cost_usd": 0.004385333333333334,
+        "cost_gap": null,
+        "output_tokens": {
+          "p10": 163.8,
+          "p50": 422.0,
+          "p90": 748.4
+        },
+        "latency_sec": {
+          "p10": 6.136335394830338,
+          "p50": 17.56367775849482,
+          "p90": 31.165036678283254
+        },
+        "defects": {
+          "scope": 0,
+          "facts": 0,
+          "clarity": 0,
+          "tone": 0,
+          "mechanics": 0,
+          "formulaic": 0,
+          "length": 0
+        }
+      },
+      {
+        "system": "acme-tiny",
+        "score": -0.980275979408745,
         "rank": 6,
         "votes": 0,
         "decisive_votes": 0,
@@ -278,15 +240,6 @@
       "acme-edge",
       "acme-nano"
     ],
-    "decision": {
-      "leader": "acme-pro",
-      "tied": [
-        "acme-small",
-        "acme-flash",
-        "acme-large",
-        "acme-mini"
-      ]
-    },
     "head_to_head": [
       {
         "system": "acme-edge",
@@ -296,7 +249,7 @@
         "losses": 1,
         "ties": 0,
         "both_bad": 1,
-        "win_rate": 0.625
+        "win_rate": 0.5
       },
       {
         "system": "acme-flash",
@@ -306,7 +259,7 @@
         "losses": 0,
         "ties": 0,
         "both_bad": 1,
-        "win_rate": 0.5
+        "win_rate": 0.0
       },
       {
         "system": "acme-flash",
@@ -336,7 +289,7 @@
         "losses": 1,
         "ties": 1,
         "both_bad": 1,
-        "win_rate": 0.6
+        "win_rate": 0.5
       },
       {
         "system": "acme-large",
@@ -346,7 +299,7 @@
         "losses": 0,
         "ties": 0,
         "both_bad": 1,
-        "win_rate": 0.5
+        "win_rate": 0.0
       },
       {
         "system": "acme-large",
@@ -416,7 +369,7 @@
         "losses": 2,
         "ties": 0,
         "both_bad": 1,
-        "win_rate": 0.375
+        "win_rate": 0.25
       },
       {
         "system": "acme-pro",
@@ -456,7 +409,7 @@
         "losses": 1,
         "ties": 0,
         "both_bad": 3,
-        "win_rate": 0.375
+        "win_rate": 0.0
       },
       {
         "system": "acme-small",
@@ -466,7 +419,7 @@
         "losses": 2,
         "ties": 1,
         "both_bad": 1,
-        "win_rate": 0.4
+        "win_rate": 0.3
       },
       {
         "system": "acme-small",
@@ -486,7 +439,7 @@
         "losses": 0,
         "ties": 0,
         "both_bad": 3,
-        "win_rate": 0.625
+        "win_rate": 0.25
       }
     ],
     "categories": [
@@ -497,32 +450,32 @@
         "standings": [
           {
             "system": "acme-flash",
-            "score": 867.7465347178716,
+            "score": -0.924591049823278,
             "votes": 3
           },
           {
             "system": "acme-large",
-            "score": 1000.0,
+            "score": -0.9429701180764427,
             "votes": 1
           },
           {
             "system": "acme-mini",
-            "score": 587.3725503648968,
+            "score": 0.6029689388670969,
             "votes": 6
           },
           {
             "system": "acme-pro",
-            "score": 537.0317394291337,
+            "score": -0.9082196159938435,
             "votes": 5
           },
           {
             "system": "acme-small",
-            "score": 499.9839714603507,
+            "score": -0.9981346398063977,
             "votes": 5
           },
           {
             "system": "acme-tiny",
-            "score": -462.5721275674391,
+            "score": -0.9991653949389635,
             "votes": 0
           }
         ],
@@ -538,32 +491,32 @@
         "standings": [
           {
             "system": "acme-flash",
-            "score": 877.2080073531394,
+            "score": -0.3437970447331343,
             "votes": 6
           },
           {
             "system": "acme-large",
-            "score": 1000.0,
+            "score": -0.0036527419854122762,
             "votes": 4
           },
           {
             "system": "acme-mini",
-            "score": 931.9471383905855,
+            "score": -0.18086991980420802,
             "votes": 4
           },
           {
             "system": "acme-pro",
-            "score": 1089.923509464595,
+            "score": 0.22757970914049871,
             "votes": 3
           },
           {
             "system": "acme-small",
-            "score": 857.5420048505097,
+            "score": -0.39712026004931356,
             "votes": 3
           },
           {
             "system": "acme-tiny",
-            "score": 434.98523778648735,
+            "score": -0.9637892329189013,
             "votes": 0
           }
         ],
@@ -576,45 +529,37 @@
         "standings": [
           {
             "system": "acme-flash",
-            "score": 1254.056836391901,
+            "score": 0.603373054336549,
             "votes": 4
           },
           {
             "system": "acme-large",
-            "score": 1000.0,
+            "score": -0.08130859475062492,
             "votes": 1
           },
           {
             "system": "acme-mini",
-            "score": 1033.0937648771785,
+            "score": 0.061126930600064286,
             "votes": 6
           },
           {
             "system": "acme-pro",
-            "score": 1506.5814892695057,
+            "score": 0.7205297217720705,
             "votes": 3
           },
           {
             "system": "acme-small",
-            "score": 1668.631568772847,
+            "score": 0.808291120954369,
             "votes": 4
           },
           {
             "system": "acme-tiny",
-            "score": 540.0584521155648,
+            "score": -0.9931530268957957,
             "votes": 0
           }
         ],
         "unranked": []
       }
-    ],
-    "length": 54.45895211522354,
-    "split_half_tau": 0.19999999999999998,
-    "public_held_out": {
-      "public_cases": 30,
-      "held_out_cases": 0,
-      "unavailable": "no_common_field",
-      "scores": []
-    }
+    ]
   }
 }

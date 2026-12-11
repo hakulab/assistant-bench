@@ -24,7 +24,7 @@ export function KeptTail({ text }: { text: string }) {
   );
 }
 
-export const statusIcons = { preliminary: Hourglass, anchor: Anchor } satisfies Partial<
+export const statusIcons = { preliminary: Hourglass, reference: Anchor } satisfies Partial<
   Record<keyof typeof terms, LucideIcon>
 >;
 
@@ -66,7 +66,7 @@ export function Hint({ term, side, children }: { term: Term; side?: Side; childr
   );
 }
 
-/** `compact` keeps the preliminary mark to its icon, like the anchor's, where space is short. */
+/** `compact` keeps the preliminary mark to its icon, like the reference's, where space is short. */
 export function StatusMark({
   status,
   term = terms[status],

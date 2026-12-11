@@ -1,24 +1,10 @@
 import type { FamilyConfig, Scorer, VotesConfig } from '@/lib/family';
-import {
-  formatCount,
-  formatCountOf,
-  formatPenalty,
-  formatPercent,
-  formatScore,
-} from '@/lib/format';
+import { formatCount, formatPenalty } from '@/lib/format';
 import { terms, type Term } from '@/lib/glossary';
-import { isNetMethod } from '@/lib/ranking';
-import type { VotesMethod, VotesRules } from '@/lib/report';
+import type { ExpectedNetMethod } from '@/lib/report';
 
-export function roundMethod(method: VotesMethod, rules?: VotesRules | null): string {
-  if (isNetMethod(method)) {
-    return `Expected net points per 100 comparisons against the recorded reference. Wins earn +1, losses earn −1, ties earn 0, and both-bad outcomes cost each side 1 point. Each vote counts once. The preference and joint rejection fits use an L2 penalty of ${formatPenalty(method.l2_penalty)}.`;
-  }
-  if (!rules) {
-    throw new Error('Elo rounds require rules');
-  }
-
-  return `Bradley-Terry, L2 penalty ${formatPenalty(method.l2_penalty)}, ${formatScore(method.points_per_logit)} points per logit, anchor ${formatScore(method.anchor_score)}. Each voter contributes at most ${formatCountOf(method.actor_cap, 'vote')} of weight per family, shared equally across their votes. Settled output pairs share each case's weight. Score intervals cover ${formatPercent(method.interval_level)} with the votes on one case counted as one draw, and a score is preliminary while its interval is wider than ±${formatScore(rules.preliminary_half_width)} points.`;
+export function roundMethod(method: ExpectedNetMethod): string {
+  return `Expected net points per 100 comparisons against the recorded reference. Wins earn +1, losses earn −1, ties earn 0, and both-bad outcomes cost each side 1 point. Each vote counts once. The preference and joint rejection fits use an L2 penalty of ${formatPenalty(method.l2_penalty)}.`;
 }
 
 /** One stage of how a scorer turns outputs into a board, as the method strip draws it. */
@@ -96,7 +82,6 @@ export interface BoardLabels {
   /** One output, as cost labels such as "Cost / output" name it. */
   unit: 'output' | 'solution' | 'page';
   gateFailures: Term;
-  lengthBias: Term;
   /** The system page's section on output tokens and latency, and the note under its title. */
   usage: { title: string; note: string };
 }
@@ -128,7 +113,6 @@ const cases: Omit<RenderView, 'run'> = {
   labels: {
     unit: 'output',
     gateFailures: terms.gateFailures,
-    lengthBias: terms.lengthBias,
     usage: { title: 'Output length and latency', note: `${range}.` },
   },
 };
@@ -168,7 +152,6 @@ const renders: Record<VotesConfig['render'], RenderView> = {
     labels: {
       unit: 'solution',
       gateFailures: terms.failedTests,
-      lengthBias: terms.diffLengthBias,
       usage: {
         title: 'Output tokens and latency',
         note: `${range}, where latency spans the agent's whole run.`,

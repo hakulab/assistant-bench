@@ -1,17 +1,9 @@
 import { cn } from 'cn';
 
-import {
-  ARROWHEAD,
-  axisIntervals,
-  clip,
-  forestTicks,
-  onAxis,
-  sparseTicks,
-  type Estimate,
-} from '@/lib/forest';
+import { axisIntervals, forestTicks, sparseTicks, type Estimate } from '@/lib/forest';
 import { formatScore } from '@/lib/format';
 
-/** A placed system's point score and interval, the point drawn hollow while preliminary. */
+/** A placed system's point score, drawn hollow while preliminary. */
 interface TrackScore extends Estimate {
   preliminary: boolean;
 }
@@ -66,51 +58,13 @@ export function ScoreDot({ preliminary, left }: { preliminary: boolean; left: st
   );
 }
 
-/** A score interval from `left` over `width` of a positioned parent. */
-export function IntervalBar({ left, width }: { left: string; width: string }) {
-  return (
-    <span
-      data-slot="score-interval"
-      className={cn(middle, 'h-0.5 rounded-full bg-chart-series')}
-      style={{ left, width }}
-    />
-  );
-}
-
-/** The arrowhead for a score the axis cuts off, with its tip at the left of a positioned parent. */
-export function CutArrow() {
-  const { width, height } = ARROWHEAD;
-
-  return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      width={width}
-      height={height}
-      className={cn(middle, 'left-0 fill-chart-series')}
-    >
-      <path d={`M${width} 0 0 ${height / 2}l${width} ${height / 2}z`} />
-    </svg>
-  );
-}
-
-/** The rule at the anchor score, at `left` within a positioned parent. */
-export function AnchorRule({ left }: { left: string }) {
-  return <span className={cn(rule, 'bg-chart-reference')} style={{ left }} />;
-}
-
 /**
- * The score labels above a column of tracks on `domain`, keeping only the ends and an anchor
- * label where the column is too narrow for every tick's label.
+ * The score labels above a column of tracks on `domain`, keeping only the ends where the column is
+ * too narrow for every tick's label.
  */
-export function TrackAxis({
-  domain,
-  anchorScore,
-}: {
-  domain: [number, number];
-  anchorScore?: number;
-}) {
+export function TrackAxis({ domain }: { domain: [number, number] }) {
   const ticks = forestTicks(domain);
-  const sparse = new Set(sparseTicks(domain, anchorScore));
+  const sparse = new Set(sparseTicks(domain));
   const intervals = axisIntervals(domain);
   const at = position(domain);
 
@@ -135,41 +89,24 @@ export function TrackAxis({
 }
 
 /**
- * One system's score on a shared axis, with the axis gridlines and the anchor rule, filling a
- * positioned parent so that the rules of stacked rows join. A system without `estimate` leaves the
- * track empty.
+ * One system's score on a shared axis with the axis gridlines, filling a positioned parent so that
+ * the rules of stacked rows join. A system without `estimate` leaves the track empty.
  */
 export function ScoreTrack({
   domain,
-  anchorScore,
   estimate,
 }: {
   domain: [number, number];
-  anchorScore?: number;
   estimate?: TrackScore;
 }) {
   const at = position(domain);
-  const clipped = estimate && { ...clip(estimate, domain), preliminary: estimate.preliminary };
-  const range = clipped?.range;
 
   return (
     <span aria-hidden="true" data-slot="score-track" className={extent}>
       {forestTicks(domain).map((tick) => (
         <span key={tick} className={cn(rule, 'bg-chart-grid')} style={{ left: at(tick) }} />
       ))}
-      {onAxis(domain, anchorScore) && <AnchorRule left={at(anchorScore)} />}
-      {range && (
-        <IntervalBar
-          left={at(range[0])}
-          width={`${(share(domain, range[1]) - share(domain, range[0])).toFixed(2)}%`}
-        />
-      )}
-      {clipped &&
-        (clipped.offScale ? (
-          <CutArrow />
-        ) : (
-          <ScoreDot preliminary={clipped.preliminary} left={at(clipped.score)} />
-        ))}
+      {estimate && <ScoreDot preliminary={estimate.preliminary} left={at(estimate.score)} />}
     </span>
   );
 }

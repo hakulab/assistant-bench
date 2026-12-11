@@ -1,31 +1,16 @@
 import * as Plot from '@observablehq/plot';
 import { useCallback } from 'react';
 
-import {
-  grid,
-  HALO,
-  LABEL_GAP,
-  labelMargin,
-  referenceRule,
-  tip,
-} from '@/components/charts/chart-marks';
+import { grid, HALO, LABEL_GAP, labelMargin, tip } from '@/components/charts/chart-marks';
 import { PlotFigure, type PlotFrame } from '@/components/charts/PlotFigure';
-import {
-  ARROWHEAD,
-  clip,
-  forestTicks,
-  labelledTicks,
-  onAxis,
-  unplacedText,
-  type Clipped,
-} from '@/lib/forest';
+import { forestTicks, labelledTicks, unplacedText } from '@/lib/forest';
 import { formatCountOf, formatScore } from '@/lib/format';
 import type { CategoryStanding } from '@/lib/report';
 
 interface ForestDatum {
   y: string;
   score: number;
-  clipped: Clipped;
+  refit: CategoryStanding;
 }
 
 export interface ForestPlotRow {
@@ -41,7 +26,6 @@ interface ForestPlotProps {
   unranked?: string[];
   /** Shared across category plots so their points use the same scale. */
   domain: [number, number];
-  anchorScore?: number;
   /** Names the chart, unless an enclosing figure's caption already does. */
   label?: string;
 }
@@ -50,54 +34,18 @@ const SERIES = 'var(--chart-series)';
 const SURFACE = 'var(--background)';
 const ROW_HEIGHT = 30;
 /** Room between the plot's left edge and the axis start, where a dot at the start overhangs. */
-const ARROW_INSET = 8;
+const DOT_INSET = 8;
 
-/** `ARROWHEAD` as a d3 symbol, with its tip at the dot's position. */
-const arrowhead = {
-  draw(context: Pick<CanvasPath, 'moveTo' | 'lineTo' | 'closePath'>) {
-    const { width, height } = ARROWHEAD;
-    context.moveTo(0, 0);
-    context.lineTo(width, -height / 2);
-    context.lineTo(width, height / 2);
-    context.closePath();
-  },
-};
-
-/** Hollow points mark preliminary coverage. A clipped point keeps an arrowhead. */
-function forestMarks(data: ForestDatum[], [start]: [number, number]): Plot.Markish[] {
-  return [
-    Plot.dot(
-      data.filter((datum) => datum.clipped.offScale),
-      { x: start, y: 'y', symbol: arrowhead, fill: SERIES },
-    ),
-    Plot.dot(
-      data.filter((datum) => !datum.clipped.offScale),
-      {
-        x: (datum: ForestDatum) => datum.clipped.score,
-        y: 'y',
-        r: 6,
-        fill: SURFACE,
-        stroke: SERIES,
-        strokeWidth: 2,
-      },
-    ),
-  ];
-}
-
-/** Keeps a clipped point's actual value visible on plots without a score column. */
-function offScaleLabels(data: ForestDatum[]): Plot.Markish {
-  return Plot.text(
-    data.filter((datum) => datum.clipped.offScale),
-    {
-      x: (datum: ForestDatum) => datum.clipped.score,
-      y: 'y',
-      text: (datum: ForestDatum) => formatScore(datum.score),
-      dx: ARROWHEAD.width + 4,
-      textAnchor: 'start',
-      fill: 'var(--muted-foreground)',
-      ...HALO,
-    },
-  );
+/** Hollow points mark preliminary coverage. */
+function forestMarks(data: ForestDatum[]): Plot.Markish {
+  return Plot.dot(data, {
+    x: 'score',
+    y: 'y',
+    r: 6,
+    fill: SURFACE,
+    stroke: SERIES,
+    strokeWidth: 2,
+  });
 }
 
 /** Says at the axis start why a row has no point. */
@@ -119,13 +67,12 @@ function unplacedLabels(
 export const forestPlotHeight = (labels: string[]) => labels.length * ROW_HEIGHT + 36;
 
 export function forestPlotOptions(
-  { rows, labels, unranked = [], domain, anchorScore }: ForestPlotProps,
+  { rows, labels, unranked = [], domain }: ForestPlotProps,
   { width, measure }: PlotFrame,
 ): Plot.PlotOptions {
-  const data = rows.map(({ label, refit }): ForestDatum & { refit: CategoryStanding } => ({
+  const data = rows.map(({ label, refit }): ForestDatum => ({
     y: label,
     score: refit.score,
-    clipped: clip(refit, domain),
     refit,
   }));
 
@@ -139,7 +86,7 @@ export function forestPlotOptions(
 
   const marginLeft = labelMargin(labels, measure);
   const ticks = forestTicks(domain);
-  const labelled = new Set(labelledTicks(domain, width - marginLeft - ARROW_INSET, anchorScore));
+  const labelled = new Set(labelledTicks(domain, width - marginLeft - DOT_INSET));
 
   return {
     marginLeft,
@@ -149,23 +96,21 @@ export function forestPlotOptions(
       domain,
       ticks,
       tickFormat: (tick: number) => (labelled.has(tick) ? formatScore(tick) : ''),
-      insetLeft: ARROW_INSET,
+      insetLeft: DOT_INSET,
       label: null,
     },
     y: { domain: labels, label: null, tickSize: 0, tickPadding: LABEL_GAP },
     color: { type: 'identity' },
     marks: [
       grid('x', ticks),
-      onAxis(domain, anchorScore) ? referenceRule(anchorScore) : null,
-      forestMarks(data, domain),
-      offScaleLabels(data),
+      forestMarks(data),
       unplacedLabels(empty, domain),
       tip(
         data,
         Plot.pointerY({
-          x: (datum: (typeof data)[number]) => datum.clipped.score,
+          x: 'score',
           y: 'y',
-          title: ({ y, refit }: (typeof data)[number]) =>
+          title: ({ y, refit }: ForestDatum) =>
             `${y}\n${formatScore(refit.score)}\n${formatCountOf(refit.votes, 'vote')}`,
         }),
       ),
@@ -173,21 +118,11 @@ export function forestPlotOptions(
   };
 }
 
-/**
- * One forest plot of category refits, labelled by system or by category. A refit has no interval,
- * so every point is drawn preliminary.
- */
-export function ForestPlot({
-  rows,
-  labels,
-  unranked,
-  domain,
-  anchorScore,
-  label,
-}: ForestPlotProps) {
+/** One forest plot of category refits, labelled by system or by category. */
+export function ForestPlot({ rows, labels, unranked, domain, label }: ForestPlotProps) {
   const plot = useCallback(
-    (frame: PlotFrame) => forestPlotOptions({ rows, labels, unranked, domain, anchorScore }, frame),
-    [rows, labels, unranked, domain, anchorScore],
+    (frame: PlotFrame) => forestPlotOptions({ rows, labels, unranked, domain }, frame),
+    [rows, labels, unranked, domain],
   );
 
   if (labels.length === 0) {

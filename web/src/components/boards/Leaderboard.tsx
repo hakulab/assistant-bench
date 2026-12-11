@@ -24,19 +24,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { forestDomain, legendMarks, type LegendMark } from '@/lib/forest';
+import { legendMarks, type LegendMark } from '@/lib/forest';
 import {
   formatCount,
   formatCountOf,
   formatPercent,
   formatPercentRange,
   formatScore,
-  formatScoreRange,
-  formatScoreWithRange,
   MISSING,
 } from '@/lib/format';
 import { terms, type Term } from '@/lib/glossary';
-import type { PassRate, ScoreInterval, Standing } from '@/lib/report';
+import { NET_DOMAIN } from '@/lib/ranking';
+import type { PassRate, Standing } from '@/lib/report';
 
 const DEFAULT_SORTING: SortingState = [{ id: 'score', desc: true }];
 
@@ -53,8 +52,6 @@ export interface LeaderboardRow {
    */
   standing: Standing | undefined;
   score: number;
-  /** The family board's score interval, which category refits lack. */
-  interval: ScoreInterval | null;
   votes: number;
   preliminary: boolean;
 }
@@ -63,13 +60,11 @@ interface LeaderboardProps {
   rows: LeaderboardRow[];
   /** Whether the rows are the family board's, with its ranks, or a category's refits. */
   ranked: boolean;
-  /** The system the scores are relative to, marked by name. */
-  anchorSystem: string;
-  /** The anchor's fixed score, ruled on the axis. */
-  anchorScore?: number;
+  /** The system scores are measured against, marked by name. */
+  referenceSystem: string;
   domain?: [number, number];
-  /** The mark's definition, which names the reference when the anchor stands in for it. */
-  anchorTerm: Term;
+  /** The reference mark's definition. */
+  referenceTerm: Term;
   preliminaryTerm: Term;
   /** The gate-failure column's label and meaning. */
   gateFailures: Term;
@@ -92,19 +87,11 @@ const features = tableFeatures({
 });
 const helper = createColumnHelper<typeof features, LeaderboardRow>();
 
-function ScoreCell({
-  row,
-  domain,
-  anchorScore,
-}: {
-  row: LeaderboardRow;
-  domain: [number, number];
-  anchorScore?: number;
-}) {
-  const summary = `${row.name}: ${formatScoreWithRange(row.score, row.interval)}`;
+function ScoreCell({ row, domain }: { row: LeaderboardRow; domain: [number, number] }) {
+  const summary = `${row.name}: ${formatScore(row.score)}`;
   return (
     <div role="img" aria-label={summary} title={summary} className="absolute inset-x-4 inset-y-0">
-      <ScoreTrack domain={domain} anchorScore={anchorScore} estimate={row} />
+      <ScoreTrack domain={domain} estimate={row} />
     </div>
   );
 }
@@ -155,11 +142,7 @@ function PassRateCell({ rate }: { rate: PassRate | null }) {
 }
 
 /** Returns the marks a `Leaderboard` of `rows` draws, for its legend. */
-export function leaderboardMarks(
-  rows: LeaderboardRow[],
-  anchorScore?: number,
-  domain = forestDomain(rows),
-): LegendMark[] {
+export function leaderboardMarks(rows: LeaderboardRow[]): LegendMark[] {
   return legendMarks(
     rows.map((row) => ({
       system: row.system,
@@ -167,8 +150,6 @@ export function leaderboardMarks(
       estimate: row,
       preliminary: row.preliminary,
     })),
-    domain,
-    anchorScore,
   );
 }
 
@@ -176,14 +157,12 @@ export function leaderboardMarks(
 export function Leaderboard({
   rows,
   ranked,
-  anchorSystem,
-  anchorScore,
-  domain: fixedDomain,
-  anchorTerm,
+  referenceSystem,
+  domain = NET_DOMAIN,
+  referenceTerm,
   preliminaryTerm,
   gateFailures,
 }: LeaderboardProps) {
-  const domain = useMemo(() => fixedDomain ?? forestDomain(rows), [fixedDomain, rows]);
   const tested = rows.some((row) => (row.standing?.pass_rate ?? null) !== null);
 
   const columns = useMemo(() => {
@@ -222,7 +201,9 @@ export function Leaderboard({
             ) : (
               <span className="font-medium text-balance sm:whitespace-nowrap">{original.name}</span>
             )}
-            {original.system === anchorSystem && <StatusMark status="anchor" term={anchorTerm} />}
+            {original.system === referenceSystem && (
+              <StatusMark status="reference" term={referenceTerm} />
+            )}
             {original.preliminary && <StatusMark status="preliminary" term={preliminaryTerm} />}
           </span>
         ),
@@ -230,38 +211,28 @@ export function Leaderboard({
       }),
       helper.display({
         id: 'point',
-        header: () => <TrackAxis domain={domain} anchorScore={anchorScore} />,
-        cell: ({ row }) => (
-          <ScoreCell row={row.original} domain={domain} anchorScore={anchorScore} />
-        ),
+        header: () => <TrackAxis domain={domain} />,
+        cell: ({ row }) => <ScoreCell row={row.original} domain={domain} />,
         meta: { forest: true },
       }),
       helper.accessor('score', {
         header: 'Score',
         sortDescFirst: true,
         cell: ({ row, table }) => (
-          <span className="flex flex-col items-end leading-tight">
-            <Hint
-              term={rowDetails(
-                row.original,
-                table
-                  .getAllLeafColumns()
-                  .flatMap((column) => column.columnDef.meta?.detail?.(row.original) ?? []),
-                ranked,
-              )}
-            >
-              <span className="font-medium">{formatScore(row.original.score)}</span>
-            </Hint>
-            {row.original.interval && (
-              <span className="text-xs text-muted-foreground">
-                {formatScoreRange(row.original.interval)}
-              </span>
+          <Hint
+            term={rowDetails(
+              row.original,
+              table
+                .getAllLeafColumns()
+                .flatMap((column) => column.columnDef.meta?.detail?.(row.original) ?? []),
+              ranked,
             )}
-          </span>
+          >
+            <span className="font-medium">{formatScore(row.original.score)}</span>
+          </Hint>
         ),
         meta: {
           numeric: true,
-          term: ranked && anchorScore !== undefined ? terms.scoreInterval : undefined,
         },
       }),
       helper.accessor('votes', {
@@ -314,16 +285,7 @@ export function Leaderboard({
             },
           }),
     ]);
-  }, [
-    ranked,
-    tested,
-    domain,
-    anchorScore,
-    anchorSystem,
-    anchorTerm,
-    preliminaryTerm,
-    gateFailures,
-  ]);
+  }, [ranked, tested, domain, referenceSystem, referenceTerm, preliminaryTerm, gateFailures]);
 
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING);
   const normalizeSorting = (current: SortingState) =>

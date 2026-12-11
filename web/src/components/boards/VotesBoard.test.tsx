@@ -6,25 +6,18 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { VotesBoard } from '@/components/boards/VotesBoard';
 import { Forest } from '@/components/site/Forest';
-import { forestDomain, roundRows } from '@/lib/forest';
+import { roundRows } from '@/lib/forest';
 import { boardLabels } from '@/lib/method';
-import { fixedAnchor } from '@/lib/ranking';
+import { displayVoteScores, NET_DOMAIN } from '@/lib/ranking';
 import type { PassRate } from '@/lib/report';
 import type { VotesReport } from '@/lib/reports';
 import { reportNames } from '@/lib/systems';
-import { FIXTURE_NAMES, netReport, readReport, shownSlugs } from '@/test/fixture';
+import { FIXTURE_NAMES, readReport, shownSlugs } from '@/test/fixture';
 import { stubPlotFrame } from '@/test/plot';
 import { trackDrawing, type TrackDrawing } from '@/test/track';
 
 async function load(name: 'report' | 'report-early' = 'report'): Promise<VotesReport> {
-  const round = await readReport(name, 'votes');
-  if (name === 'report') {
-    for (const standing of round.results.standings) {
-      const half = standing.system === 'acme-tiny' ? 80 : 20;
-      standing.interval = { lower: standing.score - half, upper: standing.score + half };
-    }
-  }
-  return round;
+  return readReport(name, 'votes');
 }
 
 const PASS_RATES: Record<string, PassRate | null> = {
@@ -79,11 +72,6 @@ const head = (html: string) => html.slice(html.indexOf('<thead'), html.indexOf('
 
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 
-const comparison = (html: string) =>
-  [...parse(html).querySelectorAll('details')].find(
-    (element) => element.querySelector('summary')?.textContent === 'Public and held-out comparison',
-  );
-
 /** Each drawn row's score track, keyed by the system name it links. */
 const tracks = (html: string): Record<string, TrackDrawing> =>
   Object.fromEntries(
@@ -112,43 +100,23 @@ describe('VotesBoard', () => {
   });
   afterEach(cleanup);
 
-  test('draws the net board without archived diagnostics or an Elo scale', async () => {
-    const round = netReport(await load());
+  test('draws the expected net board', async () => {
+    const round = await load();
     const html = render(round);
 
     expect(text(html)).toContain('Expected net points per 100 comparisons against Acme Large.');
     expect(text(html)).toContain('Unranked : Acme Edge, Acme Nano');
-    expect(text(html)).toContain('Acme Pro Preliminary 42');
+    expect(text(html)).toContain('Acme Pro Preliminary 6');
     expect(text(html)).not.toContain('Effective votes');
     expect(head(html)).not.toContain('Score interval');
-    expect(comparison(html)).toBeUndefined();
   });
 
-  test('draws the labels, preliminary marks, and copy of the round it shows', async () => {
+  test('draws the labels and settings of the round it shows', async () => {
     const earlier = await load('report-early');
     const current = await load();
     earlier.systems['acme-pro'].display_name = 'Historical Pro';
     current.systems['acme-pro'].display_name = 'Current Pro';
-    earlier.results.rules = { preliminary_half_width: 75 };
-    if (!('anchor_score' in earlier.results.method)) {
-      throw new Error('Expected an Elo round');
-    }
-    earlier.results.method.anchor_score = 1234;
-    for (const row of earlier.results.standings) {
-      row.score += 234;
-    }
-    for (const board of earlier.results.categories) {
-      for (const row of board.standings) {
-        row.score += 234;
-      }
-    }
-    for (const round of [earlier, current]) {
-      const pro = round.results.standings.find((row) => row.system === 'acme-pro');
-      if (pro === undefined) {
-        throw new Error('Fixture ranks acme-pro');
-      }
-      pro.interval = { lower: pro.score - 60, upper: pro.score + 60 };
-    }
+    earlier.results.method.l2_penalty = 0.05;
     const draw = (round: VotesReport) =>
       renderToString(<VotesBoard base={BOARD} round={round} labels={CASES} />);
 
@@ -158,10 +126,8 @@ describe('VotesBoard', () => {
       row.querySelector(`a[href="${BOARD}acme-pro/"]`),
     );
     expect(historicalRow?.textContent).toContain('Historical Pro');
-    expect(historicalRow?.textContent).not.toContain('Preliminary');
     expect(text(historical)).not.toContain('Current Pro');
-    expect(text(historical)).toContain('anchor 1,234');
-    expect(text(historical)).toContain('wider than ±75 points');
+    expect(text(historical)).toContain('L2 penalty of 0.05');
 
     const latest = draw(current);
 
@@ -170,7 +136,7 @@ describe('VotesBoard', () => {
     );
     expect(currentRow?.textContent).toContain('Current ProPreliminary');
     expect(text(latest)).not.toContain('Historical Pro');
-    expect(text(latest)).toContain('wider than ±50 points');
+    expect(text(latest)).toContain('L2 penalty of 0.01');
   });
 
   test('starts in score order and sorts systems in both directions', async () => {
@@ -218,91 +184,37 @@ describe('VotesBoard', () => {
     expect(systemHeader?.getAttribute('aria-sort')).toBe('descending');
   });
 
-  test('shows the vote counts and descriptive diagnostics', async () => {
+  test('shows the vote counts', async () => {
     const html = render(await load());
 
-    expect(stats(html)).toEqual([
-      ['Votes', '315 from 7 voters on 30 cases, 42 left out'],
-      ['Effective votes', '286'],
-      ['Split-half τ', '0.40'],
-      ['Length bias', 'Favors longer, 29.9'],
-    ]);
-    expect(statHints(html)).toEqual([
-      '42 left out',
-      'Effective votes',
-      'Split-half τ',
-      'Length bias',
-    ]);
+    expect(stats(html)).toEqual([['Votes', '315 from 7 voters · 30 cases, 42 left out']]);
+    expect(statHints(html)).toEqual(['42 left out']);
     expect(parse(html).querySelector('time')?.getAttribute('datetime')).toBe(
       '2026-10-21T18:00:00Z',
     );
   });
 
   test.each([
-    ['text', 'Length bias', 'Gate failures', 'output'],
-    ['diff', 'Diff length bias', 'Failed tests', 'solution'],
+    ['text', 'Gate failures', 'output'],
+    ['diff', 'Failed tests', 'solution'],
   ] as const)(
-    'labels the length bias, the gate failures, and the cost of a %s family',
-    async (output, lengthBias, gateFailures, unit) => {
+    'labels the gate failures and the cost of a %s family',
+    async (output, gateFailures, unit) => {
       const html = render(await load(), FIXTURE_NAMES, boardLabels({ render: output }));
 
-      expect(stats(html).at(-1)?.[0]).toBe(lengthBias);
       expect(text(head(html))).toContain(`${gateFailures} What ${gateFailures} means`);
       expect(text(html)).toContain(`Mean cost per ${unit}`);
       expect(text(html)).toContain(`Cost / ${unit}`);
     },
   );
 
-  test('leaves out the left-out count and the length bias when the round has neither', async () => {
+  test('leaves out the left-out count when the round has none', async () => {
     const round = await load();
     round.results.dropped_votes = 0;
-    round.results.length = null;
 
     const html = render(round);
 
-    expect(stats(html).map(([label]) => label)).not.toContain('Length bias');
-    expect(stats(html)[0]).toEqual(['Votes', '315 from 7 voters on 30 cases']);
-  });
-
-  test('shows the centered split difference with the public system name and interval', async () => {
-    const round = await load();
-    round.results.public_held_out = {
-      public_cases: 30,
-      held_out_cases: 35,
-      unavailable: null,
-      scores: [{ system: 'acme-large', difference: -12, interval: { lower: -30, upper: 6 } }],
-    };
-
-    const html = render(round);
-    const table = comparison(html)?.querySelector('table');
-
-    expect(table?.querySelector('caption')?.textContent).toBe(
-      'Public minus held-out score points.',
-    );
-    expect(table?.querySelector('tbody tr')?.textContent).toBe('Acme Large−12−30 to 6');
-    expect(text(html)).toContain('30 public cases, 35 held-out cases.');
-    expect(text(html)).toContain('Private cases are excluded.');
-    expect(text(html)).toContain('This diagnostic cannot establish training contamination.');
-    expect(text(html)).toContain('Intervals use independent case clusters');
-  });
-
-  test.each([
-    ['insufficient_cases', 'At least 30 independent cases per split are required.'],
-    ['no_common_field', 'Comparable estimates are unavailable'],
-  ] as const)('explains an unavailable split comparison: %s', async (unavailable, reason) => {
-    const round = await load();
-    round.results.public_held_out = {
-      public_cases: 30,
-      held_out_cases: 17,
-      unavailable,
-      scores: [],
-    };
-
-    const html = render(round);
-
-    expect(text(html)).toContain('30 public cases, 17 held-out cases.');
-    expect(text(html)).toContain(reason);
-    expect(comparison(html)?.querySelector('table')).toBeNull();
+    expect(stats(html)[0]).toEqual(['Votes', '315 from 7 voters · 30 cases']);
   });
 
   test('shows a dash for a system with no both-bad rate', async () => {
@@ -312,89 +224,32 @@ describe('VotesBoard', () => {
   });
 
   test('keys the legend to the marks the board draws', async () => {
-    const round = await load();
-    for (const standing of round.results.standings) {
-      standing.interval = { lower: standing.score - 20, upper: standing.score + 20 };
-    }
+    const html = render(await load());
 
-    const html = render(round);
-
-    expect(legend(html)).toBe('Point score Score interval Score below the axis Anchor, 1,000');
+    expect(legend(html)).toBe('Preliminary');
   });
 
-  test('marks only the anchor and the preliminary systems', async () => {
+  test('marks the reference and preliminary systems', async () => {
     const html = render(await load());
-    const leaderboard = html.slice(0, html.indexOf('>Categories</h2>'));
+    const tbody = parse(html).querySelector('tbody')?.innerHTML ?? '';
 
     const marked = (status: string) =>
-      [...text(leaderboard).matchAll(new RegExp(`(Acme [A-Z][a-z]+) ${status} `, 'g'))].map(
-        (m) => m[1],
-      );
+      [...text(tbody).matchAll(new RegExp(`(Acme [A-Z][a-z]+) ${status} `, 'g'))].map((m) => m[1]);
 
-    expect(marked('Anchor')).toEqual(['Acme Large']);
-    expect(marked('Preliminary')).toEqual(['Acme Tiny']);
-  });
-
-  test.each([
-    [[], ', and a case-clustered Wald test separates it from every other system.'],
-    [['acme-large'], ', but a case-clustered Wald test cannot separate it from Acme Large.'],
-  ])('names the systems tied with the leader: %j', async (tied, decision) => {
-    const round = await load();
-    if (round.results.decision === null) {
-      throw new Error('Fixture decides its leader');
-    }
-    round.results.decision.tied = tied;
-
-    const html = render(round);
-
-    expect(text(html)).toContain(`Acme Pro has the top score${decision}`);
-  });
-
-  test("leaves the decision out of a category's board", async () => {
-    window.history.replaceState(null, '', '/?category=message');
-
-    const html = render(await load());
-
-    expect(text(html)).not.toContain('has the top score');
-  });
-
-  test('marks the stand-in anchor when the reference is not ranked', async () => {
-    const round = await load();
-    round.results.reference = 'acme-new';
-    round.systems['acme-new'] = { display_name: 'Acme New', fingerprint: null };
-
-    const html = render(round);
-
-    expect(html).toMatch(/<span class="sr-only">Anchor<\/span>/);
-    expect(text(html)).toMatch(/Acme Large Anchor/);
-    expect(legend(html)).toContain('Anchor, 1,000');
-  });
-
-  test('names the reference the stand-in anchor replaces', async () => {
-    const { family, round, results, systems, closed_at } = await load();
-    results.reference = 'acme-new';
-    systems['acme-new'] = { display_name: 'Acme New', fingerprint: null };
-    renderInDom(
-      <VotesBoard
-        base={BOARD}
-        round={{ family, round, results, systems, closed_at }}
-        labels={CASES}
-      />,
-    );
-
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Anchor' }));
-
-    expect((await screen.findByRole('dialog', { name: 'Anchor' })).textContent).toContain(
-      'The most-voted system, Acme Large, fixed at 1,000 in place of the reference Acme New, which that round could not rank.',
-    );
+    expect(marked('Reference')).toEqual(['Acme Large']);
+    expect(marked('Preliminary')).toEqual([
+      'Acme Pro',
+      'Acme Small',
+      'Acme Flash',
+      'Acme Mini',
+      'Acme Tiny',
+    ]);
   });
 
   test('names the unranked systems after the table, sorted by display name', async () => {
     const html = render(await load(), { ...FIXTURE_NAMES, 'acme-edge': 'Acme Zeta' });
 
-    expect(text(html)).toContain(
-      'Unranked with too few comparisons to place them: Acme Nano, Acme Zeta',
-    );
+    expect(text(html)).toContain('Unranked : Acme Nano, Acme Zeta');
   });
 
   test("groups the digits of each system's vote count", async () => {
@@ -410,10 +265,10 @@ describe('VotesBoard', () => {
     );
   });
 
-  test("labels and titles each system's point with its display name, score, and interval", async () => {
+  test("labels and titles each system's point with its display name and score", async () => {
     const html = render(await load());
 
-    const summary = 'Acme Pro: 1,068 (1,048–1,088)';
+    const summary = 'Acme Pro: 6';
     const point = parse(html).querySelector(`[role="img"][aria-label="${summary}"]`);
     expect(point?.getAttribute('title')).toBe(summary);
     expect(point?.querySelector('[data-slot="score-track"]')).not.toBeNull();
@@ -445,7 +300,7 @@ describe('VotesBoard', () => {
   test('counts the single voter of an early round', async () => {
     const html = render(await load('report-early'));
 
-    expect(stats(html)[0]).toEqual(['Votes', '33 from 1 voter on 30 cases, 2 left out']);
+    expect(stats(html)[0]).toEqual(['Votes', '33 from 1 voter · 30 cases, 2 left out']);
   });
 
   test('leaves out the cost chart when no system is priced', async () => {
@@ -527,7 +382,7 @@ describe('VotesBoard', () => {
     const html = render(await load());
 
     expect(text(head(html))).toMatch(/^ Rank What Rank means System /);
-    expect(text(html)).toContain('1 Acme Pro 1,068 1,048–1,088 98');
+    expect(text(html)).toContain('1 Acme Pro Preliminary 6 98');
   });
 
   test('labels each category board, header, and filter option in report order', async () => {
@@ -564,7 +419,7 @@ describe('VotesBoard', () => {
     if (categoryBoard === undefined) {
       throw new Error('the fixture has a message category');
     }
-    categoryBoard.standings = [{ ...categoryBoard.standings[0], score: 1100 }];
+    categoryBoard.standings = [{ ...categoryBoard.standings[0], score: 0.75 }];
     const { family, round, results, systems, closed_at } = report;
     const user = userEvent.setup();
     renderInDom(
@@ -581,7 +436,7 @@ describe('VotesBoard', () => {
     expect(new URLSearchParams(window.location.search).get('category')).toBe('message');
     const selected = render(report);
     expect(text(head(selected))).toMatch(/^ System /);
-    expect(text(parse(selected).querySelector('tbody')?.innerHTML ?? '')).toContain('1,100');
+    expect(text(parse(selected).querySelector('tbody')?.innerHTML ?? '')).toContain('75');
 
     const aggregate = screen.getByRole<HTMLOptionElement>('option', { name: 'All categories' });
     await user.selectOptions(select, aggregate.value);
@@ -621,7 +476,7 @@ describe('VotesBoard', () => {
     }
     for (const row of messageBoard.standings) {
       if (row.system === 'acme-small' || row.system === 'acme-flash') {
-        row.score = 1000;
+        row.score = 0.05;
       }
     }
     const user = userEvent.setup();
@@ -659,49 +514,22 @@ describe('VotesBoard', () => {
     expect(names().indexOf('Acme Small')).toBeLessThan(names().indexOf('Acme Flash'));
   });
 
-  test('renders public and held-out comparison inside a closed Disclosure that opens on click', async () => {
-    const report = await load();
-    report.results.public_held_out = {
-      public_cases: 30,
-      held_out_cases: 35,
-      unavailable: null,
-      scores: [{ system: 'acme-large', difference: -12, interval: { lower: -30, upper: 6 } }],
-    };
-    const user = userEvent.setup();
-    const { container } = renderInDom(<VotesBoard base={BOARD} round={report} labels={CASES} />);
-
-    const details = [...container.querySelectorAll('details')].find((node) =>
-      node.textContent.includes('Public and held-out comparison'),
-    );
-    expect(details).toBeDefined();
-    expect(details?.open).toBe(false);
-
-    const summary = details?.querySelector('summary');
-    if (!summary) {
-      throw new Error('Expected a disclosure summary');
-    }
-    await user.click(summary);
-
-    expect(details?.open).toBe(true);
-    expect(details?.querySelector('table')?.textContent).toContain('Acme Large');
-  });
-
   test.each([
-    ['all', 'text', 'text', '1,068', load, '98 votes, both bad 8%, gate failures 0%.'],
+    ['all', 'text', 'text', '6', load, '98 votes, both bad 8%, gate failures 0%.'],
     [
       'message',
       'text',
       'text',
-      '1,036',
+      '−1',
       load,
       '33 votes, both bad 8%, gate failures 0% across all categories.',
     ],
-    ['all', 'diff', 'diff', '1,068', load, '98 votes, both bad 8%, failed tests 0%.'],
+    ['all', 'diff', 'diff', '6', load, '98 votes, both bad 8%, failed tests 0%.'],
     [
       'all',
       'tested diff',
       'diff',
-      '1,068',
+      '6',
       loadTested,
       '98 votes, both bad 8%, pass rate 50% (20–80%).',
     ],
@@ -725,48 +553,16 @@ describe('VotesBoard', () => {
     },
   );
 
-  test("draws each system's score, interval, and cut before hydration, with the anchor's rule through every row", async () => {
-    const round = await load();
-    round.results.reference = 'acme-new';
-    round.systems['acme-new'] = { display_name: 'Acme New', fingerprint: null };
-
-    const drawn = tracks(render(round));
-
-    const anchor = drawn['Acme Large'].dotAt;
-    expect(anchor).not.toBeNull();
-    expect(Object.values(drawn).map(({ ruleAt }) => ruleAt)).toEqual(
-      Object.values(drawn).map(() => anchor),
-    );
-    expect(
-      Object.fromEntries(
-        Object.entries(drawn).map(([name, { dot, arrows, interval }]) => [
-          name,
-          { dot, arrows, interval: interval !== null },
-        ]),
-      ),
-    ).toEqual({
-      'Acme Pro': { dot: 'filled', arrows: [], interval: true },
-      'Acme Large': { dot: 'filled', arrows: [], interval: true },
-      'Acme Small': { dot: 'filled', arrows: [], interval: true },
-      'Acme Flash': { dot: 'filled', arrows: [], interval: true },
-      'Acme Mini': { dot: 'filled', arrows: [], interval: true },
-      'Acme Tiny': { dot: 'none', arrows: ['start'], interval: true },
-    });
-    const [left, width] = (drawn['Acme Pro'].interval ?? []).map(Number.parseFloat);
-    expect(left + width / 2).toBeCloseTo(Number.parseFloat(drawn['Acme Pro'].dotAt ?? ''));
-  });
-
   test.each(['report', 'report-early'] as const)(
     'draws each system of the %s fixture as the static forest draws it',
     async (fixture) => {
       const round = await load(fixture);
-      const { results } = round;
+      const results = displayVoteScores(round.results);
       const forest = renderToString(
         <Forest
           caption="Example"
-          domain={forestDomain(results.standings)}
-          anchorScore={fixedAnchor(results.method)}
-          rows={roundRows(() => '/', results, reportNames(round.systems), results.rules)}
+          domain={NET_DOMAIN}
+          rows={roundRows(() => '/', results, reportNames(round.systems))}
         />,
       );
 
@@ -794,9 +590,9 @@ describe('VotesBoard', () => {
 
     const html = render(round);
 
-    expect(text(html)).toContain('Acme Edge Preliminary 847 31 – –');
+    expect(text(html)).toContain('Acme Edge Preliminary −52 31 – –');
     expect(html).not.toContain(`href="${BOARD}acme-edge/"`);
-    expect(text(html)).toContain('Acme Mini 857 36 votes no votes 934 36 votes');
-    expect(text(html)).toContain('Acme Edge unranked 847 31 votes no votes Score');
+    expect(text(html)).toContain('Acme Mini −47 36 votes no votes −29 36 votes');
+    expect(text(html)).toContain('Acme Edge unranked −52 31 votes no votes Score');
   });
 });

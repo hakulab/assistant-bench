@@ -74,5 +74,4 @@ def score(snapshot: votes.Snapshot, evidence: report.AnalysisInput) -> report.Re
         fingerprints=votes.fingerprints(snapshot),
         system_names=votes.system_names(snapshot),
         system_specs=snapshot.system_specs(),
-        net=snapshot.method == 'expected_net',
     )
