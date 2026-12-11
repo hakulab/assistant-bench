@@ -17,7 +17,7 @@ from harbor.models.job.lock import ExtraDockerComposeLock, TrialLock
 from harbor.models.trial import config as trial_config
 from harbor.models.trial.result import TimingInfo
 
-from assistant_bench import collection, jobs
+from assistant_bench import collection, jobs, resolution
 from assistant_bench.catalog import Price, System
 from assistant_bench.database import SQLiteDatabase
 from assistant_bench.diffs import workspace_diff
@@ -80,7 +80,7 @@ def votes_family(**settings: Any) -> Family:
 def current_agent(
     family: Family = VOTES, system: System | None = None
 ) -> trial_config.AgentConfig:
-    resolved = jobs.family_systems(family, [system or make_system()])
+    resolved = resolution.family_systems(family, [system or make_system()])
     return jobs.job(family, resolved, [], root=bench_data_dir(), sources=[]).agents[0]
 
 
@@ -110,7 +110,7 @@ def record_trial(
 
     config = jobs.job(
         family,
-        jobs.family_systems(family, [make_system()]),
+        resolution.family_systems(family, [make_system()]),
         [],
         root=bench_data_dir(),
         sources=[],
@@ -1104,7 +1104,7 @@ class TestCollect:
         system = make_system()
         config = jobs.job(
             family,
-            jobs.family_systems(family, [system]),
+            resolution.family_systems(family, [system]),
             [],
             root=bench_data_dir(),
             sources=[],
@@ -1278,7 +1278,7 @@ class TestCollect:
     ) -> None:
         family = voted_tasks(families_dir, 'echo')
         system = make_system()
-        (run,) = jobs.family_systems(family, [system])
+        (run,) = resolution.family_systems(family, [system])
         config = jobs.job(
             family,
             [run],

@@ -36,6 +36,7 @@ from assistant_bench import (
     execution,
     jobs,
     report,
+    resolution,
     runtime,
 )
 from assistant_bench.arena import commands, d1, publication, votes
@@ -244,7 +245,7 @@ def archive_stale_job(
     )
     config = jobs.job(
         family,
-        jobs.family_systems(family, [system]),
+        resolution.family_systems(family, [system]),
         tasks,
         root=context.root,
         sources=context.sources(family),
@@ -1783,7 +1784,7 @@ class TestRun:
             write_votes_family(families_dir, [name], {'c1': 'message'}, name='f')
         family = load_family('f')
         system = load_systems()[name]
-        current = fingerprint(jobs.family_systems(family, [system])[0])
+        current = fingerprint(resolution.family_systems(family, [system])[0])
         if reported:
             path = write_closed_report(
                 'f', None if frozen is None else frozen.format(current=current)
@@ -3319,7 +3320,7 @@ class TestClose:
         (task / 'task.toml').write_text(config.model_dump_toml())
         family = load_family('f')
         system = load_systems()['opus-5.5-high']
-        (run,) = jobs.family_systems(family, [system])
+        (run,) = resolution.family_systems(family, [system])
         archive_job(
             cloud,
             jobs.job(
@@ -3358,7 +3359,7 @@ class TestClose:
         job_dir = finish_job(
             jobs.job(
                 family,
-                jobs.family_systems(family, [system]),
+                resolution.family_systems(family, [system]),
                 [task],
                 root=cloud.root,
                 sources=cloud.sources(family),

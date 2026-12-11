@@ -21,8 +21,9 @@ src/assistant_bench/
 ├── arguments.py         # The family arguments, system option, and name refusals the commands share
 ├── tasks.py             # Rendering of cases into Harbor tasks, checks of authored tasks, and task versions
 ├── spend.py             # The spend ledger of agent attempts, its pricing, and a run's projection and budget
-├── jobs.py              # A family's systems, its Harbor job configs, and their runs
+├── jobs.py              # Harbor job configs for a family's systems, and their runs
 ├── report.py            # The report schema and inputs, one results variant per scorer, and closing a round
+├── resolution.py        # Family system resolution, alias validation, and harness checks
 ├── outputs.py           # Output records, immutable cloud generations, fingerprints and pool conflicts
 ├── harnesses/
 │   ├── __init__.py      # System harnesses, their agent kwargs, and fingerprints
@@ -74,7 +75,7 @@ Imports point downward through these layers, so a module never imports one above
 4. `tasks` and `spend`
 5. `jobs`
 6. The remaining `arena` modules
-7. `report`
+7. `report` and `resolution`
 8. `outputs`, `harnesses`, and `scoring`
 9. `families`, `catalog`, and `state`
 10. `artifacts`, `database`, `generation`, `git`, `messages`, `paths`, `diffs`, `html`, and `schema`

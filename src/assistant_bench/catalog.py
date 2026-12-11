@@ -127,7 +127,7 @@ class SystemAlias(BaseModel):
     prompt: NonEmptyStr | None = None
     """Path relative to the family's directory whose text becomes the system message."""
 
-    harness: Literal['claude-code', 'codex'] | None = None
+    harness: NonEmptyStr | None = None
     version: Annotated[str, StringConstraints(pattern=r'^\d+\.\d+\.\d+$')] | None = None
 
     display_name: DisplayName

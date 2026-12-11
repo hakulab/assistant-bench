@@ -14,7 +14,7 @@ import pytest
 from harbor.models.job.config import JobConfig, SourceJobConfig
 from harbor.models.trial.config import UserAgentConfig
 
-from assistant_bench import canaries, execution, jobs
+from assistant_bench import canaries, execution, jobs, resolution
 from assistant_bench.catalog import Api, Price, System, SystemIdentity
 from assistant_bench.database import SQLiteDatabase
 from assistant_bench.families import load_cases, load_family
@@ -226,7 +226,7 @@ class TestPrepare:
     ) -> None:
         family = voted_tasks(families_dir, 'echo')
         system = make_system()
-        selected = jobs.family_systems(family, [system])
+        selected = resolution.family_systems(family, [system])
         task = families_dir / 'f' / 'tasks' / 'echo'
         initial = jobs.job(family, selected, [task], root=tmp_path, sources=[])
         finish_job(initial)

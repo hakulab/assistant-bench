@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, assert_never
+from typing import Any
 from uuid import UUID
 
 from harbor.job_diff import (
@@ -35,28 +35,17 @@ from assistant_bench.artifacts import (
     ArtifactRef,
     ArtifactRepository,
 )
-from assistant_bench.catalog import (
-    SYSTEMS_FILE,
-    System,
-    SystemIdentity,
-    resolve_alias,
-)
+from assistant_bench.catalog import System
 from assistant_bench.families import (
-    CheckersSettings,
     Family,
-    TaskTestsSettings,
-    VotesSettings,
     case_task,
-    family_names,
     load_cases,
-    load_family,
 )
 from assistant_bench.harnesses import (
     HARNESSES,
     HOST_ENVIRONMENT,
     INSTALLED_DOCKER_ENVIRONMENT,
     agent_kwargs,
-    fingerprint,
     generation_spec,
     identity as harness_identity,
     pool_digest,
@@ -66,7 +55,7 @@ from assistant_bench.harnesses.docker import HOST_OVERLAY, check_local_context
 from assistant_bench.harnesses.endpoint import ENDPOINT_VARS
 from assistant_bench.harnesses.identity import drop_spec_path, kwargs_pool_digest
 from assistant_bench.harnesses.native import NativeCompletionError
-from assistant_bench.messages import InputError, code
+from assistant_bench.messages import InputError
 from assistant_bench.state import ArtifactGeneration, State
 
 
@@ -89,206 +78,16 @@ HARBOR_ENV = {
 # ── Systems ──
 
 
-def check_harness(family: Family) -> None:
-    """Check that a task family's harness can solve its tasks.
-
-    Raises
-    ------
-    InputError
-        The family names an unknown harness or a single-call one.
-    """
-    harness = family.settings.harness
-    if harness is None:
-        return
-    if harness not in HARNESSES:
-        raise InputError(
-            f'Family `{family.name}`: harness `{harness}` is not one of '
-            f'{code(HARNESSES)}.'
-        )
-    if HARNESSES[harness].single_call:
-        agents = [name for name, entry in HARNESSES.items() if not entry.single_call]
-        raise InputError(
-            f'Family `{family.name}`: harness `{harness}` makes one request and '
-            f"never acts in a task's environment, so choose among {code(agents)}."
-        )
-
-
-def listed_systems(
-    family: Family,
-    systems: Mapping[str, System],
-) -> list[System]:
-    """Resolve the family's listed storage keys against the canonical systems."""
-    aliases = family.settings.system_aliases
-    shadowed = aliases.keys() & systems.keys()
-    if shadowed:
-        raise InputError(
-            f'Family `{family.name}` has system aliases {code(sorted(shadowed))} '
-            f'that shadow canonical keys in `{SYSTEMS_FILE}`.'
-        )
-    unknown = list(
-        dict.fromkeys(
-            key
-            for name in family.settings.systems
-            if (key := aliases[name].model_effort if name in aliases else name)
-            not in systems
-        )
-    )
-    if unknown:
-        raise InputError(
-            f'Family `{family.name}` lists {code(unknown)}, which '
-            f'`{SYSTEMS_FILE}` does not define. Fix '
-            f'`families/{family.name}/family.toml` or add the system table.'
-        )
-    listed: list[System] = []
-    conditions: set[tuple[str, str]] = set()
-    labels: set[str] = set()
-    for name in family.settings.systems:
-        if (alias := aliases.get(name)) is None:
-            system = systems[name]
-        else:
-            system = resolve_alias(
-                name,
-                alias,
-                systems[alias.model_effort],
-                prompt_root=family.source_root / family.name,
-            )
-
-        identity = (system.public_id(family.name), system.condition)
-        if identity in conditions:
-            raise InputError(
-                f'System `{identity[0]}` repeats the `{identity[1]}` condition.'
-            )
-        if system.display_name in labels:
-            raise InputError(
-                f'Family `{family.name}` repeats the display name '
-                f'`{system.display_name}`.'
-            )
-        conditions.add(identity)
-        labels.add(system.display_name)
-        listed.append(system)
-    return listed
-
-
-def check_systems(family: Family, systems: list[System]) -> None:
-    """Check the family's harness and its systems' prompts.
-
-    Raises
-    ------
-    InputError
-        The harness is one `check_harness` refuses, or a system has a prompt
-        that it cannot send.
-    """
-    check_harness(family)
-    match family.settings:
-        case CheckersSettings():
-            by_name = {system.name: system for system in systems}
-            fields = SystemIdentity.model_fields.keys() - {'prompt'}
-            for pair in family.settings.pairs:
-                bare, instructed = by_name[pair.bare], by_name[pair.prompted]
-                if (
-                    bare.prompt is not None
-                    or instructed.prompt is None
-                    or bare.model_dump(include=fields)
-                    != instructed.model_dump(include=fields)
-                ):
-                    raise InputError(
-                        f'Family `{family.name}`: `{pair.bare}` and '
-                        f'`{pair.prompted}` must differ only by the added prompt '
-                        'and public labels.'
-                    )
-        case VotesSettings() | TaskTestsSettings():
-            pass
-        case _:
-            assert_never(family.settings)
-    for system in family_systems(family, systems):
-        harness = HARNESSES[system.harness]
-        if family.source != 'tasks' and not harness.single_call:
-            raise InputError(
-                f'Family `{family.name}`: system `{system.name}` uses '
-                f'`{system.harness}`, which requires a task environment.'
-            )
-        if system.api not in harness.apis:
-            raise InputError(
-                f'System `{system.name}`: harness `{system.harness}` accepts '
-                f'{code(harness.apis)} (got `{system.api}`).'
-            )
-        if harness.installed and system.version is None:
-            raise InputError(
-                f'System `{system.name}`: set its `harness` and pinned `version` '
-                'in `family.toml`.'
-            )
-        if system.prompt is not None and not harness.sends_prompt:
-            raise InputError(
-                f'Family `{family.name}` lists {code([system.name])}, whose prompt the '
-                f'`{system.harness}` harness cannot send. Remove them from `systems`.'
-            )
-
-
-def family_systems(family: Family, systems: list[System]) -> list[System]:
-    """Return the systems as the family runs them.
-
-    A task family's default harness applies to systems without an explicit
-    family-configured harness. A case family keeps each system as it resolves.
-    """
-    harness = family.settings.harness
-    if harness is None:
-        return systems
-    return [
-        system
-        if system.harness != 'generate'
-        else system.model_copy(update={'harness': harness})
-        for system in systems
-    ]
-
-
-def resolve_family_systems(
-    family: Family,
-    systems: Mapping[str, System],
-) -> list[System]:
-    """Resolve, validate, and finalize a family's runnable systems.
-
-    Raises
-    ------
-    InputError
-        A listed key is unknown, an alias shadows a canonical key, a display
-        name or `(public_id, condition)` repeats, a harness or pair check
-        fails, or two conditions of the same canonical system resolve to the
-        same fingerprint.
-    """
-    listed = listed_systems(family, systems)
-    check_systems(family, listed)
-    resolved = family_systems(family, listed)
-    bindings: dict[tuple[str, str], System] = {}
-    for system in resolved:
-        binding = (system.canonical_name, fingerprint(system))
-        previous = bindings.setdefault(binding, system)
-        if previous is not system:
-            raise InputError(
-                f'Family `{family.name}` binds `{system.public_id(family.name)}` '
-                f'conditions `{previous.condition}` and `{system.condition}` to the '
-                f'same fingerprint `{binding[1]}`.'
-            )
-    return resolved
-
-
-def runnable_systems(systems: Mapping[str, System]) -> dict[str, list[System]]:
-    """Map each family to its runnable systems as the family runs them."""
-    return {
-        name: resolve_family_systems(load_family(name), systems)
-        for name in family_names()
-    }
-
-
 def drifted_systems(
     systems: list[System],
     sources: list[tuple[SourceJobConfig, Path]],
 ) -> list[tuple[str, str, str]]:
     """Return each selected system whose earlier trials recorded another fingerprint.
 
-    The systems are as `family_systems` returns them. An entry names the system,
-    the fingerprint an earlier trial recorded, and the fingerprint the system
-    resolves to now. A system can contribute one entry per recorded fingerprint,
-    and the list is sorted by system name.
+    The systems are as `resolution.family_systems` returns them. An entry names
+    the system, the fingerprint an earlier trial recorded, and the fingerprint
+    the system resolves to now. A system can contribute one entry per recorded
+    fingerprint, and the list is sorted by system name.
 
     Raises
     ------
@@ -340,12 +139,12 @@ def job(
 ) -> JobConfig:
     """Build a job for the selected systems, defaulting to the whole roster.
 
-    The roster is as `family_systems` returns it and determines the environment
-    for both filtered and full jobs. Harbor reuses trials from earlier jobs
-    with the same task version, agent config, and environment. A task's tests
-    grade its trials whatever the scorer, while a rendered case has no tests,
-    so the verifier runs only for a task family, which also runs fewer trials
-    at once.
+    The roster is as `resolution.family_systems` returns it and determines the
+    environment for both filtered and full jobs. Harbor reuses trials from
+    earlier jobs with the same task version, agent config, and environment. A
+    task's tests grade its trials whatever the scorer, while a rendered case has
+    no tests, so the verifier runs only for a task family, which also runs fewer
+    trials at once.
     """
     agents = [
         _agent_config(system)
@@ -454,9 +253,9 @@ def current_inputs(
 ) -> dict[str, tuple[AgentBehavior, EnvironmentInputs, bool]]:
     """Map each system in the family's roster to the inputs a current trial records.
 
-    The roster is as `family_systems` returns it. The inputs are the behavioral
-    agent config and pool digest, the environment config, and whether the
-    verifier is disabled.
+    The roster is as `resolution.family_systems` returns it. The inputs are the
+    behavioral agent config and pool digest, the environment config, and
+    whether the verifier is disabled.
     """
     environment = _environment(roster, family.source_root.parent)
     overlays: list[ExtraDockerComposeLock] = []

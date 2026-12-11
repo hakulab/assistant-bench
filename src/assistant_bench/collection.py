@@ -34,14 +34,13 @@ from assistant_bench.harnesses.usage import combined_usage
 from assistant_bench.html import extract_html
 from assistant_bench.jobs import (
     agent_behavior,
-    check_harness,
     current_inputs,
     environment_inputs,
-    family_systems,
     job_source,
     source_trials,
 )
 from assistant_bench.outputs import Output, tests_pass, write_outputs
+from assistant_bench.resolution import check_harness, family_systems
 from assistant_bench.runtime import RunContext
 from assistant_bench.scoring.checkers import evaluate
 from assistant_bench.scoring.gates import failed_gates

@@ -21,7 +21,7 @@ from harbor.models.task.task import Task
 from harbor.models.trial.result import TrialResult
 from pydantic import ValidationError
 
-from assistant_bench import collection, jobs
+from assistant_bench import collection, jobs, resolution
 from assistant_bench.artifacts import (
     ArtifactRef,
     ArtifactRepository,
@@ -78,7 +78,7 @@ def trial(
     (task / 'task.toml').write_text(prepared.config.model_dump_toml())
     config = jobs.job(
         family,
-        jobs.family_systems(family, [make_system()]),
+        resolution.family_systems(family, [make_system()]),
         [task],
         root=tmp_path,
         sources=[],
@@ -1440,7 +1440,7 @@ class TestArtifactRepository:
                 (trial.task / 'task.toml').write_text(task.config.model_dump_toml())
             current = jobs.job(
                 trial.family,
-                jobs.family_systems(trial.family, [make_system()]),
+                resolution.family_systems(trial.family, [make_system()]),
                 [trial.task],
                 root=tmp_path,
                 sources=[jobs.job_source(prepared)],

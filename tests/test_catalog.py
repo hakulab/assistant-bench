@@ -209,6 +209,8 @@ class TestSystemAlias:
             ({'version': '1.2.3'}, 'must be set together'),
             ({'harness': 'codex', 'version': 'latest'}, 'pattern'),
             ({'harness': 'codex', 'version': '../1.2.3'}, 'pattern'),
+            ({'harness': '', 'version': '1.2.3'}, 'at least 1 character'),
+            ({'harness': '   ', 'version': '1.2.3'}, 'at least 1 character'),
             ({'prompt': '   '}, 'at least 1 character'),
             (
                 {
@@ -225,6 +227,8 @@ class TestSystemAlias:
             'missing-harness',
             'unpinned-version',
             'path-version',
+            'empty-harness',
+            'blank-harness',
             'blank-prompt',
             'agent-with-prompt',
             'default-condition',
