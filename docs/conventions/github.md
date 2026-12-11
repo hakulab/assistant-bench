@@ -4,6 +4,7 @@ Repository rules for pull requests and issues beyond the general Git workflow.
 
 ## Pull Requests
 
+- Name systems in PRs and issues by the naming and route rules in [Systems](../design/systems.md).
 - After a batch of related PRs merges, make one simplification pass over the merged changes.
 - Attach screenshots directly to the PR and show only synthetic data in them.
 

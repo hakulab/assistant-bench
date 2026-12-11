@@ -1,6 +1,6 @@
 # Systems
 
-A runnable configuration combines the model and effort declared in [`systems.toml`](../../systems.toml) with the family's harness and optional system prompt. Its ID is `<family>/<model-effort>`. When a family evaluates the same model and effort under several conditions, each condition has its own configuration and fingerprint. [Authoring](../guide/authoring.md#systems) describes how to declare them.
+A runnable configuration combines the model and effort declared in [`systems.toml`](../../systems.toml) with the family's harness and optional system prompt. Its ID is `<family>/<model-effort>`. In documentation, issues, and PRs, name systems by their `<family>/<model-effort>` IDs and specify the condition where it matters, using recorded configuration keys when explaining historical identity. Serving routes stay in `models.toml` (bare model aliases by default, with an optional `route` override) and private records. When a family evaluates the same model and effort under several conditions, each condition has its own configuration and fingerprint. [Authoring](../guide/authoring.md#systems) describes how to declare them.
 
 ## Resolution
 
@@ -32,13 +32,12 @@ A local `bench run` refuses the same mismatch before Harbor starts, even when th
 
 Harbor records a configuration's family key in the agent kwargs. Collection matches that key and the resolved generation and environment settings against the originating trial. A family alias uses the key already recorded by its trials, so both reuse and tests-only regrading can match those trials. Regrades keep the originating output identity and its votes. Closed reports keep their keys, labels and fingerprints.
 
-| Family                | Recorded family key           | Model and effort        | Condition   |
-| --------------------- | ----------------------------- | ----------------------- | ----------- |
-| Any                   | `<model-effort>`              | `<model-effort>`        | `default`   |
-| `instructions-format` | `<model-effort>-nixos`        | `<model-effort>`        | `prompted`  |
-| `coding-repo`         | `opus-5.5-claude-code-high`   | `opus-5.5-high`         | `installed` |
-| `coding-repo`         | `gpt-6.2-sol-codex-high`      | `gpt-6.2-sol-high`      | `installed` |
-| `coding-repo`         | `gemini-3.8-flash-codex-high` | `gemini-3.8-flash-high` | `installed` |
+| Family                | Recorded family key         | Model and effort   | Condition   |
+| --------------------- | --------------------------- | ------------------ | ----------- |
+| Any                   | `<model-effort>`            | `<model-effort>`   | `default`   |
+| `instructions-format` | `<model-effort>-nixos`      | `<model-effort>`   | `prompted`  |
+| `coding-repo`         | `opus-5.5-claude-code-high` | `opus-5.5-high`    | `installed` |
+| `coding-repo`         | `gpt-6.2-sol-codex-high`    | `gpt-6.2-sol-high` | `installed` |
 
 The `instructions-format` prompted condition keeps its recorded `<model-effort>-nixos` storage keys for historical trial continuity, while reading its prompt from [`families/instructions-format/prompts/claude-code.txt`](../../families/instructions-format/prompts/claude-code.txt).
 

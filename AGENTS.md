@@ -1,80 +1,60 @@
 # AGENTS.md: assistant-bench
 
-Read the area conventions below before editing. [Documentation](docs/README.md) covers setup, operation and design.
-
-## Project Layout
-
-The tree lists only the top-level entries whose names leave their purpose unclear.
-
-```text
-.
-├── .env.example           # Endpoint variables that `bench` loads from an ignored .env
-├── families/              # One directory per family and leaderboard
-├── fingerprints.json      # Each runnable system's fingerprint, kept current by a test
-├── flake.nix              # The dev shell, pre-commit hooks, and checks
-├── models.toml            # Model catalog with capacities, APIs, efforts, prices, and optional routes
-├── src/assistant_bench/   # The `bench` package, mapped in docs/design/architecture.md
-├── systems.toml           # Systems under test, one table each
-├── typings/               # Development-only type stubs for dependencies that lack them
-└── web/                   # The results site, the vote page and its Worker, a pnpm workspace package
-```
+Read the area conventions below before editing. [Documentation](docs/README.md) covers setup, operation, and design.
 
 ## Read Before You Edit
 
-| When the change touches                            | Read                                                                                                              |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Python code                                        | [Python](docs/conventions/python.md) and the [module map](docs/design/architecture.md#module-map)                 |
-| The site under `web/`                              | [TypeScript](docs/conventions/typescript.md) and [Site](docs/design/site.md)                                      |
-| Tests or fixtures                                  | [Testing](docs/conventions/testing.md)                                                                            |
-| A case, a family, or `systems.toml`                | [Authoring](docs/guide/authoring.md) and the family's page under [`docs/design/families/`](docs/design/families/) |
-| Case sources, outputs, or the data directory       | [Data](docs/conventions/data.md)                                                                                  |
-| Fingerprints, harnesses, or the model catalog      | [Systems](docs/design/systems.md)                                                                                 |
-| The voting Worker, the vote store, or the vote API | [Arena](docs/design/arena.md)                                                                                     |
-| Ranking or the report schema                       | [Ranking](docs/design/ranking.md) and [Reports](docs/design/reports.md)                                           |
-| PRs or issues                                      | [GitHub](docs/conventions/github.md)                                                                              |
-| The dev shell, hooks, toolchain, or config files   | [Development](docs/conventions/development.md)                                                                    |
-| A workflow, a failing check, or the deploy         | [CI](docs/conventions/ci.md)                                                                                      |
+| When the change touches                                                       | Read                                      |
+| ----------------------------------------------------------------------------- | ----------------------------------------- |
+| Python code or tests                                                          | [Python], [module map], and [Testing]     |
+| The site, voting Worker, or vote store (`web/`, `src/assistant_bench/arena/`) | [TypeScript], [Site], and [Arena]         |
+| A case, family, `models.toml`, or `systems.toml`                              | [Authoring], [Systems], and [family docs] |
+| Case sources, outputs, or private D1                                          | [Data] and [Running]                      |
+| Ranking or the report schema                                                  | [Ranking] and [Reports]                   |
+| PRs or issues                                                                 | [GitHub]                                  |
+| The dev shell, hooks, toolchain, workflows, or CI                             | [Development] and [CI]                    |
 
 ## Rules for Every Change
 
-- Follow [Quickstart](docs/guide/quickstart.md#setup) for checkout and browser setup, and never bypass the pre-commit hooks.
-- Run the [verification](#verification) block before review.
-- Commit only synthetic or public cases to this repository. Keep transcript-derived and held-out cases and trial artifacts in the private repository, and runtime state and outputs in private D1, as [Data](docs/conventions/data.md) describes.
-- Keep internal hostnames, the endpoint's operator and product names, its specific headers, registry mirrors, tokens, and local paths out of committed files, fixtures, log lines, issues, and PRs. Configure endpoint-specific headers through the inputs in [Running](docs/guide/running.md#the-model-endpoint), and committed text calls the endpoint an OpenAI-compatible endpoint configured in `.env`.
-- Name a key file by path in `.env`, and never put a key value in `.env`, a fixture, a log line, or a Harbor job config. Harbor writes each agent's `kwargs` and `env` into the job's `config.json`, so a secret reaches an agent only through a file one of those values names.
-- In docs, issues, and PRs, name systems by their `<family>/<model-effort>` IDs and specify the condition where it matters. Use recorded configuration keys when explaining historical identity. Routes stay in `models.toml` (bare model aliases by default, with an optional `route` override) and private records.
-- Only `bench close` writes under `reports/`, and a report holds aggregates under public system names alone.
-- Never run paid model calls in CI, as tests reach models only through the stub endpoint in `tests/support.py`.
-- `bench` takes only arguments that select what a command acts on and reads its settings from `models.toml`, `systems.toml`, and `family.toml`, as [Development](docs/conventions/development.md#where-settings-live) lists.
-- Keep no general compatibility layers, data migrations, ID aliases, redirects or case lineage. Keep guards that refuse mismatched data and delete superseded state once its replacement is verified. The arena's [ballot retention and D1 schema rules](docs/design/arena.md) are exceptions.
-- In committed files, state each convention on its own terms and never name the repositories that conventions, layout, or design were drawn from. Research notes and design pages may cite the external benchmarks, papers, and tools whose methods the bench uses.
+- Never bypass the pre-commit hooks, and never run paid model calls in CI (tests reach models only through the stub endpoint in `tests/support.py`).
+- Commit only synthetic or public cases to this repository. Keep transcript-derived and held-out cases, trial artifacts, runtime outputs, internal hostnames, operator or product names, endpoint-specific headers, registry mirrors, tokens, and local paths out of committed files, fixtures, log lines, issues, and PRs, as [Data] describes.
+- Name key files by path in `.env` and never put key values in `.env`, fixtures, log lines, or Harbor job configs. Harbor writes agent `kwargs` and `env` into `config.json`, so secrets reach agents only through file paths.
+- Keep no general compatibility layers, data migrations, ID aliases, redirects, or case lineage. Keep guards that refuse mismatched data and delete superseded state once replaced. The arena's [ballot retention and D1 schema rules][Arena] are exceptions.
+- Only `bench close` writes under `reports/`, holding aggregates under public system names alone. `bench` takes only selector arguments and reads settings from `models.toml`, `systems.toml`, and `family.toml`.
+- In committed files, state each convention on its own terms and never name repositories that conventions, layout, or design were drawn from. Research notes and design pages may cite the external benchmarks, papers, and tools whose methods the bench uses.
 
 ## Verification
 
 Run after implementation and before review:
 
 ```bash
-nix develop -c run-hooks                              # Run every pre-commit hook, including mypy, on all files
-uv run basedpyright                                   # Check the shared editor type policy
-uv run pytest                                         # Run the tests that need no Docker, with coverage
-uv run bench fingerprints                             # Check fingerprints against the closed reports
-uv run pytest -m docker                               # Run the Harbor trials under Docker, which need no secrets
-pnpm lint                                             # Lint the site
-pnpm typecheck                                        # Type check the site and the voting Worker
-pnpm test                                             # Test the site and the voting Worker, with coverage: schema, charts, pages, the vote page and API, and accessibility
-pnpm build                                            # Build the site from reports/
-nix flake check                                       # Check the GitLab Pages pins
+nix develop -c run-hooks                              # Pre-commit hooks, including mypy, on all files
+uv run basedpyright                                   # Shared editor type policy
+uv run pytest                                         # Tests needing no Docker, with coverage
+uv run bench fingerprints                             # Fingerprints against closed reports
+uv run pytest -m docker                               # Harbor trials under Docker, needing no secrets
+pnpm lint                                             # Site lint
+pnpm typecheck                                        # Site and voting Worker type check
+pnpm test                                             # Site and voting Worker tests with coverage
+pnpm build                                            # Build site from reports/
+nix flake check                                       # GitLab Pages pins
 ```
 
 [CI](docs/conventions/ci.md#checks) lists which job runs each check.
 
-## Code Review
-
-Beyond the general review, check in particular:
-
-- Layering: imports follow the [import layers](docs/design/architecture.md#import-layers).
-- Data hygiene: nothing private reaches a committed file, a fixture, or a log line.
-- Blinding: nothing the vote page receives identifies a system, including timing and error text, as [Arena](docs/design/arena.md#blinding) describes.
-- Rendered pages: screenshots of a site or vote-page change at a phone and a desktop width in both themes show no orphan words and none of the spacing faults that overflow and line-break metrics miss, such as touching elements, uneven gaps between siblings, or padding unlike comparable blocks.
-- Scorer coverage: a new scorer covers collection, closing, its report variant, and its board on the site.
-- Reruns: a change to rendered tasks, agent configs, a job's environment, `models.toml`, or `systems.toml` keeps Harbor's reuse and the fingerprint rule intact, as [Architecture](docs/design/architecture.md#reruns) and [Systems](docs/design/systems.md#fingerprints) describe.
+[Arena]: docs/design/arena.md
+[Authoring]: docs/guide/authoring.md
+[CI]: docs/conventions/ci.md
+[Data]: docs/conventions/data.md
+[Development]: docs/conventions/development.md
+[GitHub]: docs/conventions/github.md
+[Python]: docs/conventions/python.md
+[Ranking]: docs/design/ranking.md
+[Reports]: docs/design/reports.md
+[Running]: docs/guide/running.md
+[Site]: docs/design/site.md
+[Systems]: docs/design/systems.md
+[Testing]: docs/conventions/testing.md
+[TypeScript]: docs/conventions/typescript.md
+[family docs]: docs/design/families/
+[module map]: docs/design/architecture.md#module-map

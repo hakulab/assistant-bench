@@ -1,5 +1,7 @@
 {
   "code-block-style": { "style": "fenced" },
+  // Prompt files, such as the canary and the smoke task's instruction, start with their text.
+  "first-line-heading": false,
   "line-length": false,
   "no-duplicate-heading": { "siblings_only": true },
   "ol-prefix": { "style": "ordered" },
