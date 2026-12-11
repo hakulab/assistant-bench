@@ -8,7 +8,7 @@ import tarfile
 from pathlib import Path
 from typing import Literal, assert_never
 
-import httpx
+import httpx2
 from filelock import FileLock
 
 from assistant_bench.messages import InputError
@@ -51,7 +51,7 @@ def _download(
     platform: str,
     path: Path,
 ) -> None:
-    with httpx.Client(follow_redirects=True, timeout=120) as client:
+    with httpx2.Client(follow_redirects=True, timeout=120) as client:
         match harness:
             case 'claude-code':
                 manifest = client.get(f'{CLAUDE_RELEASES}/{version}/manifest.json')

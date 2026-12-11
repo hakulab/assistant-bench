@@ -91,6 +91,7 @@ def loopback_requests_only(monkeypatch: pytest.MonkeyPatch) -> set[tuple[str, st
     send = httpx.AsyncClient.send
     send2 = httpx2.AsyncClient.send
     handle = httpx.HTTPTransport.handle_request
+    handle2 = httpx2.HTTPTransport.handle_request
 
     async def checked_send(
         client: httpx.AsyncClient, request: httpx.Request, **kwargs: Any
@@ -115,9 +116,21 @@ def loopback_requests_only(monkeypatch: pytest.MonkeyPatch) -> set[tuple[str, st
             require_loopback(request)
         return handle(transport, request)
 
+    def checked_handle2(
+        transport: httpx2.HTTPTransport, request: httpx2.Request
+    ) -> httpx2.Response:
+        if not (
+            request.method == 'GET'
+            and request.url.scheme == 'https'
+            and (request.url.host, request.url.path) in downloads
+        ):
+            require_loopback(request)
+        return handle2(transport, request)
+
     monkeypatch.setattr(httpx.AsyncClient, 'send', checked_send)
     monkeypatch.setattr(httpx2.AsyncClient, 'send', checked_send2)
     monkeypatch.setattr(httpx.HTTPTransport, 'handle_request', checked_handle)
+    monkeypatch.setattr(httpx2.HTTPTransport, 'handle_request', checked_handle2)
     return downloads
 
 

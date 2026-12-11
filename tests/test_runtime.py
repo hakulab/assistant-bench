@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import Mock
 
-import httpx
+import httpx2
 import pytest
 import tomli_w
 from typer.testing import CliRunner
@@ -228,7 +228,7 @@ class TestCheckSources:
         head.side_effect = AssertionError('Public validation reached private Git.')
         source.side_effect = AssertionError('Public validation read private sources.')
         send = Mock(side_effect=AssertionError('Public validation reached D1.'))
-        monkeypatch.setattr(httpx.Client, 'send', send)
+        monkeypatch.setattr(httpx2.Client, 'send', send)
         monkeypatch.delenv(runtime.REPOSITORY_VAR)
 
         result = runner.invoke(cli.app, list(arguments))
@@ -258,7 +258,7 @@ class TestCheckSources:
         write_votes_family(families_dir, ['acme-large'], {case_id: 'message'})
         head, source = repository
         send = Mock(side_effect=AssertionError('Private case validation reached D1.'))
-        monkeypatch.setattr(httpx.Client, 'send', send)
+        monkeypatch.setattr(httpx2.Client, 'send', send)
 
         result = runner.invoke(cli.app, ['check', 'f', '--private'])
 

@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import literal, null, select
@@ -35,14 +35,16 @@ class _Head(BaseModel):
 
 
 def rest_database(
-    handler: Callable[[httpx.Request], httpx.Response],
+    handler: Callable[[httpx2.Request], httpx2.Response],
 ) -> RestDatabase:
-    client = httpx.Client(base_url=API_BASE_URL, transport=httpx.MockTransport(handler))
+    client = httpx2.Client(
+        base_url=API_BASE_URL, transport=httpx2.MockTransport(handler)
+    )
     return RestDatabase(client, ACCOUNT, DATABASE)
 
 
-def answer(status: int, payload: Any) -> Callable[[httpx.Request], httpx.Response]:
-    return lambda request: httpx.Response(status, json=payload)
+def answer(status: int, payload: Any) -> Callable[[httpx2.Request], httpx2.Response]:
+    return lambda request: httpx2.Response(status, json=payload)
 
 
 class TestCompileStatement:
@@ -160,11 +162,11 @@ class TestInsertMissing:
 
 class TestRestDatabase:
     def test_posts_one_statement_and_reads_its_rows(self) -> None:
-        requests: list[httpx.Request] = []
+        requests: list[httpx2.Request] = []
 
-        def handle(request: httpx.Request) -> httpx.Response:
+        def handle(request: httpx2.Request) -> httpx2.Response:
             requests.append(request)
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 json={
                     'success': True,
@@ -247,8 +249,8 @@ class TestRestDatabase:
         assert str(raised.value) == message
 
     def test_raises_a_transport_failure_with_its_reason(self) -> None:
-        def unreachable(request: httpx.Request) -> httpx.Response:
-            raise httpx.ConnectTimeout('timed out', request=request)
+        def unreachable(request: httpx2.Request) -> httpx2.Response:
+            raise httpx2.ConnectTimeout('timed out', request=request)
 
         with pytest.raises(D1Error) as raised:
             rest_database(unreachable).execute('SELECT 1')

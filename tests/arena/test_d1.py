@@ -3,7 +3,7 @@ from pathlib import Path
 from textwrap import dedent
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from assistant_bench.arena import d1
@@ -74,20 +74,20 @@ class TestConnect:
         monkeypatch.setenv('TOKEN_SUFFIX', 'expanded')
         monkeypatch.setenv('D1_UNRELATED_SETTING', 'from-process')
         monkeypatch.delenv('D1_ABSENT_SETTING', raising=False)
-        requests: list[httpx.Request] = []
+        requests: list[httpx2.Request] = []
 
-        def handle(request: httpx.Request) -> httpx.Response:
+        def handle(request: httpx2.Request) -> httpx2.Response:
             requests.append(request)
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={'success': True, 'result': [{'success': True}]}
             )
 
-        client = httpx.Client
+        client = httpx2.Client
 
-        def mocked(**kwargs: Any) -> httpx.Client:
-            return client(transport=httpx.MockTransport(handle), **kwargs)
+        def mocked(**kwargs: Any) -> httpx2.Client:
+            return client(transport=httpx2.MockTransport(handle), **kwargs)
 
-        monkeypatch.setattr(httpx, 'Client', mocked)
+        monkeypatch.setattr(httpx2, 'Client', mocked)
 
         with d1.connect(target) as database:
             database.execute('SELECT 1')
@@ -219,10 +219,10 @@ class TestConnect:
         path.write_text(content)
         monkeypatch.setenv(variable, str(path))
 
-        def unopened(**kwargs: Any) -> httpx.Client:
+        def unopened(**kwargs: Any) -> httpx2.Client:
             pytest.fail('A client opened for an invalid token')
 
-        monkeypatch.setattr(httpx, 'Client', unopened)
+        monkeypatch.setattr(httpx2, 'Client', unopened)
 
         with pytest.raises(InputError) as raised, d1.connect('staging'):
             pass

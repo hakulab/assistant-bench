@@ -267,6 +267,7 @@ class TestConnect:
         ('ending', 'split', 'compressed', 'content_type'),
         [
             pytest.param(b'\n', 1, False, 'text/event-stream', id='lf-byte-plain'),
+            pytest.param(b'\r\n', 1, False, 'text/event-stream', id='crlf-byte-plain'),
             pytest.param(
                 b'\r\n',
                 7,
@@ -563,6 +564,106 @@ class TestConnect:
 
         asyncio.run(request())
 
+        (stored,) = private_state.requests('sample')
+        assert stored['receipt_json'] is None
+        assert isinstance(stored['claim_id'], str)
+        assert private_state.claim_state(stored['claim_id']) == 'uncertain'
+        assert begun_trial.fatal
+
+    @pytest.mark.parametrize(
+        ('boundary', 'split'),
+        [
+            pytest.param(b'\n\r\n', 1, id='lf-crlf-byte'),
+            pytest.param(b'\r\r\n', 1, id='cr-crlf-byte'),
+            pytest.param(b'\r\n\r', 7, id='crlf-cr-small'),
+        ],
+    )
+    def test_parses_mixed_line_endings_multiline_data_and_leading_utf8_bom(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+        boundary: bytes,
+        split: int,
+    ) -> None:
+        payload = response('Hello, 世界.')
+        encoded = json.dumps(
+            {'type': 'response.completed', 'response': payload},
+            ensure_ascii=False,
+        ).encode()
+        midpoint = len(encoded) // 2
+        raw = (
+            b'\xef\xbb\xbf'
+            b'data: ' + encoded[:midpoint] + b'\n'
+            b'data: ' + encoded[midpoint:] + boundary
+        )
+        endpoint.stream = [
+            raw[index : index + split] for index in range(0, len(raw), split)
+        ]
+        configured = Endpoint.read(endpoint.env.get, 'openai-responses')
+
+        async def request() -> bytes:
+            async with connect(
+                configured, 'openai-responses', 'acme/large', recorder=begun_trial
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + '/v1/responses',
+                        json={'model': 'acme/large', 'stream': True},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                    assert reply.status_code == 200
+                    return reply.content
+
+        received = asyncio.run(request())
+
+        assert received == raw
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.usage is not None
+        assert saved.usage.output_tokens == 40
+        assert not begun_trial.fatal
+
+    def test_flushes_trailing_unterminated_frame_without_confirming_receipt(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+    ) -> None:
+        prefix = b': keep-alive\n\n'
+        trailing = (
+            b'data: '
+            + json.dumps(
+                {'type': 'response.completed', 'response': response()}
+            ).encode()
+            + b'\n'
+        )
+        endpoint.stream = [prefix, trailing]
+        configured = Endpoint.read(endpoint.env.get, 'openai-responses')
+
+        async def request() -> bytes:
+            async with connect(
+                configured, 'openai-responses', 'acme/large', recorder=begun_trial
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                received = bytearray()
+                async with httpx2.AsyncClient() as client:
+                    with pytest.raises(httpx2.RemoteProtocolError):
+                        async with client.stream(
+                            'POST',
+                            url + '/v1/responses',
+                            json={'model': 'acme/large', 'stream': True},
+                            headers={'Authorization': f'Bearer {connection.token}'},
+                        ) as reply:
+                            async for chunk in reply.aiter_bytes():
+                                received.extend(chunk)
+                return bytes(received)
+
+        received = asyncio.run(request())
+
+        assert received == prefix + trailing
         (stored,) = private_state.requests('sample')
         assert stored['receipt_json'] is None
         assert isinstance(stored['claim_id'], str)

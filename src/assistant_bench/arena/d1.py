@@ -8,7 +8,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Literal
 
-import httpx
+import httpx2
 from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict
 
@@ -79,7 +79,7 @@ def connect(
         )
 
     credential = credential if credential is not None else token()
-    with httpx.Client(
+    with httpx2.Client(
         base_url=database.API_BASE_URL,
         headers={'Authorization': f'Bearer {credential}'},
         timeout=database.TIMEOUT_SEC,

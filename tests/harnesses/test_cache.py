@@ -4,7 +4,7 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from assistant_bench.harnesses import cache
@@ -35,15 +35,15 @@ class TestArtifact:
         digest = hashlib.sha256(downloaded).hexdigest() if valid else '0' * 64
         requests: list[str] = []
 
-        def handle(request: httpx.Request) -> httpx.Response:
+        def handle(request: httpx2.Request) -> httpx2.Response:
             assert 'authorization' not in request.headers
             requests.append(request.url.path)
             if request.url.path.endswith('manifest.json'):
-                return httpx.Response(
+                return httpx2.Response(
                     200, json={'platforms': {'linux-arm64': {'checksum': digest}}}
                 )
             if request.url.path.endswith('rust-v1.2.3'):
-                return httpx.Response(
+                return httpx2.Response(
                     200,
                     json={
                         'assets': [
@@ -55,14 +55,14 @@ class TestArtifact:
                         ]
                     },
                 )
-            return httpx.Response(200, content=downloaded)
+            return httpx2.Response(200, content=downloaded)
 
-        client = httpx.Client
+        client = httpx2.Client
 
-        def build(**kwargs: Any) -> httpx.Client:
-            return client(**kwargs, transport=httpx.MockTransport(handle))
+        def build(**kwargs: Any) -> httpx2.Client:
+            return client(**kwargs, transport=httpx2.MockTransport(handle))
 
-        monkeypatch.setattr(httpx, 'Client', build)
+        monkeypatch.setattr(httpx2, 'Client', build)
 
         if valid:
             path = cache.artifact(harness, '1.2.3', 'aarch64')
@@ -115,15 +115,15 @@ class TestArtifact:
         digest = hashlib.sha256(downloaded).hexdigest()
         requests: list[str] = []
 
-        def handle(request: httpx.Request) -> httpx.Response:
+        def handle(request: httpx2.Request) -> httpx2.Response:
             requests.append(str(request.url))
             if request.url.path.endswith('rust-v1.2.3'):
                 assert request.headers['authorization'] == f'Bearer {token or fallback}'
                 if redirected:
-                    return httpx.Response(
+                    return httpx2.Response(
                         302, headers={'location': 'https://api.github.com/redirected'}
                     )
-                return httpx.Response(
+                return httpx2.Response(
                     200,
                     json={
                         'assets': [
@@ -137,21 +137,21 @@ class TestArtifact:
                 )
             assert 'authorization' not in request.headers
             if request.url.host == 'example.com':
-                return httpx.Response(
+                return httpx2.Response(
                     302, headers={'location': 'https://assets.example.com/codex.tar.gz'}
                 )
             assert request.url.host == 'assets.example.com'
-            return httpx.Response(200, content=downloaded)
+            return httpx2.Response(200, content=downloaded)
 
-        client = httpx.Client
+        client = httpx2.Client
 
-        def build(**kwargs: Any) -> httpx.Client:
-            return client(**kwargs, transport=httpx.MockTransport(handle))
+        def build(**kwargs: Any) -> httpx2.Client:
+            return client(**kwargs, transport=httpx2.MockTransport(handle))
 
-        monkeypatch.setattr(httpx, 'Client', build)
+        monkeypatch.setattr(httpx2, 'Client', build)
 
         if redirected:
-            with pytest.raises(httpx.HTTPStatusError):
+            with pytest.raises(httpx2.HTTPStatusError):
                 cache.artifact('codex', '1.2.3', 'aarch64')
 
             assert requests == [f'{cache.CODEX_RELEASES}/rust-v1.2.3']
