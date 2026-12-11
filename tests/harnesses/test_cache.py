@@ -20,7 +20,7 @@ class TestArtifact:
         self,
         data_dir: Path,
         monkeypatch: pytest.MonkeyPatch,
-        harness: cache.InstalledHarness,
+        harness: str,
         valid: bool,
     ) -> None:
         monkeypatch.delenv('GH_TOKEN', raising=False)
@@ -164,3 +164,46 @@ class TestArtifact:
                 'https://example.com/codex.tar.gz',
                 'https://assets.example.com/codex.tar.gz',
             ]
+
+    def test_dispatches_registered_installer_and_rejects_unknown_harness(
+        self,
+        data_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        calls: list[tuple[str, str, str]] = []
+        payload = b'#!/bin/sh\necho 1.2.3\n'
+
+        def download(
+            _client: httpx2.Client, version: str, architecture: str, platform: str
+        ) -> bytes:
+            calls.append((version, architecture, platform))
+            return payload
+
+        monkeypatch.setattr(
+            cache,
+            'INSTALLERS',
+            {
+                **cache.INSTALLERS,
+                'custom-cli': cache.Installer(command='custom', download=download),
+            },
+        )
+
+        path = cache.artifact('custom-cli', '1.2.3', 'x86_64')
+        reused = cache.artifact('custom-cli', '1.2.3', 'x86_64')
+
+        assert path == (
+            data_dir / 'agents' / 'custom-cli' / '1.2.3' / 'linux-x64' / 'custom'
+        )
+        assert reused == path
+        assert path.read_bytes() == payload
+        assert path.stat().st_mode & 0o111
+        assert calls == [('1.2.3', 'x86_64', 'linux-x64')]
+
+        with pytest.raises(
+            InputError,
+            match=(
+                r'Unknown installed harness `unknown-cli`\. '
+                r'Choose among `claude-code`, `codex`, `custom-cli`\.'
+            ),
+        ):
+            cache.artifact('unknown-cli', '1.2.3', 'x86_64')

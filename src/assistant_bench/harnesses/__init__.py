@@ -4,9 +4,12 @@ Harbor records each trial's agent and environment in the job's `config.json`,
 where `harbor job resume` reads them back, so an import path never changes.
 """
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from assistant_bench.catalog import Api, System, SystemIdentity
 from assistant_bench.harnesses import options
@@ -19,6 +22,16 @@ from assistant_bench.harnesses.identity import (
     resolve_pool_digest,
     spec_diff,
 )
+
+
+if TYPE_CHECKING:
+    from assistant_bench.harnesses.accounting import TrialAccounting
+
+
+def _sanitize_claude_logs(logs: Path, recorder: TrialAccounting) -> None:
+    from assistant_bench.harnesses.installed import discard_session_keys
+
+    discard_session_keys(logs, recorder)
 
 
 @dataclass(frozen=True)
@@ -37,6 +50,7 @@ class Harness:
     harbor_loop: bool = False
     installed: bool = False
     model_prefix: str = ''
+    sanitize_logs: Callable[[Path, TrialAccounting], None] | None = None
 
     sends_prompt: bool = False
     single_call: bool = False
@@ -69,6 +83,7 @@ HARNESSES: dict[str, Harness] = {
         harbor_loop=True,
         installed=True,
         model_prefix='anthropic/',
+        sanitize_logs=_sanitize_claude_logs,
     ),
     'codex': Harness(
         import_path='assistant_bench.harnesses.installed:Codex',
@@ -79,6 +94,16 @@ HARNESSES: dict[str, Harness] = {
         model_prefix='openai/',
     ),
 }
+
+
+def harness_for_import_path(import_path: str | None) -> Harness | None:
+    """Return the registered harness matching a Harbor agent `import_path`."""
+    if import_path is None:
+        return None
+    for harness in HARNESSES.values():
+        if harness.import_path == import_path:
+            return harness
+    return None
 
 
 def generation_spec(identity: SystemIdentity) -> GenerationSpec:
@@ -127,6 +152,7 @@ __all__ = [
     'agent_kwargs',
     'fingerprint',
     'generation_spec',
+    'harness_for_import_path',
     'pool_digest',
     'prompt_digest',
     'resolve_pool_digest',
