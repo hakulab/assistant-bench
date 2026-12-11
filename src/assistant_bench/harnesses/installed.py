@@ -25,6 +25,7 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from assistant_bench.catalog import Api
 from assistant_bench.harnesses import cache, proxy
 from assistant_bench.harnesses.accounting import TrialAccounting, current_trial
 from assistant_bench.harnesses.docker import check_local_context
@@ -71,7 +72,7 @@ class _SessionKey(BaseModel):
 
 class _InstalledAgent(ABC):
     harness_name: ClassVar[str]
-    api: ClassVar[proxy.ProxyApi]
+    api: ClassVar[Api]
     model_prefix: ClassVar[str]
     binary_sha256: str | None = None
 
@@ -180,7 +181,7 @@ class _InstalledAgent(ABC):
 class ClaudeCode(_InstalledAgent, HarborClaudeCode):
     options_model: ClassVar[type[HarborClaudeCodeOptions]] = ClaudeCodeOptions
     harness_name: ClassVar[str] = 'claude-code'
-    api: ClassVar[proxy.ProxyApi] = 'anthropic-messages'
+    api: ClassVar[Api] = 'anthropic-messages'
     model_prefix: ClassVar[str] = 'anthropic/'
 
     @override
@@ -210,7 +211,7 @@ class ClaudeCode(_InstalledAgent, HarborClaudeCode):
 class Codex(_InstalledAgent, HarborCodex):
     options_model: ClassVar[type[HarborCodexOptions]] = CodexOptions
     harness_name: ClassVar[str] = 'codex'
-    api: ClassVar[proxy.ProxyApi] = 'openai-responses'
+    api: ClassVar[Api] = 'openai-responses'
     model_prefix: ClassVar[str] = 'openai/'
 
     @override
