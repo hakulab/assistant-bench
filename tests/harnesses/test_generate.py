@@ -13,7 +13,7 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 from openai.types.responses import Response
 
-from assistant_bench import collection, jobs
+from assistant_bench import collection, jobs, resolution
 from assistant_bench.catalog import Api, Price, System
 from assistant_bench.families import Gate, VotesSettings, load_cases, load_family
 from assistant_bench.generation import load_generation
@@ -112,7 +112,7 @@ def collect_reply(
     )
     config = jobs.job(
         family,
-        jobs.family_systems(family, [system]),
+        resolution.family_systems(family, [system]),
         [task],
         root=run_context.root,
         sources=[],

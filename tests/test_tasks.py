@@ -10,7 +10,7 @@ from harbor.models.task import config as task_config
 from harbor.models.task.task import Task
 
 import assistant_bench.collection as collection
-from assistant_bench import jobs
+from assistant_bench import jobs, resolution
 from assistant_bench.catalog import CatalogModel
 from assistant_bench.families import (
     Family,
@@ -448,7 +448,7 @@ class TestChangedTasks:
         first = finish_job(
             jobs.job(
                 family,
-                jobs.family_systems(family, [make_system()]),
+                resolution.family_systems(family, [make_system()]),
                 tasks,
                 root=data_dir,
                 sources=[],

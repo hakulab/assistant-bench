@@ -18,7 +18,7 @@ from dotenv import find_dotenv, load_dotenv
 from harbor.models.job.config import JobConfig
 from typer.core import TyperGroup
 
-from assistant_bench import canaries, collection, execution, jobs, report
+from assistant_bench import canaries, collection, execution, jobs, report, resolution
 from assistant_bench.arena import settlement, votes
 from assistant_bench.arena.commands import app as arena_app
 from assistant_bench.arena.d1 import connect
@@ -175,7 +175,7 @@ def _check(
     models, systems = _catalog()
     task_families: list[tuple[Family, list[Path]]] = []
     for family in map(load_family, families or family_names()):
-        jobs.resolve_family_systems(family, systems)
+        resolution.resolve_family_systems(family, systems)
         if family.source == 'cases':
             if task_names:
                 raise InputError(
@@ -594,7 +594,7 @@ def fingerprints() -> None:
     _, systems = _catalog()
     moved = [
         _moved_line(family, *change)
-        for family, members in jobs.runnable_systems(systems).items()
+        for family, members in resolution.runnable_systems(systems).items()
         for change in _moved(report.reported_fingerprints(family), members)
     ]
     if moved:
@@ -769,7 +769,7 @@ def _run_targets(
             family = load_family(name, root=root)
             if families is None and not family.settings.systems:
                 continue
-            roster = jobs.resolve_family_systems(family, systems)
+            roster = resolution.resolve_family_systems(family, systems)
             selected = roster
             if condition is not None:
                 selected = [
@@ -829,7 +829,7 @@ def _run_targets(
         if not bare and not local:
             continue
         family = load_family(family_name, root=root)
-        members = jobs.resolve_family_systems(family, systems)
+        members = resolution.resolve_family_systems(family, systems)
         short = dict.fromkeys(system.canonical_name for system in members)
         full = dict.fromkeys(system.public_id(family_name) for system in members)
         known_names(
@@ -948,7 +948,7 @@ def _collect(
     models: Mapping[str, CatalogModel],
     context: RunContext,
 ) -> collection.Collection:
-    resolved = jobs.resolve_family_systems(family, systems)
+    resolved = resolution.resolve_family_systems(family, systems)
     labels = {system.name: system_label(system, family.name) for system in resolved}
     collected = collection.collect(
         family, {system.name: system for system in resolved}, context

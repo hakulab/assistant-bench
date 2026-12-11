@@ -96,9 +96,10 @@ from assistant_bench.harnesses.endpoint import (
 )
 from assistant_bench.harnesses.generate import OUTPUT_FILE
 from assistant_bench.harnesses.identity import SpecValue
-from assistant_bench.jobs import PluginSpec, runnable_systems
+from assistant_bench.jobs import PluginSpec
 from assistant_bench.outputs import Output
 from assistant_bench.paths import FAMILIES_DIR, data_dir
+from assistant_bench.resolution import runnable_systems
 from assistant_bench.runtime import RunContext
 from assistant_bench.scoring.ranking import Comparison
 from assistant_bench.spend import Accounting, Entry

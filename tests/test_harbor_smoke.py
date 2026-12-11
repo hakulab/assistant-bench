@@ -12,7 +12,7 @@ import pytest
 from harbor.models.trial.paths import TrialPaths
 from harbor.models.trial.result import TrialResult
 
-from assistant_bench import collection, execution, jobs
+from assistant_bench import collection, execution, jobs, resolution
 from assistant_bench.families import case_task, load_cases, load_family
 from assistant_bench.harnesses import docker
 from assistant_bench.harnesses.endpoint import HEADERS_VAR
@@ -190,7 +190,7 @@ def test_terminus_runs_a_voted_task_family_once_and_regrades_a_tests_edit(
         max_output_tokens=32768,
         context_window=131072,
     )
-    systems = jobs.family_systems(family, [system])
+    systems = resolution.family_systems(family, [system])
 
     config = jobs.job(
         family,
@@ -395,7 +395,7 @@ def test_installed_cli_preserves_native_trace_usage_and_task_diff(
         max_output_tokens=32768,
         context_window=131072,
     )
-    selected = jobs.family_systems(family, [system])
+    selected = resolution.family_systems(family, [system])
     config = jobs.job(
         family,
         selected,
