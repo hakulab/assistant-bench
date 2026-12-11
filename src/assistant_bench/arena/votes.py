@@ -52,7 +52,7 @@ from assistant_bench.harnesses.identity import (
     GenerationSpec,
     pool_digest,
     resolve_pool_digest,
-    spec_diff,
+    spec_diff_detail,
     specs_json,
 )
 from assistant_bench.messages import InputError, error_lines
@@ -232,14 +232,7 @@ def validate_cut_fingerprints(cuts: Iterable[Cut]) -> None:
             if digest is None:
                 continue
             if output.system in digests and digests[output.system] != digest:
-                previous = specs.get(output.system)
-                detail = (
-                    f' ({diff})'
-                    if previous is not None
-                    and spec is not None
-                    and (diff := spec_diff(previous, spec))
-                    else ''
-                )
+                detail = spec_diff_detail(specs.get(output.system), spec)
                 raise FingerprintMismatchError(
                     f'Store cuts disagree on system `{output.system}` '
                     f'fingerprint{detail}.'
@@ -589,8 +582,7 @@ def read_cut(
             )
         previous = cut_specs.get(output.system)
         if previous is not None and pool_digest(previous) != pool_digest(spec):
-            diff = spec_diff(previous, spec)
-            detail = f' ({diff})' if diff else ''
+            detail = spec_diff_detail(previous, spec)
             raise FingerprintMismatchError(
                 f'Store has conflicting generation specs for `{output.system}`{detail}.'
             )

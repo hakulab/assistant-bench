@@ -4,6 +4,8 @@ import argparse
 import subprocess
 from pathlib import Path
 
+from assistant_bench.git import parse_nul_bytes, run_git
+
 
 RUNTIME_FILES = {
     '.github/workflows/ci.yml',
@@ -28,12 +30,13 @@ def selected_tasks(base: str | None) -> list[str] | None:
     if base is None:
         return None
 
-    changed = subprocess.run(
-        ['git', 'diff', '--name-only', '-z', '--no-renames', base, 'HEAD', '--'],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout.split('\0')
+    changed = parse_nul_bytes(
+        run_git(
+            Path.cwd(),
+            ['diff', '--name-only', '-z', '--no-renames', base, 'HEAD', '--'],
+            capture_stderr=False,
+        ).stdout
+    )
 
     if any(path in RUNTIME_FILES or path.startswith(RUNTIME_DIRS) for path in changed):
         return None

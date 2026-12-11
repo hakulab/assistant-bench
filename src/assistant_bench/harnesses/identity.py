@@ -107,6 +107,16 @@ def spec_diff(recorded: GenerationSpec, current: GenerationSpec) -> str:
     return ', '.join(changes)
 
 
+def spec_diff_detail(
+    recorded: GenerationSpec | None, current: GenerationSpec | None
+) -> str:
+    """Return ` (<diff>)` when both specs exist and differ, or an empty string."""
+    if recorded is None or current is None:
+        return ''
+    diff = spec_diff(recorded, current)
+    return f' ({diff})' if diff else ''
+
+
 def drop_spec_path(mapping: dict[str, Any], parts: Sequence[str]) -> None:
     """Remove a dotted key path from a nested dict in place when present."""
     if not parts:

@@ -16,12 +16,18 @@ from typing import Annotated, Literal, Self, cast, get_args
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from assistant_bench.diffs import LEFT_OUT
-from assistant_bench.git import git_environment
+from assistant_bench.git import (
+    COMMIT_SHA_PATTERN,
+    is_ancestor,
+    is_commit_sha,
+    parse_nul_bytes,
+    run_git,
+)
 from assistant_bench.messages import InputError
 
 
 type GitMode = Literal['100644', '100755', '120000']
-type Commit = Annotated[str, Field(pattern=r'^[0-9a-f]{40}$')]
+type Commit = Annotated[str, Field(pattern=COMMIT_SHA_PATTERN)]
 type Digest = Annotated[str, Field(pattern=r'^[0-9a-f]{64}$')]
 type Component = Annotated[str, Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')]
 
@@ -465,9 +471,7 @@ class ArtifactRepository:
                         commit,
                     ],
                 ).stdout
-                if {os.fsdecode(path) for path in changed.split(b'\0') if path} != set(
-                    staged
-                ):
+                if set(parse_nul_bytes(changed)) != set(staged):
                     raise InputError(
                         'The artifact commit changed paths outside this batch.'
                     )
@@ -596,9 +600,7 @@ class ArtifactRepository:
             if head is None:
                 raise InputError('The artifact repository has no canonical main.')
             _git(clone, ['fetch', '--no-tags', 'origin', head, canonical])
-            if _git(
-                clone, ['merge-base', '--is-ancestor', canonical, head], check=False
-            ).returncode:
+            if not is_ancestor(clone, canonical, head):
                 raise InputError(
                     'The merged artifact commit is not retained by remote `main`.'
                 )
@@ -635,9 +637,7 @@ class ArtifactRepository:
             changed = _git(
                 clone, ['diff', '--name-only', '-z', f'{canonical}^1', canonical]
             ).stdout
-            if {
-                os.fsdecode(path) for path in changed.split(b'\0') if path
-            } != expected_paths:
+            if set(parse_nul_bytes(changed)) != expected_paths:
                 raise InputError(
                     'The artifact publication changed paths outside its audited Run.'
                 )
@@ -700,10 +700,7 @@ class ArtifactRepository:
             raise InputError('The staged trials are missing from their remote branch.')
         _git(clone, ['fetch', '--no-tags', 'origin', head])
         for commit in {reference.commit_sha for reference in references}:
-            ancestor = _git(
-                clone, ['merge-base', '--is-ancestor', commit, head], check=False
-            )
-            if ancestor.returncode:
+            if not is_ancestor(clone, commit, head):
                 raise InputError('A staged trial is not retained by its remote branch.')
         for reference in references:
             confirmed = _git(
@@ -878,20 +875,12 @@ class _TreeEntry:
     object_id: str
 
 
-def _command(
-    arguments: Sequence[str],
-    *,
-    content: bytes | None = None,
-    check: bool = True,
-    environment: Mapping[str, str] | None = None,
-) -> subprocess.CompletedProcess[bytes]:
+def _command(arguments: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
     try:
-        result = subprocess.run(
-            arguments, input=content, capture_output=True, env=environment
-        )
+        result = subprocess.run(arguments, capture_output=True)
     except FileNotFoundError as error:
         raise InputError('Private artifacts require `git` and `gh` on PATH.') from error
-    if check and result.returncode:
+    if result.returncode:
         raise InputError(
             f'Private artifact `{arguments[0]}` command failed. '
             'Check native Git access over SSH and GitHub CLI authentication.'
@@ -907,7 +896,7 @@ def _git(
     check: bool = True,
 ) -> subprocess.CompletedProcess[bytes]:
     try:
-        environment = git_environment()
+        return run_git(root, arguments, content=content, check=check)
     except FileNotFoundError as error:
         raise InputError('Private artifacts require `git` and `gh` on PATH.') from error
     except subprocess.CalledProcessError as error:
@@ -915,12 +904,6 @@ def _git(
             'Private artifact `git` command failed. '
             'Check native Git access over SSH and GitHub CLI authentication.'
         ) from error
-    return _command(
-        ['git', '-C', str(root), *arguments],
-        content=content,
-        check=check,
-        environment=environment,
-    )
 
 
 def _clone(repository: _Repository, root: Path, *, partial: bool) -> Path:
@@ -1052,5 +1035,5 @@ def _restore(
 
 
 def _commit(revision: str) -> None:
-    if not re.fullmatch(r'[0-9a-f]{40}', revision):
+    if not is_commit_sha(revision):
         raise InputError('Private sources require a full immutable Git commit SHA.')

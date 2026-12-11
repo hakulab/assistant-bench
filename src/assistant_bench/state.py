@@ -2,8 +2,8 @@
 
 import hashlib
 import json
-from collections.abc import Iterable, Sequence
-from typing import Literal, cast
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 from sqlalchemy import (
@@ -24,7 +24,7 @@ from sqlalchemy import (
     values,
 )
 from sqlalchemy.dialects import sqlite
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import DeclarativeBase, aliased
 
 from assistant_bench import schema
 from assistant_bench.database import (
@@ -196,22 +196,14 @@ class State:
 
     def create_run(self, run: Run) -> None:
         runs = schema.Runs
-        execute(
-            self._database,
-            sqlite.insert(runs)
-            .values(
-                id=run.id,
-                scope=run.scope,
-                job=run.job,
-                code_revision=run.code_revision,
-                case_revision=run.case_revision,
-                created_at=run.created_at,
-                max_requests=run.max_requests,
-            )
-            .on_conflict_do_nothing(index_elements=[runs.id]),
+        self._insert_idempotent(
+            runs,
+            run.model_dump(),
+            [runs.id],
+            lambda: self._run(run.id),
+            lambda stored: stored == run,
+            f'Run `{run.id}` already has different metadata.',
         )
-        if self._run(run.id) != run:
-            raise InputError(f'Run `{run.id}` already has different metadata.')
 
     def source_revision(self, scope: str) -> int:
         revision = fetch_scalar(
@@ -460,19 +452,18 @@ class State:
     def record_receipt(self, request_id: str, receipt_json: str) -> None:
         """Append a domain-validated terminal receipt, preserving unknown usage."""
         receipts = schema.RequestReceipts
-        execute(
-            self._database,
-            sqlite.insert(receipts)
-            .values(request_id=request_id, receipt_json=receipt_json)
-            .on_conflict_do_nothing(index_elements=[receipts.request_id]),
+        self._insert_idempotent(
+            receipts,
+            {'request_id': request_id, 'receipt_json': receipt_json},
+            [receipts.request_id],
+            lambda: fetch_scalar(
+                self._database,
+                select(receipts.receipt_json).where(receipts.request_id == request_id),
+                str,
+            ),
+            lambda stored: _same_json(stored, receipt_json),
+            f'Request `{request_id}` already has a different receipt.',
         )
-        stored = fetch_scalar(
-            self._database,
-            select(receipts.receipt_json).where(receipts.request_id == request_id),
-            str,
-        )
-        if stored is None or not _same_json(stored, receipt_json):
-            raise InputError(f'Request `{request_id}` already has a different receipt.')
 
     def requests(self, scope: str, *, unrecorded_only: bool = False) -> list[Row]:
         """Read admitted requests with frozen accounting and terminal receipts.
@@ -701,42 +692,34 @@ class State:
         lookup = select(pending).where(
             pending.run_id == run_id, pending.trial_id == trial_id
         )
-        row = fetch_one(self._database, lookup, PendingArtifact)
-        if row is None:
-            inserted = execute(
-                self._database,
-                sqlite.insert(pending)
-                .values(
-                    run_id=run_id,
-                    trial_id=trial_id,
-                    source_trial_id=source_trial_id,
-                    staged_commit_sha=staged_commit_sha,
-                    path=path,
-                    manifest_digest=manifest_digest,
+        self._insert_idempotent(
+            pending,
+            {
+                'run_id': run_id,
+                'trial_id': trial_id,
+                'source_trial_id': source_trial_id,
+                'staged_commit_sha': staged_commit_sha,
+                'path': path,
+                'manifest_digest': manifest_digest,
+            },
+            [pending.run_id, pending.trial_id],
+            lambda: fetch_one(self._database, lookup, PendingArtifact),
+            lambda row: (
+                (
+                    row.run_id,
+                    row.trial_id,
+                    row.source_trial_id,
+                    row.staged_commit_sha,
+                    row.path,
+                    row.manifest_digest,
                 )
-                .on_conflict_do_nothing(
-                    index_elements=[pending.run_id, pending.trial_id]
-                )
-                .returning(pending.run_id),
-            ).rows
-            if inserted:
-                return
-            row = fetch_one(self._database, lookup, PendingArtifact)
-        if (
-            row is None
-            or (
-                row.run_id,
-                row.trial_id,
-                row.source_trial_id,
-                row.staged_commit_sha,
-                row.path,
-                row.manifest_digest,
-            )
-            != expected
-        ):
-            raise InputError(
-                f'Trial `{trial_id}` already has different pending artifacts.'
-            )
+                == expected
+            ),
+            f'Trial `{trial_id}` already has different pending artifacts.',
+            # Check existing row first so idempotent replays do not fire BEFORE INSERT
+            # on sealed runs.
+            precheck=True,
+        )
 
     def pending_artifacts(self, run_id: str) -> tuple[PendingArtifact, ...]:
         pending = schema.PendingTrialArtifacts
@@ -964,7 +947,7 @@ class State:
         )
 
     def run_status(self, run_id: str) -> RunStatus:
-        return self._stored_run(run_id).status
+        return self._require_by_id(schema.Runs, run_id, _StoredRun, 'Run').status
 
     def run(self, run_id: str) -> Run:
         return self._run(run_id)
@@ -989,26 +972,14 @@ class State:
 
     def begin_collection(self, collection: Collection) -> None:
         collections = schema.Collections
-        execute(
-            self._database,
-            sqlite.insert(collections)
-            .values(
-                id=collection.id,
-                family=collection.family,
-                expected_count=collection.expected_count,
-                manifest_digest=collection.manifest_digest,
-                created_at=collection.created_at,
-                code_revision=collection.code_revision,
-                case_revision=collection.case_revision,
-                system_names_json=collection.system_names_json,
-                system_specs_json=collection.system_specs_json,
-            )
-            .on_conflict_do_nothing(index_elements=[collections.id]),
+        self._insert_idempotent(
+            collections,
+            collection.model_dump(),
+            [collections.id],
+            lambda: self.collection(collection.id),
+            lambda stored: stored == collection,
+            f'Collection `{collection.id}` already has different metadata.',
         )
-        if self.collection(collection.id) != collection:
-            raise InputError(
-                f'Collection `{collection.id}` already has different metadata.'
-            )
 
     def stage_outputs(
         self, collection: str, outputs: Sequence[tuple[int, str]]
@@ -1201,23 +1172,22 @@ class State:
     def append_canary(self, run: str, record_json: str) -> None:
         record = _object(record_json)
         records = schema.CanaryRecords
-        execute(
-            self._database,
-            sqlite.insert(records)
-            .values(
-                run_id=run,
-                system=cast(str, record['system']),
-                record_json=record_json,
-            )
-            .on_conflict_do_nothing(index_elements=[records.run_id]),
+        self._insert_idempotent(
+            records,
+            {
+                'run_id': run,
+                'system': cast(str, record['system']),
+                'record_json': record_json,
+            },
+            [records.run_id],
+            lambda: fetch_scalar(
+                self._database,
+                select(records.record_json).where(records.run_id == run),
+                str,
+            ),
+            lambda stored: _same_json(stored, record_json),
+            f'Canary run `{run}` already has a different outcome.',
         )
-        stored = fetch_scalar(
-            self._database,
-            select(records.record_json).where(records.run_id == run),
-            str,
-        )
-        if stored is None or not _same_json(stored, record_json):
-            raise InputError(f'Canary run `{run}` already has a different outcome.')
 
     def records(self, system: str) -> list[str]:
         records = schema.CanaryRecords
@@ -1295,44 +1265,67 @@ class State:
             ).rows
         )
 
-    # ── Stored Metadata ──
+    # ── Persistence Helpers ──
 
-    def _stored_run(self, run_id: str) -> _StoredRun:
-        runs = schema.Runs
+    def _insert_idempotent[T](
+        self,
+        table: type[DeclarativeBase],
+        row_values: Mapping[str, Any],
+        index_elements: Sequence[Any],
+        fetch: Callable[[], T | None],
+        matches: Callable[[T], bool],
+        conflict_message: str,
+        *,
+        precheck: bool = False,
+    ) -> None:
+        if precheck and (existing := fetch()) is not None:
+            if not matches(existing):
+                raise InputError(conflict_message)
+            return
+        inserted = execute(
+            self._database,
+            sqlite.insert(table)
+            .values(**row_values)
+            .on_conflict_do_nothing(index_elements=index_elements)
+            .returning(index_elements[0]),
+        ).rows
+        if inserted:
+            return
+        stored = fetch()
+        if stored is None or not matches(stored):
+            raise InputError(conflict_message)
+
+    def _require_by_id[T: BaseModel](
+        self,
+        table: type[schema.Runs]
+        | type[schema.AttemptClaims]
+        | type[schema.Collections],
+        item_id: str,
+        model: type[T],
+        label: str,
+    ) -> T:
         stored = fetch_one(
             self._database,
-            select(runs).where(runs.id == run_id),
-            _StoredRun,
+            select(table).where(table.id == item_id),
+            model,
         )
         if stored is None:
-            raise InputError(f'Run `{run_id}` is not recorded.')
+            raise InputError(f'{label} `{item_id}` is not recorded.')
         return stored
 
     def _run(self, run_id: str) -> Run:
-        stored = self._stored_run(run_id)
+        stored = self._require_by_id(schema.Runs, run_id, _StoredRun, 'Run')
         return Run.model_validate(stored.model_dump(exclude={'status'}))
 
     def _stored_claim(self, claim_id: str) -> _StoredClaim:
-        claims = schema.AttemptClaims
-        stored = fetch_one(
-            self._database,
-            select(claims).where(claims.id == claim_id),
-            _StoredClaim,
+        return self._require_by_id(
+            schema.AttemptClaims, claim_id, _StoredClaim, 'Claim'
         )
-        if stored is None:
-            raise InputError(f'Claim `{claim_id}` is not recorded.')
-        return stored
 
-    def _stored_collection(self, collection: str) -> _StoredCollection:
-        collections = schema.Collections
-        stored = fetch_one(
-            self._database,
-            select(collections).where(collections.id == collection),
-            _StoredCollection,
+    def _stored_collection(self, collection_id: str) -> _StoredCollection:
+        return self._require_by_id(
+            schema.Collections, collection_id, _StoredCollection, 'Collection'
         )
-        if stored is None:
-            raise InputError(f'Collection `{collection}` is not recorded.')
-        return stored
 
 
 def _generation(rows: Sequence[_GenerationRow]) -> OutputGeneration:

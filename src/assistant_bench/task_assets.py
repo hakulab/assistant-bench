@@ -1,9 +1,9 @@
 """Regenerate the shared files in the authored coding tasks."""
 
 import argparse
-import subprocess
 from pathlib import Path
 
+from assistant_bench.git import parse_nul_bytes, run_git
 from assistant_bench.paths import REPO_ROOT
 
 
@@ -55,14 +55,8 @@ def sync(root: Path) -> tuple[list[Path], list[Path]]:
 
 
 def _git_paths(directory: Path, *args: str) -> list[Path]:
-    listed = subprocess.run(
-        ['git', *args, '-z'],
-        cwd=directory,
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
-    return [Path(path) for path in listed.split('\0') if path]
+    listed = run_git(directory, [*args, '-z'], capture_stderr=False).stdout
+    return [Path(path) for path in parse_nul_bytes(listed)]
 
 
 def main() -> None:

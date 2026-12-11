@@ -450,16 +450,14 @@ def agent_behavior(agent: trial_config.AgentConfig) -> AgentBehavior:
 
 
 def current_inputs(
-    family: Family, systems: list[System]
+    family: Family, roster: list[System]
 ) -> dict[str, tuple[AgentBehavior, EnvironmentInputs, bool]]:
-    """Map each system the family lists to the inputs a current trial records.
+    """Map each system in the family's roster to the inputs a current trial records.
 
-    The inputs are the behavioral agent config and pool digest, the environment
-    config, and whether the verifier is disabled.
+    The roster is as `family_systems` returns it. The inputs are the behavioral
+    agent config and pool digest, the environment config, and whether the
+    verifier is disabled.
     """
-    roster = family_systems(
-        family, [system for system in systems if system.name in family.settings.systems]
-    )
     environment = _environment(roster, family.source_root.parent)
     overlays: list[ExtraDockerComposeLock] = []
     for path in environment.extra_docker_compose:
