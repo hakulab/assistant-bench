@@ -39,7 +39,7 @@ from assistant_bench.harnesses.identity import (
     FingerprintMismatchError,
     GenerationSpec,
     resolve_pool_digest,
-    spec_diff,
+    spec_diff_detail,
 )
 from assistant_bench.messages import InputError, error_lines
 from assistant_bench.outputs import (
@@ -859,13 +859,7 @@ def _report(
         digest = resolve_pool_digest(spec=spec, fingerprint=fingerprints.get(system))
         known_digest, known_spec = frozen.get(system, (None, None))
         if known_digest is not None and digest is not None and known_digest != digest:
-            detail = (
-                f' ({diff})'
-                if known_spec is not None
-                and spec is not None
-                and (diff := spec_diff(known_spec, spec))
-                else ''
-            )
+            detail = spec_diff_detail(known_spec, spec)
             raise PublishedFingerprintError(
                 f'System `{system}` changed its published fingerprint{detail}.'
             )
@@ -928,13 +922,7 @@ def _reported_identities(
             if digest is None:
                 frozen.setdefault(system, (None, None))
             elif known is not None and known[0] is not None and known[0] != digest:
-                detail = (
-                    f' ({diff})'
-                    if known[1] is not None
-                    and metadata.spec is not None
-                    and (diff := spec_diff(known[1], metadata.spec))
-                    else ''
-                )
+                detail = spec_diff_detail(known[1], metadata.spec)
                 raise PublishedFingerprintError(
                     f'System `{system}` reuses an identifier across '
                     f'fingerprints{detail}.'

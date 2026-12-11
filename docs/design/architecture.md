@@ -53,7 +53,7 @@ src/assistant_bench/
 ├── catalog.py           # Models and systems from models.toml and systems.toml, with aliases and family-relative prompts
 ├── state.py             # Private run claims, immutable records and active collection pointers
 ├── artifacts.py         # Pinned private Git cases and immutable raw trial archives
-├── git.py               # Repository-local environment isolation for Git subprocesses
+├── git.py               # Shared Git subprocess helpers and environment isolation
 ├── runtime.py           # Command-owned materialization of pinned private sources
 ├── execution.py         # Harbor lifecycle claims, audited archives and settlement
 ├── database.py          # The SQL protocol, Core compiler, typed helpers, SQLite adapter and D1 REST client

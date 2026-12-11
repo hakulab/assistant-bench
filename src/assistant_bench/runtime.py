@@ -2,11 +2,10 @@
 
 import io
 import os
-import re
 import subprocess
 import tarfile
 import tempfile
-from collections.abc import Collection, Generator, Mapping
+from collections.abc import Collection, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,7 +18,7 @@ from assistant_bench.arena.d1 import connect
 from assistant_bench.artifacts import ArtifactRepository, Publication, StagedArtifact
 from assistant_bench.database import execute as execute_sql
 from assistant_bench.families import Case, Family, load_cases, load_family
-from assistant_bench.git import git_environment
+from assistant_bench.git import is_ancestor, is_commit_sha, run_git
 from assistant_bench.messages import InputError
 from assistant_bench.paths import REPO_ROOT
 from assistant_bench.state import State
@@ -27,8 +26,6 @@ from assistant_bench.state import State
 
 REPOSITORY_VAR = 'BENCH_DATA_REPOSITORY'
 PUBLIC_REPOSITORY = 'https://github.com/hakulab/assistant-bench.git'
-
-_SHA_RE = re.compile(r'[0-9a-f]{40}')
 
 
 # ── Context ──
@@ -209,21 +206,11 @@ def _open_sources() -> Generator[tuple[PrivateSources, ArtifactRepository]]:
 def implementation_revision() -> str:
     """Return HEAD once verified clean and reachable from canonical GitHub main."""
     try:
-        environment = git_environment()
-
-        def git(*arguments: str) -> str:
-            return subprocess.check_output(
-                ['git', '-C', str(REPO_ROOT), *arguments],
-                env=environment,
-                stderr=subprocess.DEVNULL,
-                text=True,
-            ).strip()
-
-        root = git('rev-parse', '--show-toplevel')
+        root = _git_text('rev-parse', '--show-toplevel')
         if Path(root).resolve() != REPO_ROOT.resolve():
             raise InputError('Runtime commands require an implementation checkout.')
-        revision = git('rev-parse', 'HEAD')
-        if git('status', '--porcelain', '--untracked-files=no'):
+        revision = _git_text('rev-parse', 'HEAD')
+        if _git_text('status', '--porcelain', '--untracked-files=no'):
             raise InputError(
                 'Runtime commands require committed implementation inputs. '
                 'Commit the tracked changes before running this command.'
@@ -234,31 +221,19 @@ def implementation_revision() -> str:
         ) from error
 
     try:
-        remote = git('ls-remote', '--exit-code', PUBLIC_REPOSITORY, 'refs/heads/main')
-        head, separator, reference = remote.partition('\t')
-        if not separator or reference != 'refs/heads/main' or not _is_commit_sha(head):
-            raise InputError('The canonical implementation main could not be verified.')
-        _fetch_public(head, environment)
-        reachable = subprocess.run(
-            [
-                'git',
-                '-C',
-                str(REPO_ROOT),
-                'merge-base',
-                '--is-ancestor',
-                revision,
-                head,
-            ],
-            env=environment,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
+        remote = _git_text(
+            'ls-remote', '--exit-code', PUBLIC_REPOSITORY, 'refs/heads/main'
         )
+        head, separator, reference = remote.partition('\t')
+        if not separator or reference != 'refs/heads/main' or not is_commit_sha(head):
+            raise InputError('The canonical implementation main could not be verified.')
+        _fetch_public(head)
+        reachable = is_ancestor(REPO_ROOT, revision, head)
     except (OSError, subprocess.CalledProcessError) as error:
         raise InputError(
             'The canonical implementation main could not be fetched from GitHub.'
         ) from error
-    if reachable.returncode:
+    if not reachable:
         raise InputError(
             'Runtime commands require code retained by canonical GitHub main. '
             'Merge it before creating persistent runs or collections.'
@@ -273,19 +248,14 @@ def materialize_implementation(revision: str, destination: Path) -> None:
 def _materialize_implementation(
     revision: str, destination: Path, *, fetch: bool
 ) -> None:
-    if not _is_commit_sha(revision):
+    if not is_commit_sha(revision):
         raise InputError(
             'A collection implementation revision must be a Git commit SHA.'
         )
-    environment = git_environment()
     try:
         if fetch:
-            _fetch_public(revision, environment)
-        archive = subprocess.check_output(
-            ['git', '-C', str(REPO_ROOT), 'archive', revision],
-            env=environment,
-            stderr=subprocess.DEVNULL,
-        )
+            _fetch_public(revision)
+        archive = run_git(REPO_ROOT, ['archive', revision]).stdout
     except (OSError, subprocess.CalledProcessError) as error:
         raise InputError(
             'The pinned implementation sources could not be materialized.'
@@ -295,24 +265,18 @@ def _materialize_implementation(
         source.extractall(destination, filter='data')
 
 
-def _is_commit_sha(value: str) -> bool:
-    return _SHA_RE.fullmatch(value) is not None
+def _git_text(*arguments: str) -> str:
+    return run_git(REPO_ROOT, arguments).stdout.decode().strip()
 
 
-def _fetch_public(revision: str, environment: Mapping[str, str]) -> None:
-    subprocess.run(
+def _fetch_public(revision: str) -> None:
+    run_git(
+        REPO_ROOT,
         [
-            'git',
-            '-C',
-            str(REPO_ROOT),
             'fetch',
             '--no-tags',
             '--no-write-fetch-head',
             PUBLIC_REPOSITORY,
             revision,
         ],
-        env=environment,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=True,
     )

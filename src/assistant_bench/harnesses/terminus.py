@@ -58,7 +58,7 @@ class TerminusOptions(Terminus2Options, Labels, ApiOptions):
 # ── LLM Adapters ──
 
 
-class _TerminusMessagesLLM(MessagesLLM):
+class _GuardedNativeCallMixin(NativeLLM):
     @override
     async def call(
         self,
@@ -72,18 +72,12 @@ class _TerminusMessagesLLM(MessagesLLM):
         )
 
 
-class _TerminusResponsesLLM(ResponsesLLM):
-    @override
-    async def call(
-        self,
-        prompt: str,
-        message_history: list[dict[str, Any]] | None = None,
-        logging_path: Path | None = None,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await _guard_call(
-            super().call(prompt, message_history, logging_path, **kwargs)
-        )
+class _TerminusMessagesLLM(_GuardedNativeCallMixin, MessagesLLM):
+    pass
+
+
+class _TerminusResponsesLLM(_GuardedNativeCallMixin, ResponsesLLM):
+    pass
 
 
 class ChatCompletionsLLM(LiteLLM):

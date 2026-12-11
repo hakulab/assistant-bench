@@ -362,14 +362,18 @@ class TestImplementationRevision:
         monkeypatch: pytest.MonkeyPatch,
         ls_remote_output: str,
     ) -> None:
-        original = subprocess.check_output
+        original: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run
 
-        def fake_check_output(command: list[str], **kwargs: Any) -> str:
+        def fake_run(
+            command: list[str], **kwargs: Any
+        ) -> subprocess.CompletedProcess[Any]:
             if 'ls-remote' in command:
-                return f'{ls_remote_output}\n'
-            return cast(str, original(command, **kwargs))
+                return subprocess.CompletedProcess(
+                    command, 0, stdout=f'{ls_remote_output}\n'.encode(), stderr=b''
+                )
+            return original(command, **kwargs)
 
-        monkeypatch.setattr(subprocess, 'check_output', fake_check_output)
+        monkeypatch.setattr(subprocess, 'run', fake_run)
 
         with pytest.raises(
             InputError,

@@ -133,7 +133,15 @@ def collect(
     cases = {
         case.id: case for case in load_cases(family, private_root=context.private_root)
     }
-    expected = current_inputs(family, list(systems.values()))
+    roster = family_systems(
+        family,
+        [
+            system
+            for system in systems.values()
+            if system.name in family.settings.systems
+        ],
+    )
+    expected = current_inputs(family, roster)
     candidates = [
         candidate
         for candidate in _read_trials(
@@ -204,14 +212,6 @@ def collect(
         key=lambda output: (output.case, output.system, output.job, output.trial),
     )
 
-    roster = family_systems(
-        family,
-        [
-            system
-            for system in systems.values()
-            if system.name in family.settings.systems
-        ],
-    )
     generation = write_outputs(
         family.name,
         outputs,

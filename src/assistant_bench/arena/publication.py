@@ -58,7 +58,7 @@ from assistant_bench.harnesses.identity import (
     FingerprintMismatchError,
     GenerationSpec,
     pool_digest,
-    spec_diff,
+    spec_diff_detail,
     specs_json,
 )
 from assistant_bench.html import extract_html
@@ -880,8 +880,7 @@ def refuse_fingerprint_conflicts(
             )
         recorded_digest = pool_digest(recorded_spec)
         if recorded_digest != incoming_digest:
-            diff = spec_diff(recorded_spec, incoming_spec)
-            detail = f' ({diff})' if diff else ''
+            detail = spec_diff_detail(recorded_spec, incoming_spec)
             raise FingerprintMismatchError(
                 f'Family `{publication.family}` has voting evidence in `{store}` for '
                 f'system `{row.system}` under fingerprint '
