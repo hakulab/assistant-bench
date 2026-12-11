@@ -14,8 +14,7 @@ from harbor.llms.base import ContextLengthExceededError
 from pydantic import TypeAdapter
 
 from assistant_bench.generation import load_generation
-from assistant_bench.harnesses.accounting import REQUEST_ID, current_trial
-from assistant_bench.harnesses.endpoint import receipt, request_id
+from assistant_bench.harnesses.endpoint import confirm_event_stream
 from assistant_bench.harnesses.native import (
     ITEMS_KEY,
     NativeCompletionError,
@@ -135,25 +134,22 @@ async def request_messages(
 ) -> None:
     """Persist any received message snapshot when streaming ends or fails."""
     started = time.monotonic()
-    stopped = False
-    streaming = False
     usage = MessagesUsage()
-    recorder = current_trial()
     try:
-        async with client.messages.stream(
-            model=model,
-            messages=messages,
-            system=system if system is not None else omit,
-            max_tokens=max_tokens,
-            thinking={'type': 'adaptive'},
-            output_config=_effort.validate_python({'effort': effort})
-            if effort
-            else omit,
-        ) as stream:
-            streaming = True
-            result.request_id = request_id(
-                'anthropic-messages', stream.response.headers
-            )
+        async with (
+            client.messages.stream(
+                model=model,
+                messages=messages,
+                system=system if system is not None else omit,
+                max_tokens=max_tokens,
+                thinking={'type': 'adaptive'},
+                output_config=_effort.validate_python({'effort': effort})
+                if effort
+                else omit,
+            ) as stream,
+            confirm_event_stream('anthropic-messages', stream.response) as tracker,
+        ):
+            result.request_id = tracker.provider_request_id
             async for event in stream:
                 if event.type == 'message_start':
                     result.message = event.message
@@ -163,32 +159,21 @@ async def request_messages(
                 if event.type == 'message_delta':
                     usage.delta(event.usage)
                 if event.type == 'message_stop':
-                    await recorder.confirm(
-                        stream.response.request.extensions[REQUEST_ID],
-                        receipt(
-                            'anthropic-messages',
-                            {
-                                'type': 'message',
-                                'id': result.message.id,
-                                'model': result.message.model,
-                                'stop_reason': result.message.stop_reason,
-                                'usage': usage.final_payload,
-                            }
-                            if result.message is not None
-                            else None,
-                            stream.response.status_code,
-                            request_id('anthropic-messages', stream.response.headers),
-                        ),
+                    await tracker.confirm(
+                        {
+                            'type': 'message',
+                            'id': result.message.id,
+                            'model': result.message.model,
+                            'stop_reason': result.message.stop_reason,
+                            'usage': usage.final_payload,
+                        }
+                        if result.message is not None
+                        else None
                     )
-                    stopped = True
-            if stopped:
+            if tracker.confirmed:
                 result.message = await stream.get_final_message()
-        result.complete = stopped
+        result.complete = tracker.confirmed
         result.check(complete=False)
-    except BaseException:
-        if streaming and not stopped:
-            await recorder.uncertain()
-        raise
     finally:
         result.usage = usage.current
         result.final_usage = usage.final

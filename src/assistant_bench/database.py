@@ -7,7 +7,7 @@ from functools import cache
 from itertools import batched, chain
 from typing import Any, Protocol, cast
 
-import httpx
+import httpx2
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.orm import DeclarativeBase
@@ -160,7 +160,7 @@ class _Response(BaseModel):
 class RestDatabase:
     """One database through the `/query` endpoint, one statement per request."""
 
-    def __init__(self, client: httpx.Client, account_id: str, database_id: str):
+    def __init__(self, client: httpx2.Client, account_id: str, database_id: str):
         self._client = client
         self._path = f'/accounts/{account_id}/d1/database/{database_id}/query'
 
@@ -169,7 +169,7 @@ class RestDatabase:
             response = self._client.post(
                 self._path, json={'sql': sql, 'params': list(params)}
             )
-        except httpx.TransportError as error:
+        except httpx2.TransportError as error:
             raise D1Error(f'D1 could not be reached: {sentence(str(error))}') from error
 
         try:

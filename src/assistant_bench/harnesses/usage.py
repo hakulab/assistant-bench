@@ -1,7 +1,7 @@
 """Validate reported token counters before they enter trial accounting."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from typing import Annotated, Any, Self, assert_never
 
@@ -46,14 +46,7 @@ class MeasuredUsage:
 
     @property
     def details(self) -> dict[str, Any]:
-        return {
-            'input_tokens': self.input_tokens,
-            'cache_tokens': self.cache_tokens,
-            'cache_write_tokens': self.cache_write_tokens,
-            'output_tokens': self.output_tokens,
-            'reasoning_tokens': self.reasoning_tokens,
-            'cache_write_unpriced': self.cache_write_unpriced,
-        }
+        return asdict(self)
 
     @property
     def harbor(self) -> UsageInfo:

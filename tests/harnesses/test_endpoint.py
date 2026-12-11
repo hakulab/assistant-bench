@@ -37,9 +37,11 @@ from assistant_bench.harnesses.endpoint import (
     SECRET_HEADERS_FILE_VAR,
     Endpoint,
     HeaderSettings,
+    confirm_event_stream,
     preflight,
     receipt,
     request_id,
+    response_payload,
 )
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.messages import InputError
@@ -993,6 +995,39 @@ class TestEndpoint:
             (stored,) = private_state.requests('sample')
             assert stored['receipt_json'] is None
             assert begun_trial.fatal
+
+
+class TestResponsePayload:
+    def test_parses_uncached_objects_and_ignores_non_objects(self) -> None:
+        valid = httpx2.Response(200, json={'id': 'resp-1'})
+        array = httpx2.Response(200, json=[1, 2])
+        invalid = httpx2.Response(200, content=b'not json')
+
+        assert response_payload(valid) == {'id': 'resp-1'}
+        assert response_payload(array) == {}
+        assert response_payload(invalid) == {}
+
+
+class TestConfirmEventStream:
+    def test_ignores_responses_without_admission(
+        self, begun_trial: TrialAccounting
+    ) -> None:
+        reply = httpx2.Response(
+            200, request=httpx2.Request('POST', 'https://example.test/v1/messages')
+        )
+
+        async def run() -> tuple[bool, bool]:
+            async with confirm_event_stream(
+                'anthropic-messages', reply, recorder=begun_trial
+            ) as tracker:
+                await tracker.confirm({'type': 'message'})
+                return tracker.admitted, tracker.confirmed
+
+        admitted, confirmed = asyncio.run(run())
+
+        assert not admitted
+        assert not confirmed
+        assert not begun_trial.fatal
 
 
 class TestRequestId:

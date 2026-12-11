@@ -1,6 +1,7 @@
 """A trial-scoped inference proxy that keeps endpoint credentials on the host."""
 
 import hmac
+import re
 import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -9,16 +10,15 @@ from typing import Any, Literal
 
 import httpx2
 from aiohttp import web
-from anthropic._streaming import SSEDecoder
 from pydantic import TypeAdapter, ValidationError
 
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import REQUEST_ID, TrialAccounting
 from assistant_bench.harnesses.endpoint import (
     Endpoint,
+    confirm_event_stream,
     is_event_stream,
-    receipt,
-    request_id,
+    response_payload,
 )
 from assistant_bench.harnesses.usage import MessagesUsage, measure
 
@@ -26,6 +26,8 @@ from assistant_bench.harnesses.usage import MessagesUsage, measure
 type ProxyApi = Literal['anthropic-messages', 'openai-responses']
 
 _REQUEST = TypeAdapter(dict[str, Any])
+_EOL = re.compile(rb'[\r\n]')
+_UTF8_BOM = b'\xef\xbb\xbf'
 
 
 # ── Proxy ──
@@ -77,15 +79,12 @@ async def connect(
                     headers=response_headers,
                 )
 
-                admission_id = upstream.request.extensions.get(REQUEST_ID)
-                admitted = admission_id if isinstance(admission_id, str) else None
                 if is_event_stream(upstream):
                     await _forward_event_stream(
                         request,
                         upstream,
                         response,
                         api=api,
-                        admission_id=admitted,
                         recorder=recorder,
                         calls=calls,
                     )
@@ -95,7 +94,6 @@ async def connect(
                         upstream,
                         response,
                         api=api,
-                        admission_id=admitted,
                         calls=calls,
                     )
                 await response.write_eof()
@@ -116,11 +114,6 @@ async def connect(
 
 
 # ── Forwarding ──
-
-
-class _FrameDecoder(SSEDecoder):
-    def frames(self, chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
-        return self._aiter_chunks(chunks)
 
 
 async def _validate_request(
@@ -176,43 +169,29 @@ async def _forward_event_stream(
     response: web.StreamResponse,
     *,
     api: ProxyApi,
-    admission_id: str | None,
     recorder: TrialAccounting,
     calls: list[dict[str, Any]],
 ) -> None:
-    terminal = False
+    first_frame = True
     usage = MessagesUsage()
     message: dict[str, Any] = {}
-    decoder = _FrameDecoder()
-    try:
+    async with confirm_event_stream(api, upstream, recorder=recorder) as tracker:
         await response.prepare(request)
-        async for frame in decoder.frames(upstream.aiter_bytes()):
-            for event in decoder.iter_bytes(iter([frame])):
-                if not event.data or event.data == '[DONE]':
-                    continue
-                completed = _sse_terminal(
-                    _REQUEST.validate_python(event.json()), message, usage
-                )
-                if completed is not None:
-                    assert admission_id is not None
-                    await recorder.confirm(
-                        admission_id,
-                        receipt(
-                            api,
-                            completed,
-                            upstream.status_code,
-                            request_id(api, upstream.headers),
-                        ),
+        async for frame, terminated in _sse_frames(upstream.aiter_bytes()):
+            if terminated:
+                payload_frame = frame.removeprefix(_UTF8_BOM) if first_frame else frame
+                first_frame = False
+                data = _sse_data(payload_frame)
+                if data and data != '[DONE]':
+                    completed = _sse_terminal(
+                        _REQUEST.validate_json(data), message, usage
                     )
-                    terminal = True
-                    calls.append(_call_summary(api, completed))
+                    if completed is not None:
+                        await tracker.confirm(completed)
+                        calls.append(_call_summary(api, completed))
             await response.write(frame)
-        if admission_id is not None and not terminal:
+        if tracker.admitted and not tracker.confirmed:
             raise ValueError('The inference stream has no terminal receipt.')
-    except BaseException:
-        if admission_id is not None and not terminal:
-            await recorder.uncertain()
-        raise
 
 
 async def _forward_body(
@@ -220,17 +199,63 @@ async def _forward_body(
     response: web.StreamResponse,
     *,
     api: ProxyApi,
-    admission_id: str | None,
     calls: list[dict[str, Any]],
 ) -> None:
-    if admission_id is not None:
-        try:
-            payload = _REQUEST.validate_json(upstream.content)
-        except ValidationError:
-            payload = {}
-        calls.append(_call_summary(api, payload))
+    if isinstance(upstream.request.extensions.get(REQUEST_ID), str):
+        calls.append(_call_summary(api, response_payload(upstream)))
     async for chunk in upstream.aiter_bytes():
         await response.write(chunk)
+
+
+async def _sse_frames(
+    chunks: AsyncIterator[bytes],
+) -> AsyncIterator[tuple[bytes, bool]]:
+    buffer = bytearray()
+    frame = bytearray()
+    async for chunk in chunks:
+        buffer.extend(chunk)
+        for completed in _drain_frames(buffer, frame, eof=False):
+            yield completed, True
+    for completed in _drain_frames(buffer, frame, eof=True):
+        yield completed, True
+    if frame or buffer:
+        frame.extend(buffer)
+        yield bytes(frame), False
+
+
+def _drain_frames(buffer: bytearray, frame: bytearray, *, eof: bool) -> list[bytes]:
+    completed: list[bytes] = []
+    while match := _EOL.search(buffer):
+        pos = match.start()
+        if buffer[pos] == 0x0D:
+            if pos + 1 == len(buffer):
+                if not eof:
+                    break
+                end = pos + 1
+            elif buffer[pos + 1] == 0x0A:
+                end = pos + 2
+            else:
+                end = pos + 1
+        else:
+            end = pos + 1
+        frame.extend(buffer[:end])
+        del buffer[:end]
+        if pos == 0:
+            completed.append(bytes(frame))
+            frame.clear()
+    return completed
+
+
+def _sse_data(frame: bytes) -> str | None:
+    data: list[str] = []
+    for raw_line in frame.splitlines():
+        line = raw_line.decode('utf-8')
+        if not line or line.startswith(':'):
+            continue
+        field_name, _, value = line.partition(':')
+        if field_name == 'data':
+            data.append(value.removeprefix(' '))
+    return '\n'.join(data) if data else None
 
 
 def _sse_terminal(

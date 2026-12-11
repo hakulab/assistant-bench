@@ -3,7 +3,8 @@
 import json
 import os
 import ssl
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping
+from contextlib import asynccontextmanager
 from typing import Any, Literal, assert_never, override
 
 import h11
@@ -62,6 +63,7 @@ _payload = TypeAdapter(dict[str, Any])
 _choices = TypeAdapter(list[dict[str, Any]])
 _headers = TypeAdapter(dict[str, str], config=ConfigDict(hide_input_in_errors=True))
 _AUTH_HEADERS = frozenset(('authorization', 'proxy-authorization', 'x-api-key'))
+_RESPONSE_PAYLOAD = 'bench_response_payload'
 
 
 # ── Configuration ──
@@ -308,6 +310,7 @@ class _Client(httpx2.AsyncClient):
             payload = response.json()
         except ValueError:
             payload = None
+        response.extensions[_RESPONSE_PAYLOAD] = payload
         await self._accounting().confirm(
             admission_id,
             receipt(
@@ -377,6 +380,81 @@ def is_event_stream(response: httpx2.Response) -> bool:
         and response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
         == 'text/event-stream'
     )
+
+
+def response_payload(response: httpx2.Response) -> dict[str, Any]:
+    """Return the JSON object parsed during response confirmation, if any."""
+    if _RESPONSE_PAYLOAD in response.extensions:
+        raw: object = response.extensions[_RESPONSE_PAYLOAD]
+    else:
+        try:
+            raw = response.json()
+        except ValueError:
+            raw = None
+    try:
+        return _payload.validate_python(raw)
+    except ValidationError:
+        return {}
+
+
+class StreamReceipt:
+    """Confirm an admitted SSE response once its terminal payload arrives."""
+
+    def __init__(
+        self,
+        api: Api,
+        response: httpx2.Response,
+        recorder: TrialAccounting,
+    ) -> None:
+        admission_id = response.request.extensions.get(REQUEST_ID)
+        self._api: Api = api
+        self._response = response
+        self._recorder = recorder
+        self._admission_id = admission_id if isinstance(admission_id, str) else None
+        self._confirmed = False
+
+    @property
+    def admitted(self) -> bool:
+        return self._admission_id is not None
+
+    @property
+    def confirmed(self) -> bool:
+        return self._confirmed
+
+    @property
+    def provider_request_id(self) -> str | None:
+        return request_id(self._api, self._response.headers)
+
+    async def confirm(self, payload: object) -> None:
+        if self._admission_id is None:
+            return
+        await self._recorder.confirm(
+            self._admission_id,
+            receipt(
+                self._api,
+                payload,
+                self._response.status_code,
+                self.provider_request_id,
+            ),
+        )
+        self._confirmed = True
+
+
+@asynccontextmanager
+async def confirm_event_stream(
+    api: Api,
+    response: httpx2.Response,
+    *,
+    recorder: TrialAccounting | None = None,
+) -> AsyncGenerator[StreamReceipt]:
+    """Fence an admitted SSE stream until its terminal receipt is durable."""
+    active = recorder if recorder is not None else current_trial()
+    tracker = StreamReceipt(api, response, active)
+    try:
+        yield tracker
+    finally:
+        if tracker.admitted and not tracker.confirmed:
+            await active.uncertain()
 
 
 def request_id(api: Api, headers: Mapping[str, str]) -> str | None:
