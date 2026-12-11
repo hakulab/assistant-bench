@@ -70,7 +70,7 @@ def capture(
     on_step: Callable[[str, str], None] = lambda _family, _step: None,
 ) -> None:
     for family in families:
-        on_step(family.name, 'validating snapshot')
+        on_step(family.name, 'capturing snapshot')
         snapshot = settlement.capture(
             family, private, production, started_at, revision=None
         )
@@ -347,7 +347,7 @@ def _failure_category(error: Exception, step: str) -> str:
         return 'published fingerprint mismatch'
     if isinstance(error, (D1Error, sqlite3.Error)):
         return 'database error'
-    if isinstance(error, ValidationError) and step == 'validating snapshot':
+    if isinstance(error, ValidationError) and step == 'capturing snapshot':
         return 'snapshot validation failed'
     if isinstance(error, (InputError, ValidationError)) or (
         isinstance(error, OSError) and step == 'reading manifest'

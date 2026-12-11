@@ -4,11 +4,13 @@ import shutil
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from assistant_bench.arena import d1, leaderboard, publication, settlement, votes
 from assistant_bench.database import D1Error, SQLiteDatabase
+from assistant_bench.messages import InputError
 from assistant_bench.paths import REPO_ROOT
 from assistant_bench.report import PublishedFingerprintError, Report
 from support import (
@@ -456,8 +458,78 @@ class TestMain:
             leaderboard.main()
 
         assert caught.value.code == (
-            'Arena leaderboard `capture` failed while validating snapshot for '
+            'Arena leaderboard `capture` failed while capturing snapshot for '
             '`writing-fixture` (snapshot validation failed).'
+        )
+        assert caught.value.__suppress_context__
+        assert capsys.readouterr() == ('', '')
+
+    @pytest.mark.parametrize(
+        ('error_type', 'category'),
+        [
+            (PublishedFingerprintError, 'published fingerprint mismatch'),
+            (InputError, 'input error'),
+            (RuntimeError, 'unexpected error'),
+            (OSError, 'unexpected error'),
+        ],
+    )
+    def test_keeps_scoring_errors_out_of_public_logs(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        private_store: SQLiteDatabase,
+        arena_store: SQLiteDatabase,
+        error_type: type[Exception],
+        category: str,
+    ) -> None:
+        family = make_votes_family()
+        published = fingerprinted_publication(ARENA_SYSTEMS[1], 'fixture-fingerprint')
+        captured = datetime(2000, 1, 1, tzinfo=UTC)
+        stage_and_activate(arena_store, published, captured - timedelta(days=1))
+        record_vote(
+            arena_store, published, captured, actor='reader', age=timedelta(hours=1)
+        )
+
+        def connect(target: d1.TargetName) -> nullcontext[SQLiteDatabase]:
+            return nullcontext(
+                {'private': private_store, 'production': arena_store}[target]
+            )
+
+        monkeypatch.setattr('sys.argv', ['leaderboard', 'capture'])
+        monkeypatch.setattr(d1, 'connect', connect)
+        monkeypatch.setattr(leaderboard, '_public_families', lambda: [family])
+        monkeypatch.setattr(
+            settlement, 'score', Mock(side_effect=error_type('Private scoring detail.'))
+        )
+
+        with pytest.raises(SystemExit) as caught:
+            leaderboard.main()
+
+        assert caught.value.code == (
+            'Arena leaderboard `capture` failed while scoring standings for '
+            f'`writing-fixture` ({category}).'
+        )
+        assert caught.value.__suppress_context__
+        assert capsys.readouterr() == ('', '')
+
+    def test_keeps_missing_manifest_path_out_of_public_logs(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        private_store: SQLiteDatabase,
+        tmp_path: Path,
+    ) -> None:
+        manifest = tmp_path / 'private-manifest.json'
+        monkeypatch.setattr('sys.argv', ['leaderboard', 'mark', str(manifest)])
+        monkeypatch.setattr(
+            d1, 'connect', Mock(return_value=nullcontext(private_store))
+        )
+
+        with pytest.raises(SystemExit) as caught:
+            leaderboard.main()
+
+        assert caught.value.code == (
+            'Arena leaderboard `mark` failed while reading manifest (input error).'
         )
         assert caught.value.__suppress_context__
         assert capsys.readouterr() == ('', '')
