@@ -50,7 +50,7 @@
             prettier = {
               enable = true;
               package = dk.nodeTool "prettier";
-              files = "\\.(astro|css|js|json|jsonc|ts|tsx|ya?ml)$";
+              files = "\\.(astro|css|js|jsx|mjs|cjs|ts|tsx|mts|cts|json|jsonc|ya?ml)$";
             };
           };
         };

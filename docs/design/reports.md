@@ -6,7 +6,7 @@ A report publishes one closed round's aggregates under the recorded configuratio
 
 `uv run bench close <family>` closes a round into `reports/<family>/<round>.json`. A voted family seals cuts of its available production and private votes in private D1. `--snapshot <id>` replays that immutable snapshot with its recorded scoring method and closing time. A test-scored family aggregates a collected generation with its pinned sources. The round is the UTC closing date. Closing again that day can update its report under the same method.
 
-Voted closure counts ballots from their original publications and measures outputs from the active cuts' pinned generations. Missing historical generation evidence leaves measurements unknown. Replay needs no current family, case sources or catalog. Closure requires eligible recorded votes or settled comparisons. A fully settled round can close with zero votes and voters. Several fingerprints under one system ID, or a malformed prior report, fail closure with an explanation.
+Voted closure counts ballots from their original publications and measures outputs from the active cuts' pinned generations. Replay needs no current family, case sources or catalog. Closure requires eligible recorded votes or settled comparisons. A fully settled round can close with zero votes and voters. Several fingerprints under one system ID, or a malformed prior report, fail closure with an explanation.
 
 ## Frozen Identity
 

@@ -36,4 +36,4 @@ The remaining design uses ink text, one ultramarine accent, tabular numbers, and
 
 Lists of aspects and families must scale to many more entries, so none uses a fixed slot per entry. Visible copy stays minimal, with details in tooltips or popovers that a tap also opens.
 
-Prevent paragraphs, headings, labels, and short notes from ending on a lone word. Check screenshots in both themes and at phone and desktop widths, since automated layout metrics miss these orphans.
+Prevent paragraphs, headings, labels, and short notes from ending on a lone word. Check screenshots in both themes at phone and desktop widths for orphan words and spacing faults that overflow and line-break metrics miss, such as touching elements, uneven gaps between siblings, or padding unlike comparable blocks.
