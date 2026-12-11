@@ -107,7 +107,7 @@ class Vote(ArenaModel):
     publication: BallotPublication | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    """Omitted for active ballots so existing sealed snapshot digests still verify."""
+    """Omitted for active ballots, whose facts live on the cut's inventory."""
 
 
 class Cut(ArenaModel):

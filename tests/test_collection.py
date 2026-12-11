@@ -390,7 +390,6 @@ class TestCollect:
                     'finish_reason': 'stop',
                     'response_model': 'large-2026',
                     'request_id': 'req-1',
-                    'nixos_config_rev': 'rev-a',
                 },
             ),
             family=VOTES,
@@ -413,7 +412,6 @@ class TestCollect:
             ('b', None),
         ]
         assert (outputs[0].cost_usd, outputs[0].gate_failures) == (None, None)
-        assert outputs[1].nixos_config_rev is None
         assert outputs[1].model_dump(exclude={'case', 'error'}) == {
             'trial': 'b__1',
             'job': 'job-1',

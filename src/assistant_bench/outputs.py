@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Literal, NamedTuple
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from assistant_bench.families import Family, Gate
 from assistant_bench.harnesses.identity import (
@@ -87,8 +87,6 @@ class Output(BaseModel):
     """The distinct models the trial's responses reported, sorted."""
 
     request_id: str | None
-    # Accept immutable historical private D1 collections while omitting it on dump.
-    nixos_config_rev: str | None = Field(default=None, exclude=True)
     harness_version: str | None
     """Harbor version that wrote a task's solution, absent for single-call agents."""
 

@@ -9,7 +9,13 @@ import pytest
 from assistant_bench.database import Param, Result, SQLiteDatabase
 from assistant_bench.families import Family
 from assistant_bench.messages import InputError
-from assistant_bench.outputs import pool_conflicts, read_outputs, write_outputs
+from assistant_bench.outputs import (
+    collection_system_names,
+    collection_system_specs,
+    pool_conflicts,
+    read_outputs,
+    write_outputs,
+)
 from assistant_bench.state import Collection, State
 from support import START, VOTES, make_output
 
@@ -149,22 +155,7 @@ class TestReadOutputs:
         private_state.seal_collection('stored')
         assert private_state.activate_collection('stored', None)
 
-    def test_accepts_legacy_nixos_config_rev_and_omits_it_on_dump(
-        self, private_state: State
-    ) -> None:
-        baseline = make_output()
-        record = json.loads(baseline.model_dump_json())
-        assert 'nixos_config_rev' not in record
-        record['nixos_config_rev'] = '0123456789abcdef0123456789abcdef01234567'
-        self._store_raw(private_state, json.dumps(record))
-
-        (loaded,) = read_outputs('f', private_state)
-
-        assert loaded.nixos_config_rev == '0123456789abcdef0123456789abcdef01234567'
-        assert loaded.model_dump() == baseline.model_dump()
-        assert 'nixos_config_rev' not in json.loads(loaded.model_dump_json())
-
-    def test_rejects_other_unknown_keys_in_a_stored_collection(
+    def test_rejects_unknown_keys_in_a_stored_collection(
         self, private_state: State
     ) -> None:
         record = json.loads(make_output().model_dump_json())
@@ -320,3 +311,52 @@ class TestWriteOutputs:
         assert private_state.collection(original).system_names_json == (
             '{"s": "System S"}'
         )
+
+
+class TestCollectionMetadata:
+    @staticmethod
+    def _collection(
+        *,
+        system_names_json: str | None = '{"s": "System S"}',
+        system_specs_json: str = '{}',
+    ) -> Collection:
+        return Collection(
+            id='col-1',
+            family='f',
+            expected_count=0,
+            manifest_digest=hashlib.sha256(b'').hexdigest(),
+            created_at=START.isoformat(),
+            code_revision=None,
+            case_revision=None,
+            system_names_json=system_names_json,
+            system_specs_json=system_specs_json,
+        )
+
+    def test_decodes_collection_system_names_and_specs(self) -> None:
+        collection = self._collection()
+
+        assert collection_system_names(collection) == {'s': 'System S'}
+        assert collection_system_specs(collection) == {}
+
+    def test_refuses_missing_system_names(self) -> None:
+        collection = self._collection(system_names_json=None)
+
+        with pytest.raises(InputError) as raised:
+            collection_system_names(collection)
+
+        assert str(raised.value) == (
+            'Collection `col-1` has no frozen system names. '
+            'Collect `f` again before continuing.'
+        )
+
+    def test_refuses_invalid_system_names_json(self) -> None:
+        collection = self._collection(system_names_json='[1, 2]')
+
+        with pytest.raises(InputError, match='Collection system names:'):
+            collection_system_names(collection)
+
+    def test_refuses_invalid_system_specs_json(self) -> None:
+        collection = self._collection(system_specs_json='{"s": "not-a-spec"}')
+
+        with pytest.raises(InputError, match='Collection system specs:'):
+            collection_system_specs(collection)
