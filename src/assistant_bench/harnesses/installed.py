@@ -4,12 +4,14 @@ import asyncio
 import hashlib
 import re
 import shlex
-from collections.abc import Awaitable, Callable, Mapping
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from importlib import metadata
 from pathlib import Path
-from typing import Annotated, Any, ClassVar, Literal, override
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, override
 
 from harbor.agents.agent_auth_resolution import ResolvedModelConnection
+from harbor.agents.installed.base import BaseInstalledAgent
 from harbor.agents.installed.claude_code import (
     ClaudeCode as HarborClaudeCode,
     ClaudeCodeOptions as HarborClaudeCodeOptions,
@@ -67,12 +69,17 @@ class _SessionKey(BaseModel):
 # ── Agents ──
 
 
-class ClaudeCode(HarborClaudeCode):
-    options_model: ClassVar[type[HarborClaudeCodeOptions]] = ClaudeCodeOptions
+class _InstalledAgent(ABC):
+    harness_name: ClassVar[str]
+    api: ClassVar[proxy.ProxyApi]
+    model_prefix: ClassVar[str]
     binary_sha256: str | None = None
 
+    if TYPE_CHECKING:
+
+        def _get_env(self, key: str, *alternatives: str) -> str | None: ...
+
     @classmethod
-    @override
     def check_model_credentials(
         cls,
         connection: ResolvedModelConnection,
@@ -81,15 +88,100 @@ class ClaudeCode(HarborClaudeCode):
         env: Mapping[str, str],
         explicit_env: Mapping[str, str] | None = None,
     ) -> None:
-        preflight(env, 'anthropic-messages')
+        preflight(env, cls.api)
 
-    @override
     async def install(self, environment: BaseEnvironment) -> None:
-        assert isinstance(self.options, ClaudeCodeOptions)
-        assert self.options.version is not None
-        self.binary_sha256 = await _install(
-            environment, 'claude-code', self.options.version
+        assert isinstance(self, BaseInstalledAgent)
+        assert isinstance(self.options, PinnedVersion)
+        version = self.options.version
+        assert version is not None
+        await check_local_context()
+        result = await environment.exec(command='uname -m')
+        if result.return_code or result.stdout is None:
+            raise RuntimeError('Could not determine the task container architecture.')
+        path = await asyncio.to_thread(
+            cache.artifact, self.harness_name, version, result.stdout.strip()
         )
+        command = cache.INSTALLERS[self.harness_name].command
+        destination = f'/usr/local/bin/{command}'
+        await environment.upload_file(path, destination)
+        result = await environment.exec(
+            command=f'chmod 755 {shlex.quote(destination)} && {command} --version',
+            user='root',
+        )
+        if result.return_code or version not in (result.stdout or '').split():
+            raise RuntimeError(
+                f'The installed `{command}` does not report version `{version}`.'
+            )
+        self.binary_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    async def run(
+        self, instruction: str, environment: BaseEnvironment, context: AgentContext
+    ) -> None:
+        assert isinstance(self, BaseInstalledAgent)
+        endpoint = Endpoint.read(self._get_env, self.api)
+        model = (
+            self.model_name.removeprefix(self.model_prefix) if self.model_name else ''
+        )
+        calls: list[dict[str, Any]] = []
+        failed = True
+        with current_trial().track() as recorder:
+            try:
+                async with proxy.connect(
+                    endpoint, self.api, model, recorder=recorder
+                ) as connection:
+                    calls = connection.calls
+                    self._configure_connection(connection)
+                    await self._run_agent(instruction, environment, context)
+                failed = False
+            finally:
+                await self._finish(environment, context, calls, failed=failed)
+
+    @abstractmethod
+    def _configure_connection(self, connection: proxy.Connection) -> None: ...
+
+    @abstractmethod
+    async def _run_agent(
+        self, instruction: str, environment: BaseEnvironment, context: AgentContext
+    ) -> None: ...
+
+    async def _finish(
+        self,
+        environment: BaseEnvironment,
+        context: AgentContext,
+        calls: list[dict[str, Any]],
+        *,
+        failed: bool,
+    ) -> None:
+        assert isinstance(self, BaseInstalledAgent)
+        try:
+            await environment.download_dir(
+                self.environment_logs_dir.as_posix(), self.logs_dir
+            )
+            self.populate_context_post_run(context)
+        except Exception:
+            if not failed:
+                raise
+            self.logger.warning(
+                'Native agent logs could not be synchronized after a failed run.'
+            )
+        finally:
+            self._record(context, calls)
+
+    def _record(self, context: AgentContext, calls: list[dict[str, Any]]) -> None:
+        context.metadata = {
+            **(context.metadata or {}),
+            'binary_sha256': self.binary_sha256,
+            'harbor_version': metadata.version('harbor'),
+        }
+        record_calls(context, calls)
+
+
+class ClaudeCode(_InstalledAgent, HarborClaudeCode):
+    options_model: ClassVar[type[HarborClaudeCodeOptions]] = ClaudeCodeOptions
+    harness_name: ClassVar[str] = 'claude-code'
+    api: ClassVar[proxy.ProxyApi] = 'anthropic-messages'
+    model_prefix: ClassVar[str] = 'anthropic/'
 
     @override
     def _resolve_auth_env(self) -> dict[str, str]:
@@ -98,6 +190,7 @@ class ClaudeCode(HarborClaudeCode):
             'ANTHROPIC_AUTH_TOKEN': self._extra_env['ANTHROPIC_AUTH_TOKEN'],
         }
 
+    @override
     def _configure_connection(self, connection: proxy.Connection) -> None:
         self._base_url = connection.url
         self._extra_env.update(
@@ -108,48 +201,23 @@ class ClaudeCode(HarborClaudeCode):
         )
 
     @override
-    async def run(
+    async def _run_agent(
         self, instruction: str, environment: BaseEnvironment, context: AgentContext
     ) -> None:
-        await _run_installed(
-            self,
-            'anthropic-messages',
-            'anthropic/',
-            instruction,
-            environment,
-            context,
-            self._get_env,
-            self._configure_connection,
-            super().run,
-        )
+        await HarborClaudeCode.run(self, instruction, environment, context)
 
 
-class Codex(HarborCodex):
+class Codex(_InstalledAgent, HarborCodex):
     options_model: ClassVar[type[HarborCodexOptions]] = CodexOptions
-    binary_sha256: str | None = None
-
-    @classmethod
-    @override
-    def check_model_credentials(
-        cls,
-        connection: ResolvedModelConnection,
-        *,
-        kwargs: dict[str, Any],
-        env: Mapping[str, str],
-        explicit_env: Mapping[str, str] | None = None,
-    ) -> None:
-        preflight(env, 'openai-responses')
-
-    @override
-    async def install(self, environment: BaseEnvironment) -> None:
-        assert isinstance(self.options, CodexOptions)
-        assert self.options.version is not None
-        self.binary_sha256 = await _install(environment, 'codex', self.options.version)
+    harness_name: ClassVar[str] = 'codex'
+    api: ClassVar[proxy.ProxyApi] = 'openai-responses'
+    model_prefix: ClassVar[str] = 'openai/'
 
     @override
     def _resolve_auth_json_path(self) -> Path | None:
         return None
 
+    @override
     def _configure_connection(self, connection: proxy.Connection) -> None:
         self._base_url = f'{connection.url}/v1'
         self._extra_env.update(
@@ -160,20 +228,10 @@ class Codex(HarborCodex):
         )
 
     @override
-    async def run(
+    async def _run_agent(
         self, instruction: str, environment: BaseEnvironment, context: AgentContext
     ) -> None:
-        await _run_installed(
-            self,
-            'openai-responses',
-            'openai/',
-            instruction,
-            environment,
-            context,
-            self._get_env,
-            self._configure_connection,
-            super().run,
-        )
+        await HarborCodex.run(self, instruction, environment, context)
 
 
 def discard_session_keys(logs: Path, recorder: TrialAccounting) -> None:
@@ -197,96 +255,3 @@ def discard_session_keys(logs: Path, recorder: TrialAccounting) -> None:
             continue
         recorder.remember_secret(key.peer_token)
         path.unlink()
-
-
-# ── Lifecycle Helpers ──
-
-
-async def _install(
-    environment: BaseEnvironment,
-    harness: cache.InstalledHarness,
-    version: str,
-) -> str:
-    await check_local_context()
-    result = await environment.exec(command='uname -m')
-    if result.return_code or result.stdout is None:
-        raise RuntimeError('Could not determine the task container architecture.')
-    path = await asyncio.to_thread(
-        cache.artifact, harness, version, result.stdout.strip()
-    )
-    command = cache.COMMANDS[harness]
-    destination = f'/usr/local/bin/{command}'
-    await environment.upload_file(path, destination)
-    result = await environment.exec(
-        command=f'chmod 755 {shlex.quote(destination)} && {command} --version',
-        user='root',
-    )
-    if result.return_code or version not in (result.stdout or '').split():
-        raise RuntimeError(
-            f'The installed `{command}` does not report version `{version}`.'
-        )
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-async def _run_installed(
-    agent: ClaudeCode | Codex,
-    api: Literal['anthropic-messages', 'openai-responses'],
-    prefix: str,
-    instruction: str,
-    environment: BaseEnvironment,
-    context: AgentContext,
-    env: Callable[[str], str | None],
-    configure: Callable[[proxy.Connection], None],
-    run_super: Callable[[str, BaseEnvironment, AgentContext], Awaitable[None]],
-) -> None:
-    endpoint = Endpoint.read(env, api)
-    model = agent.model_name.removeprefix(prefix) if agent.model_name else ''
-    calls: list[dict[str, Any]] = []
-    failed = True
-    with current_trial().track() as recorder:
-        try:
-            async with proxy.connect(
-                endpoint, api, model, recorder=recorder
-            ) as connection:
-                calls = connection.calls
-                configure(connection)
-                await run_super(instruction, environment, context)
-            failed = False
-        finally:
-            await _finish(agent, environment, context, calls, failed=failed)
-
-
-async def _finish(
-    agent: ClaudeCode | Codex,
-    environment: BaseEnvironment,
-    context: AgentContext,
-    calls: list[dict[str, Any]],
-    *,
-    failed: bool,
-) -> None:
-    try:
-        await environment.download_dir(
-            agent.environment_logs_dir.as_posix(), agent.logs_dir
-        )
-        agent.populate_context_post_run(context)
-    except Exception:
-        if not failed:
-            raise
-        agent.logger.warning(
-            'Native agent logs could not be synchronized after a failed run.'
-        )
-    finally:
-        _record(agent, context, calls)
-
-
-def _record(
-    agent: ClaudeCode | Codex,
-    context: AgentContext,
-    calls: list[dict[str, Any]],
-) -> None:
-    context.metadata = {
-        **(context.metadata or {}),
-        'binary_sha256': agent.binary_sha256,
-        'harbor_version': metadata.version('harbor'),
-    }
-    record_calls(context, calls)

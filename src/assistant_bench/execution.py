@@ -33,14 +33,13 @@ from assistant_bench.artifacts import (
     build_manifest,
     snapshot_trial,
 )
-from assistant_bench.harnesses import HARNESSES
+from assistant_bench.harnesses import harness_for_import_path
 from assistant_bench.harnesses.accounting import (
     TrialAccounting,
     bind_trial,
     reset_trial,
 )
 from assistant_bench.harnesses.endpoint import KEY_FILE_VAR, HeaderSettings
-from assistant_bench.harnesses.installed import discard_session_keys
 from assistant_bench.messages import InputError
 from assistant_bench.runtime import REPOSITORY_VAR, RunContext
 from assistant_bench.spend import Accounting, Entry
@@ -245,9 +244,10 @@ class ExecutionPlugin(BaseJobPlugin):
             return
         recorder, token = self._recorders.pop(event.trial_id)
         try:
-            if event.config.agent.import_path == HARNESSES['claude-code'].import_path:
+            harness = harness_for_import_path(event.config.agent.import_path)
+            if harness is not None and harness.sanitize_logs is not None:
                 assert self._job_dir is not None
-                discard_session_keys(
+                harness.sanitize_logs(
                     self._job_dir / event.trial_name / 'agent', recorder
                 )
             claim = self._claims[event.trial_name]

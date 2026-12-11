@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, assert_never, cast
+from typing import Any, assert_never
 from uuid import UUID
 
 from harbor.job_diff import (
@@ -61,7 +61,7 @@ from assistant_bench.harnesses import (
     identity as harness_identity,
     pool_digest,
 )
-from assistant_bench.harnesses.cache import InstalledHarness, artifact
+from assistant_bench.harnesses.cache import artifact
 from assistant_bench.harnesses.docker import HOST_OVERLAY, check_local_context
 from assistant_bench.harnesses.endpoint import ENDPOINT_VARS
 from assistant_bench.harnesses.identity import drop_spec_path, kwargs_pool_digest
@@ -760,12 +760,12 @@ def run_job(
         Harbor exited with an error.
     """
     harbor = Path(sys.executable).with_name('harbor')
-    installed_harnesses: dict[str, InstalledHarness] = {
-        harness.import_path: cast(InstalledHarness, name)
+    installed_harnesses: dict[str, str] = {
+        harness.import_path: name
         for name, harness in HARNESSES.items()
         if harness.installed
     }
-    installed: set[tuple[InstalledHarness, str]] = set()
+    installed: set[tuple[str, str]] = set()
     for agent in config.agents:
         if agent.import_path in installed_harnesses:
             installed.add(

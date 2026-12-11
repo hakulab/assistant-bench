@@ -3,6 +3,7 @@ import json
 import shutil
 import threading
 from collections.abc import Coroutine, Sequence
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,12 @@ from assistant_bench.artifacts import ArtifactRef, ArtifactRepository, Materiali
 from assistant_bench.catalog import System
 from assistant_bench.database import D1Error, SQLiteDatabase
 from assistant_bench.families import Family, load_cases, load_family
-from assistant_bench.harnesses.accounting import AccountingError, RequestReceipt
+from assistant_bench.harnesses import HARNESSES
+from assistant_bench.harnesses.accounting import (
+    AccountingError,
+    RequestReceipt,
+    TrialAccounting,
+)
 from assistant_bench.harnesses.endpoint import HEADERS_VAR
 from assistant_bench.messages import InputError
 from assistant_bench.runtime import RunContext
@@ -442,6 +448,56 @@ class TestExecutionPlugin:
         logs = archive.job / archive.manifest.trial_name / 'agent'
         assert (logs / relative).exists() == (not claude)
         assert (logs / 'trace.jsonl').read_text() == trace
+
+    def test_dispatches_registered_sanitize_logs_hook_for_any_harness(
+        self,
+        run_context: RunContext,
+        family: Family,
+        system: System,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        system = make_system(
+            api='openai-responses',
+            harness='codex',
+            version='1.2.3',
+        )
+        config = planned(run_context, family, system)
+        seen: list[Path] = []
+
+        def sanitize(logs: Path, _recorder: TrialAccounting) -> None:
+            seen.append(logs)
+            secret = logs / 'control.key'
+            if secret.is_file():
+                secret.unlink()
+
+        monkeypatch.setitem(
+            HARNESSES, 'codex', replace(HARNESSES['codex'], sanitize_logs=sanitize)
+        )
+
+        async def finish() -> None:
+            async with executed_trial(
+                run_context, config, system, scope=family.name
+            ) as trial:
+                (trial.paths.agent_dir / 'control.key').write_text('d4' * 16)
+                (trial.paths.agent_dir / 'trace.jsonl').write_text('{"ok":true}\n')
+
+        asyncio.run(finish())
+        review_publications(run_context)
+
+        assert len(seen) == 1
+        (artifact,) = run_context.state.artifact_generation(family.name).artifacts
+        archive = run_context.artifacts.materialize(
+            ArtifactRef(
+                commit_sha=artifact.commit_sha,
+                path=artifact.path,
+                manifest_digest=artifact.manifest_digest,
+            ),
+            tmp_path / 'hook-diagnostics',
+        )
+        logs = archive.job / archive.manifest.trial_name / 'agent'
+        assert not (logs / 'control.key').exists()
+        assert (logs / 'trace.jsonl').read_text() == '{"ok":true}\n'
 
     @pytest.mark.parametrize('confirmed', [True, False], ids=['known', 'missing'])
     def test_cap_denial_settles_only_with_all_previously_admitted_receipts(
