@@ -24,6 +24,7 @@ from support import (
     ARENA_SYSTEMS,
     CODE_DEFECTS,
     FIXTURES,
+    fingerprinted_publication,
     make_case,
     make_trial,
     make_votes_family,
@@ -580,14 +581,45 @@ class TestPreparation:
 
 
 class TestRefuseFingerprintConflicts:
+    @pytest.mark.parametrize(
+        ('system', 'recorded', 'incoming'),
+        [
+            ('deepseek-v4.1-flash-1017-high', '62ab16924320ebd4', '45cb41398498b97e'),
+            ('gpt-6-astra-high', 'b2b9822608744d3b', '0e867a39fe2d4d74'),
+            ('gpt-6.1-sol-high', 'bf2ee9387f68aadf', 'ab45934b6604d069'),
+            ('opus-5.5-high', '12689b65138772c2', '283ebf6f950196ec'),
+            ('gpt-6-astra-high', '0e867a39fe2d4d74', 'b2b9822608744d3b'),
+        ],
+    )
+    def test_accepts_equivalent_fingerprints_at_preflight_and_activation(
+        self, arena_store: SQLiteDatabase, system: str, recorded: str, incoming: str
+    ) -> None:
+        prior = fingerprinted_publication(system, recorded)
+        replacement = fingerprinted_publication(system, incoming)
+        stage_and_activate(arena_store, prior, NOW)
+        record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
+
+        publication.refuse_fingerprint_conflicts(arena_store, replacement, 'production')
+        assert stage_and_activate(arena_store, replacement, NOW)
+
+        assert prior.id == prior.identity() != replacement.id
+        assert publication.read(arena_store, prior.id) == prior
+        assert [row.fingerprint for row in prior.outputs if row.system == system] == [
+            recorded
+        ]
+
     @pytest.mark.parametrize('changed_index', [0, 1], ids=['a-system', 'b-system'])
     def test_refuses_a_changed_fingerprint_for_either_ballot_side(
         self, arena_store: SQLiteDatabase, changed_index: int
     ) -> None:
+        recorded, incoming = 'b2b9822608744d3b', '0e867a39fe2d4d74'
         first = prepare(
             make_votes_family(),
             [make_case('first')],
-            [make_trial('first', system) for system in ARENA_SYSTEMS[:2]],
+            [
+                make_trial('first', system, fingerprint=recorded)
+                for system in ARENA_SYSTEMS[:2]
+            ],
         )
         stage_and_activate(arena_store, first, NOW)
         record_vote(arena_store, first, NOW, actor='reader', age=timedelta(hours=1))
@@ -599,9 +631,7 @@ class TestRefuseFingerprintConflicts:
                 make_trial(
                     'first',
                     system,
-                    fingerprint=(
-                        f'new-{system}' if system == changed_system else f'fp-{system}'
-                    ),
+                    fingerprint=(incoming if system == changed_system else recorded),
                 )
                 for system in ARENA_SYSTEMS[:2]
             ],
@@ -612,11 +642,15 @@ class TestRefuseFingerprintConflicts:
                 arena_store, replacement, 'production'
             )
 
+        with pytest.raises(InputError, match='has voting evidence'):
+            stage_and_activate(arena_store, replacement, NOW)
+        assert rows(arena_store, 'SELECT publication_id FROM active') == [(first.id,)]
+
         message = str(raised.value)
         assert '`production`' in message
         assert f'`{changed_system}`' in message
-        assert f'`fp-{changed_system}`' in message
-        assert f'`new-{changed_system}`' in message
+        assert f'`{recorded}`' in message
+        assert f'`{incoming}`' in message
 
 
 class TestStageAndActivate:

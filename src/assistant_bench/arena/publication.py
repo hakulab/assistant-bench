@@ -19,8 +19,10 @@ from pydantic import (
 )
 from sqlalchemy import (
     CTE,
+    ColumnElement,
     Select,
     and_,
+    case as sql_case,
     except_,
     exists,
     func,
@@ -51,6 +53,7 @@ from assistant_bench.families import (
     Gate,
     VotesSettings,
 )
+from assistant_bench.harnesses import LEGACY_FINGERPRINTS
 from assistant_bench.html import extract_html
 from assistant_bench.messages import InputError, code, error_lines
 from assistant_bench.outputs import (
@@ -512,6 +515,8 @@ def _fingerprint_conflicts(
     incoming = (
         func.json_each(fingerprints_json).table_valued('key', 'value').alias('incoming')
     )
+    recorded = _canonical_fingerprint(prior.c.system, prior.c.fingerprint)
+    candidate = _canonical_fingerprint(incoming.c.key, incoming.c.value)
     return (
         select(
             prior.c.system,
@@ -520,7 +525,19 @@ def _fingerprint_conflicts(
         )
         .select_from(prior)
         .join(incoming, incoming.c.key == prior.c.system)
-        .where(incoming.c.value != prior.c.fingerprint)
+        .where(candidate != recorded)
+    )
+
+
+def _canonical_fingerprint(
+    system: ColumnElement[str], value: ColumnElement[str]
+) -> ColumnElement[str]:
+    return sql_case(
+        *(
+            (and_(system == name, value == legacy), canonical)
+            for (name, legacy), canonical in LEGACY_FINGERPRINTS.items()
+        ),
+        else_=value,
     )
 
 

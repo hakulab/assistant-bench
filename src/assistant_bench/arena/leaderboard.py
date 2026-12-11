@@ -2,11 +2,13 @@
 
 import argparse
 import json
+import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NoReturn, override
 
-from pydantic import Json, TypeAdapter
+from pydantic import Json, TypeAdapter, ValidationError
 from sqlalchemy import and_, delete, exists, func, literal, or_, select, tuple_, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.orm import aliased
@@ -14,7 +16,7 @@ from sqlalchemy.orm import aliased
 from assistant_bench import report, schema
 from assistant_bench.arena import d1, settlement
 from assistant_bench.arena.publication import ArenaModel, canonical_digest, timestamp_ms
-from assistant_bench.database import Database, execute, fetch_all
+from assistant_bench.database import D1Error, Database, execute, fetch_all
 from assistant_bench.families import (
     Family,
     FamilyName,
@@ -22,6 +24,7 @@ from assistant_bench.families import (
     family_names,
     load_family,
 )
+from assistant_bench.messages import InputError
 from assistant_bench.paths import REPORTS_DIR, write_atomically
 
 
@@ -64,21 +67,26 @@ def capture(
     started_at: datetime,
     *,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    on_step: Callable[[str, str], None] = lambda _family, _step: None,
 ) -> None:
     for family in families:
+        on_step(family.name, 'validating snapshot')
         snapshot = settlement.capture(
             family, private, production, started_at, revision=None
         )
         closed = None
         cutoffs = None
         if snapshot is not None:
+            on_step(family.name, 'reading evidence')
             evidence = settlement.analysis(private, snapshot)
             cutoffs = evidence.cutoffs
             if evidence.ordinary or evidence.settlements:
+                on_step(family.name, 'scoring standings')
                 public_snapshot = snapshot.model_copy(
                     update={'closed_at': _hour(started_at)}
                 )
                 closed = settlement.score(public_snapshot, evidence)
+        on_step(family.name, 'staging candidate')
         stage(
             private,
             family.name,
@@ -263,40 +271,89 @@ def mark(database: Database, manifest: Mapping[str, int], now: datetime) -> None
 # ── Command ──
 
 
+class _Parser(argparse.ArgumentParser):
+    @override
+    def error(self, message: str, *, command: str | None = None) -> NoReturn:
+        invocation = self.prog if command is None else f'{self.prog} {command}'
+        self.exit(
+            2, f'Arena `{invocation}` failed during argument parsing (input error).\n'
+        )
+
+
 def main() -> None:
     """Run one protected publication step with a public-log-safe failure message."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = _Parser(prog='leaderboard', description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('capture')
     export_parser = commands.add_parser('export')
     export_parser.add_argument('output', type=Path)
     export_parser.add_argument('manifest', type=Path)
     commands.add_parser('mark').add_argument('manifest', type=Path)
-    args = parser.parse_args()
+    args, extra = parser.parse_known_args()
+    if extra:
+        parser.error('Unexpected arguments.', command=args.command)
+
+    family_name: str | None = None
+    step = 'opening private database'
+
+    def on_step(name: str, phase: str) -> None:
+        nonlocal family_name, step
+        family_name, step = name, phase
 
     try:
         with d1.connect('private') as database:
             match args.command:
                 case 'capture':
+                    step = 'loading public families'
                     families = _public_families()
+                    step = 'opening production database'
                     with d1.connect('production') as production:
-                        capture(database, production, families, datetime.now(UTC))
+                        capture(
+                            database,
+                            production,
+                            families,
+                            datetime.now(UTC),
+                            on_step=on_step,
+                        )
+                        family_name = None
+                        step = 'closing production database'
                 case 'export':
+                    step = 'loading public families'
+                    names = [family.name for family in _public_families()]
+                    step = 'exporting standings'
                     changed = export(
-                        database,
-                        [family.name for family in _public_families()],
-                        args.output,
-                        args.manifest,
-                        datetime.now(UTC),
+                        database, names, args.output, args.manifest, datetime.now(UTC)
                     )
                     print('true' if changed else 'false')
                 case 'mark':
+                    step = 'reading manifest'
                     manifest = _MANIFEST.validate_json(args.manifest.read_bytes())
+                    step = 'confirming deployment'
                     mark(database, manifest, datetime.now(UTC))
                 case _:
                     parser.error('Unknown leaderboard command.')
-    except Exception:
-        raise SystemExit('Arena leaderboard publication failed.') from None
+            step = 'closing private database'
+    except Exception as error:
+        family = f' for `{family_name}`' if family_name is not None else ''
+        category = _failure_category(error, step)
+        raise SystemExit(
+            f'Arena leaderboard `{args.command}` failed while {step}{family} '
+            f'({category}).'
+        ) from None
+
+
+def _failure_category(error: Exception, step: str) -> str:
+    if isinstance(error, report.PublishedFingerprintError):
+        return 'published fingerprint mismatch'
+    if isinstance(error, (D1Error, sqlite3.Error)):
+        return 'database error'
+    if isinstance(error, ValidationError) and step == 'validating snapshot':
+        return 'snapshot validation failed'
+    if isinstance(error, (InputError, ValidationError)) or (
+        isinstance(error, OSError) and step == 'reading manifest'
+    ):
+        return 'input error'
+    return 'unexpected error'
 
 
 if __name__ == '__main__':

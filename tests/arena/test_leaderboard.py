@@ -1,17 +1,21 @@
 import hashlib
 import json
+import shutil
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from assistant_bench.arena import d1, leaderboard, publication
+from assistant_bench.arena import d1, leaderboard, publication, settlement, votes
 from assistant_bench.database import D1Error, SQLiteDatabase
-from assistant_bench.report import Report
+from assistant_bench.paths import REPO_ROOT
+from assistant_bench.report import PublishedFingerprintError, Report
 from support import (
     ARENA_NAMES,
     ARENA_SYSTEMS,
     arena_database,
+    fingerprinted_publication,
     make_case,
     make_trial,
     make_votes_family,
@@ -30,6 +34,60 @@ def closed_report() -> Report:
 
 
 class TestCapture:
+    @pytest.mark.parametrize(
+        ('recorded', 'matches_archive'),
+        [('b2b9822608744d3b', True), ('different', False)],
+        ids=['legacy-fingerprint', 'genuine-drift'],
+    )
+    def test_compares_captured_outputs_with_the_dated_report_before_staging(
+        self,
+        private_store: SQLiteDatabase,
+        arena_store: SQLiteDatabase,
+        reports_dir: Path,
+        tmp_path: Path,
+        recorded: str,
+        matches_archive: bool,
+    ) -> None:
+        system = 'gpt-6-astra-high'
+        family = make_votes_family('writing-en')
+        archive = reports_dir / family.name / '2026-11-22.json'
+        archive.parent.mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / 'reports' / family.name / archive.name, archive)
+        prepared = fingerprinted_publication(system, recorded, family=family.name)
+        captured = datetime(2026, 12, 1, tzinfo=UTC)
+        stage_and_activate(arena_store, prepared, captured - timedelta(days=1))
+        record_vote(
+            arena_store, prepared, captured, actor='reader', age=timedelta(hours=1)
+        )
+
+        if not matches_archive:
+            with pytest.raises(
+                PublishedFingerprintError, match='changed its published fingerprint'
+            ):
+                leaderboard.capture(private_store, arena_store, [family], captured)
+            assert (
+                private_store.execute('SELECT family FROM leaderboard_candidates').rows
+                == []
+            )
+            return
+
+        leaderboard.capture(
+            private_store, arena_store, [family], captured, now=lambda: captured
+        )
+        output, manifest = tmp_path / 'current.json', tmp_path / 'manifest.json'
+        assert leaderboard.export(
+            private_store,
+            [family.name],
+            output,
+            manifest,
+            captured + leaderboard.EMBARGO,
+        )
+        released = Report.model_validate(json.loads(output.read_bytes())[family.name])
+        assert released.systems[system].fingerprint == '0e867a39fe2d4d74'
+        assert json.loads(manifest.read_bytes()) == {
+            family.name: int(captured.timestamp() * 1000)
+        }
+
     def test_scores_official_stores_without_sealing_or_exporting_evidence(
         self, private_store: SQLiteDatabase, arena_store: SQLiteDatabase, tmp_path: Path
     ) -> None:
@@ -322,8 +380,40 @@ class TestMark:
 
 
 class TestMain:
-    def test_keeps_private_errors_out_of_public_logs(
-        self, monkeypatch: pytest.MonkeyPatch
+    def test_reports_mature_candidates_until_confirmed(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        private_store: SQLiteDatabase,
+        closed_report: Report,
+        tmp_path: Path,
+    ) -> None:
+        family = make_votes_family(closed_report.family)
+        captured = datetime(2000, 1, 1, tzinfo=UTC)
+        leaderboard.stage(private_store, family.name, closed_report, captured, captured)
+        output, manifest = tmp_path / 'current.json', tmp_path / 'manifest.json'
+        export_args = ['leaderboard', 'export', str(output), str(manifest)]
+
+        def connect(_: d1.TargetName) -> nullcontext[SQLiteDatabase]:
+            return nullcontext(private_store)
+
+        monkeypatch.setattr(d1, 'connect', connect)
+        monkeypatch.setattr(leaderboard, '_public_families', lambda: [family])
+
+        monkeypatch.setattr('sys.argv', export_args)
+        leaderboard.main()
+        assert capsys.readouterr().out == 'true\n'
+
+        monkeypatch.setattr('sys.argv', ['leaderboard', 'mark', str(manifest)])
+        leaderboard.main()
+
+        monkeypatch.setattr('sys.argv', export_args)
+        leaderboard.main()
+
+        assert capsys.readouterr().out == 'false\n'
+
+    def test_keeps_database_errors_out_of_public_logs(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         def unavailable(_: str) -> None:
             raise D1Error('Private SQL reply with details.')
@@ -331,7 +421,68 @@ class TestMain:
         monkeypatch.setattr('sys.argv', ['leaderboard', 'capture'])
         monkeypatch.setattr(d1, 'connect', unavailable)
 
-        with pytest.raises(
-            SystemExit, match=r'^Arena leaderboard publication failed\.$'
-        ):
+        with pytest.raises(SystemExit) as caught:
             leaderboard.main()
+
+        assert caught.value.code == (
+            'Arena leaderboard `capture` failed while opening private database '
+            '(database error).'
+        )
+        assert caught.value.__suppress_context__
+        assert capsys.readouterr() == ('', '')
+
+    def test_keeps_private_snapshot_errors_out_of_public_logs(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        private_store: SQLiteDatabase,
+    ) -> None:
+        def invalid_snapshot(*_args: object, **_kwargs: object) -> votes.Snapshot:
+            return votes.Snapshot.model_validate(
+                {'d1_reply': {'credential': 'fake-secret', 'votes': 173}}
+            )
+
+        def connect(_: d1.TargetName) -> nullcontext[SQLiteDatabase]:
+            return nullcontext(private_store)
+
+        monkeypatch.setattr('sys.argv', ['leaderboard', 'capture'])
+        monkeypatch.setattr(d1, 'connect', connect)
+        monkeypatch.setattr(
+            leaderboard, '_public_families', lambda: [make_votes_family()]
+        )
+        monkeypatch.setattr(settlement, 'capture', invalid_snapshot)
+
+        with pytest.raises(SystemExit) as caught:
+            leaderboard.main()
+
+        assert caught.value.code == (
+            'Arena leaderboard `capture` failed while validating snapshot for '
+            '`writing-fixture` (snapshot validation failed).'
+        )
+        assert caught.value.__suppress_context__
+        assert capsys.readouterr() == ('', '')
+
+    @pytest.mark.parametrize(
+        ('arguments', 'invocation'),
+        [
+            (['fake-secret'], 'leaderboard'),
+            (['capture', 'fake-secret'], 'leaderboard capture'),
+        ],
+        ids=['unknown-command', 'extra-argument'],
+    )
+    def test_keeps_invalid_arguments_out_of_public_logs(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        arguments: list[str],
+        invocation: str,
+    ) -> None:
+        monkeypatch.setattr('sys.argv', ['leaderboard', *arguments])
+
+        with pytest.raises(SystemExit) as caught:
+            leaderboard.main()
+
+        assert caught.value.code == 2
+        assert capsys.readouterr().err == (
+            f'Arena `{invocation}` failed during argument parsing (input error).\n'
+        )

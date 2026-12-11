@@ -6,7 +6,7 @@ where `harbor job resume` reads them back, so an import path never changes.
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -74,8 +74,16 @@ HARNESSES: dict[str, Harness] = {
 }
 
 
+LEGACY_FINGERPRINTS: Mapping[tuple[str, str], str] = {
+    ('deepseek-v4.1-flash-1017-high', '62ab16924320ebd4'): '45cb41398498b97e',
+    ('gpt-6-astra-high', 'b2b9822608744d3b'): '0e867a39fe2d4d74',
+    ('gpt-6.1-sol-high', 'bf2ee9387f68aadf'): 'ab45934b6604d069',
+    ('opus-5.5-high', '12689b65138772c2'): '283ebf6f950196ec',
+}
+
+
 def fingerprint(identity: SystemIdentity) -> str:
-    """Hash of what shapes the outputs. Votes pool only within one fingerprint.
+    """Hash of what shapes the outputs. Votes pool by canonical fingerprint.
 
     It covers the generation version, the canonical catalog model, and every
     agent kwarg but the trial labels, excluding operational details such as the
@@ -92,6 +100,11 @@ def fingerprint(identity: SystemIdentity) -> str:
         sort_keys=True,
     )
     return hashlib.sha256(encoded.encode()).hexdigest()[:16]
+
+
+def canonical_fingerprint(system: str, value: str) -> str:
+    """Resolve the fingerprints re-stamped when hashing switched to catalog models."""
+    return LEGACY_FINGERPRINTS.get((system, value), value)
 
 
 def agent_kwargs(system: System) -> dict[str, Any]:

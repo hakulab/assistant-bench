@@ -55,6 +55,7 @@ SWAPPED: dict[Choice, Choice] = {
     'both_bad': 'both_bad',
 }
 
+
 # ── Shared Schema ──
 
 
@@ -505,6 +506,10 @@ class CheckersResults(_Model):
 # ── Reports ──
 
 
+class PublishedFingerprintError(InputError):
+    """A conflict with a system fingerprint frozen in a dated report."""
+
+
 type Results = Annotated[
     VotesResults | TestsResults | CheckersResults, Field(discriminator='scorer')
 ]
@@ -798,7 +803,7 @@ def close_votes(
     system_names: Mapping[str, str],
     net: bool = True,
 ) -> Report:
-    """Close a round's votes under the fingerprints and names its publication records.
+    """Close a round's votes with canonical fingerprints and published system names.
 
     `closed_at` is an aware time, and its UTC date names the round.
     """
@@ -826,7 +831,9 @@ def _report(
         fingerprint = fingerprints.get(system)
         known = frozen.get(system)
         if known is not None and fingerprint is not None and known != fingerprint:
-            raise InputError(f'System `{system}` changed its published fingerprint.')
+            raise PublishedFingerprintError(
+                f'System `{system}` changed its published fingerprint.'
+            )
 
         public[system] = PublicSystem(
             display_name=names[system], fingerprint=fingerprint
@@ -864,7 +871,7 @@ def reported_fingerprints(
 
     Raises
     ------
-    InputError
+    PublishedFingerprintError
         Two closed reports froze different fingerprints under one system.
     """
     frozen: dict[str, str | None] = {}
@@ -874,7 +881,7 @@ def reported_fingerprints(
             if metadata.fingerprint is None:
                 frozen.setdefault(system, None)
             elif known is not None and known != metadata.fingerprint:
-                raise InputError(
+                raise PublishedFingerprintError(
                     f'System `{system}` reuses an identifier across fingerprints.'
                 )
             else:

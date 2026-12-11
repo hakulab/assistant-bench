@@ -47,6 +47,7 @@ from assistant_bench.database import (
     insert_missing,
 )
 from assistant_bench.families import Category, Choice, Defect, FamilyName
+from assistant_bench.harnesses import canonical_fingerprint
 from assistant_bench.messages import InputError, error_lines
 from assistant_bench.outputs import Output
 from assistant_bench.report import (
@@ -178,12 +179,13 @@ class Snapshot(ArenaModel):
                         'A cut output must belong to its case and system inventory.'
                     )
             for output in _output_evidence(cut):
+                fingerprint = canonical_fingerprint(output.system, output.fingerprint)
                 if (
                     output.system in fingerprints
-                    and fingerprints[output.system] != output.fingerprint
+                    and fingerprints[output.system] != fingerprint
                 ):
                     raise ValueError('Store cuts disagree on a system fingerprint.')
-                fingerprints[output.system] = output.fingerprint
+                fingerprints[output.system] = fingerprint
             if any(vote.id > cut.cutoff for vote in cut.votes):
                 raise ValueError('A cut contains a vote beyond its cutoff.')
             cases.update(case_keys)
@@ -1154,7 +1156,7 @@ def voting_input(
 
 def fingerprints(snapshot: Snapshot) -> dict[str, str]:
     return {
-        output.system: output.fingerprint
+        output.system: canonical_fingerprint(output.system, output.fingerprint)
         for _, cut in snapshot.cuts()
         for output in _output_evidence(cut)
     }

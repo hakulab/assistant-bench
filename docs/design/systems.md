@@ -18,7 +18,9 @@ A system's fingerprint hashes only what shapes model, harness, and prompt behavi
 
 Operational, routing, packaging, and metadata details are excluded so they never invalidate a benchmark pool: the serving `route` (allowing pools to span route changes for the same model), SDK versions, the table or storage key `name`, public labels (`display_name`), `vendor`, billing and `price` metadata, and `context_window` under harnesses that do not pass it (`generate` and `claude-code`). A task family binds its harness before fingerprinting, so a system has a distinct identity on case and task families.
 
-Votes and scores pool only within one fingerprint. A catalog edit that leaves the resolved generation settings unchanged, such as a `route` or `price` update, keeps its pool.
+Votes and scores pool only within one canonical fingerprint. A catalog edit that leaves the resolved generation settings unchanged, such as a `route` or `price` update, keeps its pool.
+
+Four systems in the November 2026 `writing-en` reports changed fingerprints when the catalog model replaced the serving route in the hash. For each of those systems, the arena and the retained-trial drift check recognize its recorded route-based hash as equivalent to its catalog-model hash. Voted reports use the catalog-model hash. Collections, publications, and sealed snapshots keep their recorded fingerprints and digests.
 
 In a task family, a configuration absent from the family's closed reports can keep its family key when its fingerprint changes. Its earlier trials stay in the archive. Their agent configuration carries the old fingerprint, so Harbor excludes them from reuse and regrading and collection excludes them from current outputs. After a report freezes the current fingerprint, the configuration can continue under that fingerprint while older trials remain archived. For voted families, [official publication](arena.md#publication-and-closing) also checks the evidence in both voting stores before the changed fingerprint can serve under that key.
 

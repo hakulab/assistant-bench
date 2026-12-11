@@ -30,6 +30,7 @@ from assistant_bench.state import State
 from support import (
     ARENA_NAMES,
     ARENA_SYSTEMS,
+    fingerprinted_publication,
     make_case,
     make_trial,
     make_votes_family,
@@ -721,6 +722,60 @@ class TestRestore:
 
 
 class TestSnapshots:
+    @pytest.mark.parametrize(
+        ('system', 'active', 'equivalent'),
+        [
+            ('gpt-6-astra-high', '0e867a39fe2d4d74', True),
+            ('gpt-6-astra-high', 'different', False),
+            ('another-system', '0e867a39fe2d4d74', False),
+        ],
+        ids=['known-pair', 'other-hash', 'other-system'],
+    )
+    def test_compares_ballot_fingerprints_with_active_outputs(
+        self,
+        arena_store: SQLiteDatabase,
+        private_store: SQLiteDatabase,
+        system: str,
+        active: str,
+        equivalent: bool,
+    ) -> None:
+        legacy = 'b2b9822608744d3b'
+        original = fingerprinted_publication(system, legacy)
+        replacement = fingerprinted_publication(system, active)
+        stage_and_activate(arena_store, original, NOW)
+        record_vote(arena_store, original, NOW, actor='reader', age=timedelta(hours=1))
+        publication.stage(arena_store, replacement, NOW)
+        publication.activate(arena_store, replacement.id, NOW, preserve_ballots=False)
+        cut = votes.read_cut(arena_store, original.family, NOW)
+        assert cut is not None
+
+        def freeze() -> Snapshot:
+            return Snapshot(
+                family=original.family,
+                taken_at=NOW,
+                closed_at=NOW,
+                category_order=('docs',),
+                closing_revision=None,
+                production=cut,
+                private=None,
+            )
+
+        if not equivalent:
+            with pytest.raises(ValueError, match='disagree on a system fingerprint'):
+                freeze()
+            return
+
+        frozen = freeze()
+        identity = votes.save_snapshot(private_store, frozen)
+        restored = votes.read_snapshot(private_store, identity)
+        assert votes.fingerprints(restored)[system] == active
+        assert restored.production is not None
+        ballot = restored.production.votes[0].publication
+        assert ballot is not None
+        assert [
+            row.fingerprint for row in (ballot.a, ballot.b) if row.system == system
+        ] == [legacy]
+
     def test_persists_private_vote_facts_without_candidate_bodies(
         self, private_store: SQLiteDatabase
     ) -> None:

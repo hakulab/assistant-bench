@@ -1205,6 +1205,23 @@ ARENA_SYSTEMS = ('acme-large', 'acme-small', 'acme-pro')
 ARENA_NAMES = {system: system.replace('-', ' ').title() for system in ARENA_SYSTEMS}
 
 
+def fingerprinted_publication(
+    system: str, fingerprint: str, *, family: str = 'writing-fixture'
+) -> Publication:
+    """Prepare a synthetic public case with a recorded system fingerprint."""
+    reference = ARENA_SYSTEMS[0]
+    return publication.prepare(
+        with_settings(make_votes_family(family), systems=[reference, system]),
+        [make_case('first')],
+        [
+            make_trial('first', reference),
+            make_trial('first', system, fingerprint=fingerprint),
+        ],
+        {reference: ARENA_NAMES[reference], system: system},
+        target='production',
+    )
+
+
 def stage_and_activate(
     database: Database,
     published: Publication,

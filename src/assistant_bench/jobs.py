@@ -55,6 +55,7 @@ from assistant_bench.harnesses import (
     HOST_ENVIRONMENT,
     INSTALLED_DOCKER_ENVIRONMENT,
     agent_kwargs,
+    canonical_fingerprint,
     fingerprint,
 )
 from assistant_bench.harnesses.cache import InstalledHarness, artifact
@@ -303,7 +304,7 @@ def drifted_systems(
         (name, label, current[name])
         for name, labels in recorded.items()
         for label in labels
-        if label != current[name]
+        if canonical_fingerprint(name, label) != current[name]
     )
 
 

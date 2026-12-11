@@ -455,6 +455,31 @@ class TestDriftedSystems:
 
         assert drifted == expected
 
+    def test_accepts_only_the_retained_trial_with_the_matching_legacy_pair(
+        self, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        system = make_system(name='gpt-6-astra-high')
+        current = '0e867a39fe2d4d74'
+        monkeypatch.setattr(jobs, 'fingerprint', Mock(return_value=current))
+        source = data_dir / 'jobs' / 'f' / 'job-1'
+        for trial, recorded in [
+            ('legacy', 'b2b9822608744d3b'),
+            ('other', '12689b65138772c2'),
+        ]:
+            write_trial(
+                source,
+                trial,
+                trial_config.AgentConfig(
+                    import_path='x:Y',
+                    kwargs={'system': system.name, 'fingerprint': recorded},
+                ),
+                task=f'f/{trial}',
+            )
+
+        assert jobs.drifted_systems([system], [jobs.job_source(source)]) == [
+            (system.name, '12689b65138772c2', current)
+        ]
+
     def test_returns_each_system_once_per_recorded_fingerprint(
         self, data_dir: Path
     ) -> None:
