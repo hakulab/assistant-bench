@@ -18,9 +18,9 @@ from pydantic import (
     model_validator,
 )
 from sqlalchemy import (
-    CTE,
     ColumnElement,
     Select,
+    Subquery,
     and_,
     except_,
     exists,
@@ -548,6 +548,14 @@ def _ballot_outputs(family: FamilyName) -> Select[str, str, str]:
     )
 
 
+def _prior_ballot_systems(family: FamilyName) -> Subquery:
+    ballots = _ballot_outputs(family).cte('ballots')
+    return union_all(
+        select(ballots.c.publication_id, ballots.c.system),
+        select(ballots.c.publication_id, ballots.c.peer),
+    ).subquery('prior')
+
+
 def _canonical_spec_sql(expr: ColumnElement[str]) -> ColumnElement[str]:
     # Stored `system_specs` JSON uses sorted keys and compact separators, so
     # SQLite `json_remove`/`json` text equality matches canonical spec equality.
@@ -560,11 +568,8 @@ def _canonical_spec_sql(expr: ColumnElement[str]) -> ColumnElement[str]:
     return func.json(expr)
 
 
-def _fingerprint_conflicts(ballots: CTE, incoming_specs_json: str) -> Select[Any]:
-    prior = union_all(
-        select(ballots.c.publication_id, ballots.c.system),
-        select(ballots.c.publication_id, ballots.c.peer),
-    ).subquery('prior')
+def _fingerprint_conflicts(family: FamilyName, incoming_specs_json: str) -> Select[Any]:
+    prior = _prior_ballot_systems(family)
     prior_pub = aliased(schema.Publications, name='prior_pub')
     prior_entries = func.json_each(prior_pub.system_specs).table_valued('key', 'value')
     prior_spec_value = (
@@ -845,11 +850,7 @@ def refuse_fingerprint_conflicts(
     store: VotingTarget,
 ) -> None:
     """Refuse evidence that could pool different fingerprints under one system."""
-    ballots = _ballot_outputs(publication.family).cte('ballots')
-    prior = union_all(
-        select(ballots.c.publication_id, ballots.c.system),
-        select(ballots.c.publication_id, ballots.c.peer),
-    ).subquery('prior')
+    prior = _prior_ballot_systems(publication.family)
     publications = schema.Publications
     rows = fetch_all(
         database,
@@ -939,10 +940,11 @@ def activate(
         ~exists(except_(select(stored), select(expected))),
     ]
     if preserve_ballots:
-        ballots = _ballot_outputs(publication.family).cte('ballots')
         conditions.append(
             ~exists(
-                _fingerprint_conflicts(ballots, specs_json(publication.system_specs))
+                _fingerprint_conflicts(
+                    publication.family, specs_json(publication.system_specs)
+                )
             )
         )
     active_insert = sqlite.insert(schema.Active)

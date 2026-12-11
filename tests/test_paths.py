@@ -1,3 +1,4 @@
+import stat
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,33 @@ class TestDataDir:
 
 
 class TestWriteAtomically:
+    @pytest.mark.parametrize(
+        ('content', 'expected'),
+        [
+            ('hello\n', b'hello\n'),
+            (b'\x00\x01\xff', b'\x00\x01\xff'),
+        ],
+        ids=['text', 'bytes'],
+    )
+    def test_writes_text_and_bytes_creating_parent_directories(
+        self, tmp_path: Path, content: str | bytes, expected: bytes
+    ) -> None:
+        path = tmp_path / 'nested' / 'artifact'
+
+        write_atomically(path, content)
+
+        assert path.read_bytes() == expected
+        assert list(path.parent.iterdir()) == [path]
+
+    def test_applies_mode_to_the_written_file(self, tmp_path: Path) -> None:
+        path = tmp_path / 'tool'
+
+        write_atomically(path, b'#!/bin/sh\n', mode=0o755)
+
+        assert path.read_bytes() == b'#!/bin/sh\n'
+        assert stat.S_IMODE(path.stat().st_mode) == 0o755
+        assert list(tmp_path.iterdir()) == [path]
+
     def test_keeps_the_old_file_when_the_write_fails(self, tmp_path: Path) -> None:
         path = tmp_path / 'f.jsonl'
         path.write_text('old\n')
@@ -42,4 +70,21 @@ class TestWriteAtomically:
             write_atomically(path, 'new\n\ud800')
 
         assert path.read_text() == 'old\n'
+        assert list(tmp_path.iterdir()) == [path]
+
+    def test_keeps_the_old_file_and_cleans_up_when_chmod_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = tmp_path / 'tool'
+        path.write_bytes(b'old')
+
+        def fail_chmod(_path: str, _mode: int) -> None:
+            raise OSError('chmod failed')
+
+        monkeypatch.setattr('assistant_bench.paths.os.chmod', fail_chmod)
+
+        with pytest.raises(OSError, match='chmod failed'):
+            write_atomically(path, b'new', mode=0o755)
+
+        assert path.read_bytes() == b'old'
         assert list(tmp_path.iterdir()) == [path]

@@ -13,7 +13,7 @@ import httpx2
 from filelock import FileLock
 
 from assistant_bench.messages import InputError, code
-from assistant_bench.paths import data_dir
+from assistant_bench.paths import data_dir, write_atomically
 
 
 CLAUDE_RELEASES = 'https://downloads.claude.ai/claude-code-releases'
@@ -64,10 +64,7 @@ def _download(
     with httpx2.Client(follow_redirects=True, timeout=120) as client:
         content = installer.download(client, version, architecture, platform)
 
-    temporary = path.with_suffix('.download')
-    temporary.write_bytes(content)
-    temporary.chmod(0o755)
-    temporary.replace(path)
+    write_atomically(path, content, mode=0o755)
 
 
 # ── Installers ──

@@ -217,8 +217,8 @@ def export(
         if candidate.published_at is None:
             manifest[candidate.family] = candidate.hour_slot
 
-    write_atomically(output, _STANDINGS.dump_json(standings).decode() + '\n')
-    write_atomically(manifest_path, _MANIFEST.dump_json(manifest).decode() + '\n')
+    write_atomically(output, _STANDINGS.dump_json(standings) + b'\n')
+    write_atomically(manifest_path, _MANIFEST.dump_json(manifest) + b'\n')
     return bool(manifest)
 
 
