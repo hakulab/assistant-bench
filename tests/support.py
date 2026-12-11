@@ -961,6 +961,50 @@ def message(
     }
 
 
+def completion_stream(payload: dict[str, Any]) -> list[bytes]:
+    """Encode OpenAI Chat Completions SSE chunks ending with `[DONE]`."""
+    choice = payload['choices'][0]
+    content = choice['message'].get('content')
+    base = {
+        'id': payload['id'],
+        'object': 'chat.completion.chunk',
+        'created': payload['created'],
+        'model': payload['model'],
+    }
+    chunks: list[dict[str, Any]] = [
+        {
+            **base,
+            'choices': [
+                {
+                    'index': choice['index'],
+                    'delta': {'role': 'assistant', 'content': content},
+                    'finish_reason': None,
+                }
+            ],
+            'usage': None,
+        },
+        {
+            **base,
+            'choices': [
+                {
+                    'index': choice['index'],
+                    'delta': {},
+                    'finish_reason': choice['finish_reason'],
+                }
+            ],
+            'usage': None,
+        },
+    ]
+    if payload.get('usage') is not None:
+        chunks.append({**base, 'choices': [], 'usage': payload['usage']})
+    frames = [
+        f'data: {json.dumps(chunk, ensure_ascii=False)}\n\n'.encode()
+        for chunk in chunks
+    ]
+    frames.append(b'data: [DONE]\n\n')
+    return frames
+
+
 def response_stream(
     payload: dict[str, Any],
     *,

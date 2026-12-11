@@ -7,6 +7,7 @@ import httpx2
 import pytest
 from aiohttp import web
 
+from assistant_bench.catalog import Api
 from assistant_bench.generation import load_generation
 from assistant_bench.harnesses.accounting import RequestReceipt, TrialAccounting
 from assistant_bench.harnesses.endpoint import (
@@ -14,10 +15,25 @@ from assistant_bench.harnesses.endpoint import (
     SECRET_HEADERS_FILE_VAR,
     Endpoint,
 )
-from assistant_bench.harnesses.proxy import ProxyApi, connect
+from assistant_bench.harnesses.proxy import connect
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.state import State
-from support import StubEndpoint, message, message_stream, response, response_stream
+from support import (
+    StubEndpoint,
+    completion,
+    completion_stream,
+    message,
+    message_stream,
+    response,
+    response_stream,
+)
+
+
+_API_PATHS: dict[Api, str] = {
+    'anthropic-messages': '/v1/messages',
+    'openai-responses': '/v1/responses',
+    'openai-chat-completions': '/v1/chat/completions',
+}
 
 
 class TestConnect:
@@ -28,6 +44,8 @@ class TestConnect:
             ('anthropic-messages', 'missing'),
             ('openai-responses', 'measured'),
             ('openai-responses', 'missing'),
+            ('openai-chat-completions', 'measured'),
+            ('openai-chat-completions', 'missing'),
             ('anthropic-messages', 'null-output'),
         ],
         ids=[
@@ -35,6 +53,8 @@ class TestConnect:
             'messages-usage-missing',
             'responses-measured',
             'responses-usage-missing',
+            'chat-completions-measured',
+            'chat-completions-usage-missing',
             'messages-null-output',
         ],
     )
@@ -44,16 +64,24 @@ class TestConnect:
         begun_trial: TrialAccounting,
         private_state: State,
         tmp_path: Path,
-        api: ProxyApi,
+        api: Api,
         usage_case: str,
     ) -> None:
-        payload = message() if api == 'anthropic-messages' else response()
+        payload = (
+            message()
+            if api == 'anthropic-messages'
+            else response()
+            if api == 'openai-responses'
+            else completion()
+        )
         if usage_case == 'missing':
             payload['usage'] = None
         stream = (
             message_stream(payload)
             if api == 'anthropic-messages'
             else response_stream(payload)
+            if api == 'openai-responses'
+            else completion_stream(payload)
         )
         if api == 'anthropic-messages' and usage_case != 'missing':
             delta = json.loads(stream[-2].split(b'data: ', 1)[1])
@@ -90,7 +118,7 @@ class TestConnect:
             SECRET_HEADERS_FILE_VAR: str(secret_file),
         }
         configured = Endpoint.read(environment.get, api)
-        path = '/v1/messages' if api == 'anthropic-messages' else '/v1/responses'
+        path = _API_PATHS[api]
         body = b'{"model":"acme/large","stream":true,"input":"hello"}'
 
         async def request() -> tuple[bytes, list[dict[str, Any]]]:
@@ -172,6 +200,7 @@ class TestConnect:
             (None, '/v1/responses', 'invalid', 400),
             (None, '/admin', {'model': 'acme/large'}, 404),
             (None, '/v1/messages', {'model': 'acme/large'}, 404),
+            (None, '/v1/chat/completions', {'model': 'acme/large'}, 404),
             (None, '/v1/responses?other=true', {'model': 'acme/large'}, 400),
         ],
         ids=[
@@ -179,7 +208,8 @@ class TestConnect:
             'wrong-model',
             'invalid-json',
             'unrelated-path',
-            'wrong-api',
+            'wrong-api-messages',
+            'wrong-api-chat-completions',
             'unregistered-query',
         ],
     )
@@ -215,14 +245,17 @@ class TestConnect:
         assert received == status
         assert endpoint.requests == []
 
-    @pytest.mark.parametrize('api', ['anthropic-messages', 'openai-responses'])
+    @pytest.mark.parametrize(
+        'api',
+        ['anthropic-messages', 'openai-responses', 'openai-chat-completions'],
+    )
     @pytest.mark.parametrize('event_stream', [False, True], ids=['json', 'sse'])
     def test_http_errors_are_forwarded_after_a_durable_unknown_usage_receipt(
         self,
         endpoint: StubEndpoint,
         begun_trial: TrialAccounting,
         private_state: State,
-        api: ProxyApi,
+        api: Api,
         event_stream: bool,
     ) -> None:
         endpoint.status = 503
@@ -230,7 +263,7 @@ class TestConnect:
         if event_stream:
             endpoint.stream = [b'Unavailable.']
         configured = Endpoint.read(endpoint.env.get, api)
-        path = '/v1/messages' if api == 'anthropic-messages' else '/v1/responses'
+        path = _API_PATHS[api]
 
         async def request() -> None:
             async with connect(
@@ -339,19 +372,35 @@ class TestConnect:
         assert saved.usage.output_tokens == 40
         assert not begun_trial.fatal
 
+    @pytest.mark.parametrize(
+        ('api', 'marker'),
+        [
+            pytest.param(
+                'openai-responses', b'response.completed', id='openai-responses'
+            ),
+            pytest.param(
+                'openai-chat-completions', b'[DONE]', id='openai-chat-completions'
+            ),
+        ],
+    )
     def test_failed_terminal_persistence_never_forwards_terminal_bytes(
         self,
         endpoint: StubEndpoint,
         begun_trial: TrialAccounting,
         private_state: State,
         monkeypatch: pytest.MonkeyPatch,
+        api: Api,
+        marker: bytes,
     ) -> None:
-        prefix = b': ready\n\n'
-        terminal = json.dumps(
-            {'type': 'response.completed', 'response': response()}
-        ).encode()
-        endpoint.stream = [prefix, b'data: ' + terminal + b'\n\n']
-        configured = Endpoint.read(endpoint.env.get, 'openai-responses')
+        if api == 'openai-responses':
+            prefix = b': ready\n\n'
+            terminal = json.dumps(
+                {'type': 'response.completed', 'response': response()}
+            ).encode()
+            endpoint.stream = [prefix, b'data: ' + terminal + b'\n\n']
+        else:
+            endpoint.stream = completion_stream(completion())
+        configured = Endpoint.read(endpoint.env.get, api)
 
         def unavailable(self: State, request_id: str, receipt_json: str) -> None:
             raise OSError('Database unavailable.')
@@ -360,7 +409,7 @@ class TestConnect:
 
         async def request() -> bytes:
             async with connect(
-                configured, 'openai-responses', 'acme/large', recorder=begun_trial
+                configured, api, 'acme/large', recorder=begun_trial
             ) as connection:
                 url = connection.url.replace('host.docker.internal', '127.0.0.1')
                 received = bytearray()
@@ -368,7 +417,7 @@ class TestConnect:
                     with pytest.raises(httpx2.RemoteProtocolError):
                         async with client.stream(
                             'POST',
-                            url + '/v1/responses',
+                            url + _API_PATHS[api],
                             json={'model': 'acme/large', 'stream': True},
                             headers={'Authorization': f'Bearer {connection.token}'},
                         ) as reply:
@@ -378,9 +427,11 @@ class TestConnect:
 
         received = asyncio.run(request())
 
-        assert b'response.completed' not in received
+        assert marker not in received
         (stored,) = private_state.requests('sample')
         assert stored['receipt_json'] is None
+        assert isinstance(stored['claim_id'], str)
+        assert private_state.claim_state(stored['claim_id']) == 'uncertain'
         assert begun_trial.fatal
 
     def test_forwards_response_when_upstream_omits_content_type(
@@ -664,6 +715,395 @@ class TestConnect:
         received = asyncio.run(request())
 
         assert received == prefix + trailing
+        (stored,) = private_state.requests('sample')
+        assert stored['receipt_json'] is None
+        assert isinstance(stored['claim_id'], str)
+        assert private_state.claim_state(stored['claim_id']) == 'uncertain'
+        assert begun_trial.fatal
+
+    @pytest.mark.parametrize(
+        ('api', 'proxy_path', 'upstream_path', 'payload'),
+        [
+            pytest.param(
+                'anthropic-messages',
+                '/messages',
+                '/anthropic/v1/messages',
+                message(),
+                id='messages-unversioned',
+            ),
+            pytest.param(
+                'openai-responses',
+                '/responses',
+                '/v1/responses',
+                response(),
+                id='responses-unversioned',
+            ),
+            pytest.param(
+                'openai-chat-completions',
+                '/v1/chat/completions',
+                '/v1/chat/completions',
+                completion(),
+                id='chat-completions-versioned',
+            ),
+            pytest.param(
+                'openai-chat-completions',
+                '/chat/completions',
+                '/v1/chat/completions',
+                completion(finish_reason='length'),
+                id='chat-completions-unversioned-length',
+            ),
+        ],
+    )
+    def test_routes_non_streaming_requests_and_records_usage_and_receipt(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+        api: Api,
+        proxy_path: str,
+        upstream_path: str,
+        payload: dict[str, Any],
+    ) -> None:
+        endpoint.response = payload
+        configured = Endpoint.read(endpoint.env.get, api)
+
+        async def request() -> tuple[httpx2.Response, list[dict[str, Any]]]:
+            async with connect(
+                configured, api, 'acme/large', recorder=begun_trial
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + proxy_path,
+                        json={'model': 'acme/large'},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                return reply, connection.calls
+
+        reply, calls = asyncio.run(request())
+
+        assert reply.status_code == 200
+        assert reply.json() == payload
+        (sent,) = endpoint.requests
+        assert sent.path == upstream_path
+        assert len(calls) == 1
+        assert calls[0]['response_model'] == 'large-2026'
+        assert calls[0]['output_tokens'] == 40
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        expected_outcome = (
+            'incomplete'
+            if api == 'openai-chat-completions'
+            and payload['choices'][0]['finish_reason'] == 'length'
+            else 'completed'
+        )
+        assert saved.outcome == expected_outcome
+        assert saved.usage == MeasuredUsage.from_details(calls[0])
+        assert not begun_trial.fatal
+
+    @pytest.mark.parametrize(
+        ('split', 'ending'),
+        [
+            pytest.param(1, b'\n', id='byte-lf'),
+            pytest.param(7, b'\r\n', id='small-crlf'),
+        ],
+    )
+    def test_chat_completions_stream_confirms_receipt_before_forwarding_done(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+        split: int,
+        ending: bytes,
+    ) -> None:
+        payload = completion('Hello, 世界.', finish_reason='length')
+        raw = b''.join(
+            frame.replace(b'\n', ending) for frame in completion_stream(payload)
+        )
+        endpoint.stream = [
+            raw[index : index + split] for index in range(0, len(raw), split)
+        ]
+        configured = Endpoint.read(endpoint.env.get, 'openai-chat-completions')
+
+        async def request() -> tuple[bytes, list[dict[str, Any]]]:
+            async with connect(
+                configured,
+                'openai-chat-completions',
+                'acme/large',
+                recorder=begun_trial,
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with (
+                    httpx2.AsyncClient() as client,
+                    client.stream(
+                        'POST',
+                        url + '/v1/chat/completions',
+                        json={
+                            'model': 'acme/large',
+                            'stream': True,
+                            'stream_options': {'include_usage': True},
+                        },
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    ) as reply,
+                ):
+                    received = bytearray()
+                    async for chunk in reply.aiter_bytes():
+                        received.extend(chunk)
+                        if b'[DONE]' in received:
+                            (stored,) = private_state.requests('sample')
+                            assert isinstance(stored['receipt_json'], str)
+                return bytes(received), connection.calls
+
+        received, calls = asyncio.run(request())
+
+        assert received == raw
+        assert len(calls) == 1
+        assert calls[0]['input_tokens'] == 120
+        assert calls[0]['cache_tokens'] == 100
+        assert calls[0]['output_tokens'] == 40
+        assert calls[0]['reasoning_tokens'] == 25
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.api == 'openai-chat-completions'
+        assert saved.outcome == 'incomplete'
+        assert saved.response_id == 'chatcmpl-1'
+        assert saved.response_model == 'large-2026'
+        assert saved.usage == MeasuredUsage.from_details(calls[0])
+        assert not begun_trial.fatal
+
+    @pytest.mark.parametrize(
+        'with_done',
+        [
+            pytest.param(False, id='without-done'),
+            pytest.param(True, id='with-trailing-done'),
+        ],
+    )
+    def test_chat_completions_mid_stream_error_confirms_failed_once(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+        with_done: bool,
+    ) -> None:
+        first_chunk = {
+            'id': 'chatcmpl-err',
+            'model': 'large-2026',
+            'choices': [
+                {'index': 0, 'delta': {'content': 'Hi'}, 'finish_reason': None}
+            ],
+        }
+        error_chunk = {'error': {'message': 'Overloaded.'}}
+        frames = [
+            f'data: {json.dumps(first_chunk)}\n\n'.encode(),
+            f'data: {json.dumps(error_chunk)}\n\n'.encode(),
+        ]
+        if with_done:
+            frames.append(b'data: [DONE]\n\n')
+        endpoint.stream = frames
+        configured = Endpoint.read(endpoint.env.get, 'openai-chat-completions')
+
+        async def request() -> tuple[bytes, list[dict[str, Any]]]:
+            async with connect(
+                configured,
+                'openai-chat-completions',
+                'acme/large',
+                recorder=begun_trial,
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + '/v1/chat/completions',
+                        json={'model': 'acme/large', 'stream': True},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                    assert reply.status_code == 200
+                return reply.content, connection.calls
+
+        received, calls = asyncio.run(request())
+
+        assert received == b''.join(frames)
+        assert len(calls) == 1
+        assert calls[0]['response_model'] == 'large-2026'
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.outcome == 'failed'
+        assert saved.response_id == 'chatcmpl-err'
+        assert saved.usage is None
+        assert not begun_trial.fatal
+
+    def test_chat_completions_empty_done_records_malformed_receipt(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+    ) -> None:
+        endpoint.stream = [b'data: [DONE]\n\n']
+        configured = Endpoint.read(endpoint.env.get, 'openai-chat-completions')
+
+        async def request() -> tuple[bytes, list[dict[str, Any]]]:
+            async with connect(
+                configured,
+                'openai-chat-completions',
+                'acme/large',
+                recorder=begun_trial,
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + '/v1/chat/completions',
+                        json={'model': 'acme/large', 'stream': True},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                    assert reply.status_code == 200
+                return reply.content, connection.calls
+
+        received, calls = asyncio.run(request())
+
+        assert received == b'data: [DONE]\n\n'
+        assert len(calls) == 1
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.outcome == 'malformed'
+        assert saved.usage is None
+        assert not begun_trial.fatal
+
+    def test_chat_completions_preserves_usage_and_finish_reason_across_malformed_chunks(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+    ) -> None:
+        usage = completion()['usage']
+        chunks = [
+            {
+                'id': 'chatcmpl-same',
+                'model': 'large-2026',
+                'choices': [
+                    {
+                        'index': 0,
+                        'delta': {'content': 'Done.'},
+                        'finish_reason': 'length',
+                    }
+                ],
+                'usage': usage,
+            },
+            {
+                'id': 'chatcmpl-same',
+                'model': 'large-2026',
+                'choices': 'not-a-list',
+                'usage': None,
+            },
+            {
+                'id': 'chatcmpl-same',
+                'model': 'large-2026',
+                'usage': None,
+            },
+        ]
+        endpoint.stream = [
+            *(f'data: {json.dumps(chunk)}\n\n'.encode() for chunk in chunks),
+            b'data: [DONE]\n\n',
+        ]
+        configured = Endpoint.read(endpoint.env.get, 'openai-chat-completions')
+
+        async def request() -> list[dict[str, Any]]:
+            async with connect(
+                configured,
+                'openai-chat-completions',
+                'acme/large',
+                recorder=begun_trial,
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + '/v1/chat/completions',
+                        json={'model': 'acme/large', 'stream': True},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                    assert reply.status_code == 200
+                return connection.calls
+
+        calls = asyncio.run(request())
+
+        assert len(calls) == 1
+        assert calls[0]['input_tokens'] == 120
+        assert calls[0]['output_tokens'] == 40
+        (stored,) = private_state.requests('sample')
+        assert isinstance(stored['receipt_json'], str)
+        saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+        assert saved.outcome == 'incomplete'
+        assert saved.usage == MeasuredUsage.from_details(calls[0])
+        assert not begun_trial.fatal
+
+    def test_normalizes_unversioned_count_tokens_without_admitting_a_request(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+    ) -> None:
+        endpoint.response = {'input_tokens': 42}
+        configured = Endpoint.read(endpoint.env.get, 'anthropic-messages')
+
+        async def request() -> tuple[httpx2.Response, list[dict[str, Any]]]:
+            async with connect(
+                configured, 'anthropic-messages', 'acme/large', recorder=begun_trial
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                async with httpx2.AsyncClient() as client:
+                    reply = await client.post(
+                        url + '/messages/count_tokens',
+                        json={'model': 'acme/large', 'messages': []},
+                        headers={'Authorization': f'Bearer {connection.token}'},
+                    )
+                return reply, connection.calls
+
+        reply, calls = asyncio.run(request())
+
+        assert reply.status_code == 200
+        assert reply.json() == {'input_tokens': 42}
+        (sent,) = endpoint.requests
+        assert sent.path == '/anthropic/v1/messages/count_tokens'
+        assert calls == []
+        assert private_state.requests('sample') == []
+        assert not begun_trial.fatal
+
+    def test_chat_completions_incomplete_stream_marks_trial_uncertain(
+        self,
+        endpoint: StubEndpoint,
+        begun_trial: TrialAccounting,
+        private_state: State,
+    ) -> None:
+        stream = completion_stream(completion())
+        endpoint.stream = stream[:-1]
+        configured = Endpoint.read(endpoint.env.get, 'openai-chat-completions')
+
+        async def request() -> bytes:
+            async with connect(
+                configured,
+                'openai-chat-completions',
+                'acme/large',
+                recorder=begun_trial,
+            ) as connection:
+                url = connection.url.replace('host.docker.internal', '127.0.0.1')
+                received = bytearray()
+                async with httpx2.AsyncClient() as client:
+                    with pytest.raises(httpx2.RemoteProtocolError):
+                        async with client.stream(
+                            'POST',
+                            url + '/v1/chat/completions',
+                            json={'model': 'acme/large', 'stream': True},
+                            headers={'Authorization': f'Bearer {connection.token}'},
+                        ) as reply:
+                            async for chunk in reply.aiter_bytes():
+                                received.extend(chunk)
+                return bytes(received)
+
+        received = asyncio.run(request())
+
+        assert received == b''.join(stream[:-1])
         (stored,) = private_state.requests('sample')
         assert stored['receipt_json'] is None
         assert isinstance(stored['claim_id'], str)
