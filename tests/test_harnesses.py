@@ -6,7 +6,18 @@ import pytest
 
 from assistant_bench.catalog import SystemIdentity
 from assistant_bench.generation import Generation
-from assistant_bench.harnesses import HARNESSES, fingerprint, options
+from assistant_bench.harnesses import (
+    HARNESSES,
+    GenerationSpec,
+    fingerprint,
+    generation_spec,
+    identity as harness_identity,
+    options,
+    pool_digest,
+    prompt_digest,
+    resolve_pool_digest,
+    spec_diff,
+)
 from support import make_generation, make_system
 
 
@@ -81,11 +92,11 @@ class TestFingerprint:
         assert differences == expected
 
     def test_hashes_the_identity_of_a_system_under_any_name(self) -> None:
-        assert fingerprint(make_system()) == '072c8ee520018bd1'
-        assert fingerprint(make_system(name='x')) == '072c8ee520018bd1'
-        assert fingerprint(make_system(display_name='x')) == '072c8ee520018bd1'
-        assert fingerprint(make_system(vendor='other')) == '072c8ee520018bd1'
-        assert fingerprint(make_system(route='acme/other')) == '072c8ee520018bd1'
+        assert fingerprint(make_system()) == '167477b36709c50e'
+        assert fingerprint(make_system(name='x')) == '167477b36709c50e'
+        assert fingerprint(make_system(display_name='x')) == '167477b36709c50e'
+        assert fingerprint(make_system(vendor='other')) == '167477b36709c50e'
+        assert fingerprint(make_system(route='acme/other')) == '167477b36709c50e'
 
     @pytest.mark.parametrize(
         ('base', 'change', 'changes'),
@@ -128,7 +139,7 @@ class TestFingerprint:
         before = fingerprint(system)
 
         def tuned(identity: SystemIdentity) -> dict[str, Any]:
-            return options.generate(identity) | {'temperature': 0.5}
+            return options.generate(identity) | {'top_k': 40}
 
         monkeypatch.setitem(
             HARNESSES,
@@ -139,3 +150,104 @@ class TestFingerprint:
         after = fingerprint(system)
 
         assert after != before
+
+
+class TestGenerationSpec:
+    def test_hashes_prompt_text_into_prompt_digest(self) -> None:
+        bare = generation_spec(make_system(prompt=None))
+        prompted = generation_spec(make_system(prompt='Be brief.'))
+
+        assert 'system_prompt' not in bare.options
+        assert bare.options['prompt_digest'] is None
+        assert prompted.options['prompt_digest'] == prompt_digest('Be brief.')
+        assert 'Be brief.' not in prompted.model_dump_json()
+
+    def test_ignores_configured_spec_paths_when_hashing_and_diffing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        high = generation_spec(make_system(effort='high'))
+        low = generation_spec(make_system(effort='low'))
+
+        assert pool_digest(high) != pool_digest(low)
+        assert spec_diff(high, low) == 'options.effort: "high" -> "low"'
+
+        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ('options.effort',))
+
+        assert pool_digest(high) == pool_digest(low)
+        assert spec_diff(high, low) == ''
+
+    def test_resolves_pool_digest_from_spec_before_fallback_fingerprint(self) -> None:
+        spec = GenerationSpec(
+            harness='generate',
+            model='acme-large',
+            version='1',
+            options={'api': 'openai-chat-completions', 'effort': 'high'},
+        )
+        assert resolve_pool_digest(spec=spec, fingerprint='stale') == pool_digest(spec)
+        assert resolve_pool_digest(spec=None, fingerprint='legacy') == 'legacy'
+        assert resolve_pool_digest(spec=None, fingerprint=None) is None
+
+    def test_spec_diff_handles_nested_dicts_absent_keys_bools_and_ignored_paths(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        before = GenerationSpec(
+            harness='generate',
+            model='acme-large',
+            version='1',
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'high',
+                'flag': True,
+                'removed': 'old',
+                'nested': {'a': 1, 'b': 2, 'c': 3},
+            },
+        )
+        after = GenerationSpec(
+            harness='generate',
+            model='acme-large',
+            version='1',
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'low',
+                'flag': 1,
+                'added': 'new',
+                'nested': {'a': 2, 'b': 2, 'd': 4},
+            },
+        )
+
+        assert spec_diff(before, after) == (
+            'options.added: <absent> -> "new", '
+            'options.effort: "high" -> "low", '
+            'options.flag: true -> 1, '
+            'options.nested.a: 1 -> 2, '
+            'options.nested.c: 3 -> <absent>, '
+            'options.nested.d: <absent> -> 4, '
+            'options.removed: "old" -> <absent>'
+        )
+
+        monkeypatch.setattr(
+            harness_identity,
+            'IGNORED_SPEC_PATHS',
+            ('options.effort', 'options.nested.a'),
+        )
+        assert spec_diff(before, after) == (
+            'options.added: <absent> -> "new", '
+            'options.flag: true -> 1, '
+            'options.nested.c: 3 -> <absent>, '
+            'options.nested.d: <absent> -> 4, '
+            'options.removed: "old" -> <absent>'
+        )
+        same_after_ignore = GenerationSpec(
+            harness='generate',
+            model='acme-large',
+            version='1',
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'low',
+                'flag': True,
+                'removed': 'old',
+                'nested': {'a': 99, 'b': 2, 'c': 3},
+            },
+        )
+        assert pool_digest(before) == pool_digest(same_after_ignore)
+        assert spec_diff(before, same_after_ignore) == ''

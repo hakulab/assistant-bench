@@ -16,6 +16,12 @@ from assistant_bench.families import (
     Family,
     Gate,
 )
+from assistant_bench.harnesses import (
+    FingerprintMismatchError,
+    GenerationSpec,
+    identity as harness_identity,
+    pool_digest,
+)
 from assistant_bench.messages import InputError
 from assistant_bench.outputs import Output
 from assistant_bench.state import Collection, State
@@ -24,7 +30,10 @@ from support import (
     ARENA_SYSTEMS,
     CODE_DEFECTS,
     FIXTURES,
+    arena_specs,
+    fingerprinted_publication,
     make_case,
+    make_spec,
     make_trial,
     make_votes_family,
     record_vote,
@@ -38,9 +47,25 @@ NOW = datetime(2026, 10, 29, 12, tzinfo=UTC)
 
 
 def prepare(
-    family: Family, cases: Sequence[Case], outputs: Sequence[Output]
+    family: Family,
+    cases: Sequence[Case],
+    outputs: Sequence[Output],
+    *,
+    system_specs: dict[str, GenerationSpec] | None = None,
 ) -> Publication:
-    return publication.prepare(family, cases, outputs, ARENA_NAMES, target='production')
+    specs = (
+        system_specs
+        if system_specs is not None
+        else arena_specs(family.settings.systems)
+    )
+    return publication.prepare(
+        family,
+        cases,
+        outputs,
+        ARENA_NAMES,
+        target='production',
+        system_specs=specs,
+    )
 
 
 def text_publication() -> Publication:
@@ -188,7 +213,12 @@ class TestPrepare:
         names = {publication.case_key(case): case.id for case in cases}
 
         private = publication.prepare(
-            family, cases, outputs, ARENA_NAMES, target='private'
+            family,
+            cases,
+            outputs,
+            ARENA_NAMES,
+            target='private',
+            system_specs=arena_specs(),
         )
 
         expected = {'private': 'private', 'secret': 'held-out'}
@@ -580,18 +610,112 @@ class TestPreparation:
 
 
 class TestRefuseFingerprintConflicts:
+    def test_accepts_ignored_spec_path_change_for_dotted_system_name(
+        self,
+        arena_store: SQLiteDatabase,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        system = 'opus-5.5-high'
+        recorded_spec = make_spec(
+            system,
+            options={
+                'api': 'anthropic-messages',
+                'effort': 'high',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        incoming_spec = make_spec(
+            system,
+            options={
+                'api': 'anthropic-messages',
+                'effort': 'medium',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        prior = fingerprinted_publication(system, recorded_spec)
+        stage_and_activate(arena_store, prior, NOW)
+        record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
+
+        incoming_before = fingerprinted_publication(system, incoming_spec)
+        with pytest.raises(FingerprintMismatchError, match='options.effort'):
+            publication.refuse_fingerprint_conflicts(
+                arena_store, incoming_before, 'production'
+            )
+        with pytest.raises(FingerprintMismatchError, match='options.effort'):
+            stage_and_activate(arena_store, incoming_before, NOW)
+
+        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ('options.effort',))
+        assert publication.read(arena_store, prior.id) == prior
+        replacement = fingerprinted_publication(system, incoming_spec)
+        publication.refuse_fingerprint_conflicts(arena_store, replacement, 'production')
+        assert stage_and_activate(arena_store, replacement, NOW)
+        assert publication.read(arena_store, replacement.id) == replacement
+
+    def test_still_refuses_non_ignored_field_when_other_path_is_ignored(
+        self,
+        arena_store: SQLiteDatabase,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        system = 'opus-5.5-high'
+        recorded_spec = make_spec(
+            system,
+            options={
+                'api': 'anthropic-messages',
+                'effort': 'high',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        drifted_spec = make_spec(
+            system,
+            options={
+                'api': 'anthropic-messages',
+                'effort': 'medium',
+                'max_output_tokens': 8192,
+                'prompt_digest': None,
+            },
+        )
+        prior = fingerprinted_publication(system, recorded_spec)
+        stage_and_activate(arena_store, prior, NOW)
+        record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
+
+        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ('options.effort',))
+        drifted = fingerprinted_publication(system, drifted_spec)
+        with pytest.raises(FingerprintMismatchError, match='options.max_output_tokens'):
+            publication.refuse_fingerprint_conflicts(arena_store, drifted, 'production')
+        with pytest.raises(FingerprintMismatchError, match='options.max_output_tokens'):
+            stage_and_activate(arena_store, drifted, NOW)
+        assert rows(arena_store, 'SELECT publication_id FROM active') == [(prior.id,)]
+
     @pytest.mark.parametrize('changed_index', [0, 1], ids=['a-system', 'b-system'])
     def test_refuses_a_changed_fingerprint_for_either_ballot_side(
         self, arena_store: SQLiteDatabase, changed_index: int
     ) -> None:
+        first_specs = {
+            system: make_spec(system, version='1') for system in ARENA_SYSTEMS[:2]
+        }
         first = prepare(
             make_votes_family(),
             [make_case('first')],
-            [make_trial('first', system) for system in ARENA_SYSTEMS[:2]],
+            [
+                make_trial(
+                    'first', system, fingerprint=pool_digest(first_specs[system])
+                )
+                for system in ARENA_SYSTEMS[:2]
+            ],
+            system_specs=first_specs,
         )
         stage_and_activate(arena_store, first, NOW)
         record_vote(arena_store, first, NOW, actor='reader', age=timedelta(hours=1))
         changed_system = first.outputs[changed_index].system
+        replacement_specs = {
+            system: make_spec(
+                system, version=('2' if system == changed_system else '1')
+            )
+            for system in ARENA_SYSTEMS[:2]
+        }
         replacement = prepare(
             make_votes_family(),
             [make_case('first')],
@@ -599,24 +723,30 @@ class TestRefuseFingerprintConflicts:
                 make_trial(
                     'first',
                     system,
-                    fingerprint=(
-                        f'new-{system}' if system == changed_system else f'fp-{system}'
-                    ),
+                    fingerprint=pool_digest(replacement_specs[system]),
                 )
                 for system in ARENA_SYSTEMS[:2]
             ],
+            system_specs=replacement_specs,
         )
 
-        with pytest.raises(InputError) as raised:
+        with pytest.raises(FingerprintMismatchError) as raised:
             publication.refuse_fingerprint_conflicts(
                 arena_store, replacement, 'production'
             )
 
+        with pytest.raises(FingerprintMismatchError, match='has voting evidence'):
+            stage_and_activate(arena_store, replacement, NOW)
+        assert rows(arena_store, 'SELECT publication_id FROM active') == [(first.id,)]
+
+        recorded = pool_digest(first_specs[changed_system])
+        incoming = pool_digest(replacement_specs[changed_system])
         message = str(raised.value)
         assert '`production`' in message
         assert f'`{changed_system}`' in message
-        assert f'`fp-{changed_system}`' in message
-        assert f'`new-{changed_system}`' in message
+        assert f'`{recorded}`' in message
+        assert f'`{incoming}`' in message
+        assert 'version: "1" -> "2"' in message
 
 
 class TestStageAndActivate:

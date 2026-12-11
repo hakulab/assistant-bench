@@ -29,6 +29,7 @@ export interface Database {
     output_count: number;
     created_at: number;
     target: Generated<'production' | 'private'>;
+    system_specs: Generated<string>;
   };
   cases: {
     publication_id: string;

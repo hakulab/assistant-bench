@@ -35,6 +35,12 @@ from assistant_bench.families import (
     Family,
     FamilyName,
 )
+from assistant_bench.harnesses.identity import (
+    FingerprintMismatchError,
+    GenerationSpec,
+    resolve_pool_digest,
+    spec_diff,
+)
 from assistant_bench.messages import InputError, error_lines
 from assistant_bench.outputs import (
     Output,
@@ -55,6 +61,7 @@ SWAPPED: dict[Choice, Choice] = {
     'both_bad': 'both_bad',
 }
 
+
 # ── Shared Schema ──
 
 
@@ -70,6 +77,11 @@ class PublicSystem(_Model):
 
     fingerprint: str | None
     """Configuration provenance, unknown when null."""
+
+    spec: GenerationSpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """Canonical generation spec frozen for this round, when recorded."""
 
     @field_validator('display_name')
     @classmethod
@@ -505,6 +517,10 @@ class CheckersResults(_Model):
 # ── Reports ──
 
 
+class PublishedFingerprintError(FingerprintMismatchError):
+    """A conflict with a system fingerprint frozen in a dated report."""
+
+
 type Results = Annotated[
     VotesResults | TestsResults | CheckersResults, Field(discriminator='scorer')
 ]
@@ -621,6 +637,7 @@ def close_tests(
     closed_at: datetime,
     *,
     system_names: Mapping[str, str],
+    system_specs: Mapping[str, GenerationSpec] | None = None,
 ) -> Report:
     """Aggregate a tests family's current outputs under their public system names.
 
@@ -634,10 +651,15 @@ def close_tests(
 
     samples = family.settings.samples
     _require_every_trial(outputs, categories, samples)
-    refuse_pool_conflicts(family, outputs)
+    refuse_pool_conflicts(family, outputs, specs=system_specs)
     results = _tests_results(outputs, categories, family.settings.categories, samples)
     return _report(
-        family.name, closed_at, results, system_fingerprints(outputs), system_names
+        family.name,
+        closed_at,
+        results,
+        system_fingerprints(outputs),
+        system_names,
+        specs=system_specs,
     )
 
 
@@ -648,6 +670,7 @@ def close_checkers(
     closed_at: datetime,
     *,
     system_names: Mapping[str, str],
+    system_specs: Mapping[str, GenerationSpec] | None = None,
 ) -> Report:
     """Close only a complete configured system-by-case matrix at this revision."""
     assert isinstance(family.settings, CheckersSettings)
@@ -676,7 +699,7 @@ def close_checkers(
             or set(output.checks.rules) != set(context.rules)
         ):
             raise InputError('Recollect current checker verdicts before closing.')
-    refuse_pool_conflicts(family, outputs)
+    refuse_pool_conflicts(family, outputs, specs=system_specs)
     shares: dict[str, dict[str, float]] = {
         system: {
             output.case: float(output.checks.passed)
@@ -754,7 +777,12 @@ def close_checkers(
         ],
     )
     return _report(
-        family.name, closed_at, results, system_fingerprints(outputs), system_names
+        family.name,
+        closed_at,
+        results,
+        system_fingerprints(outputs),
+        system_names,
+        specs=system_specs,
     )
 
 
@@ -796,9 +824,10 @@ def close_votes(
     *,
     fingerprints: Mapping[str, str],
     system_names: Mapping[str, str],
+    system_specs: Mapping[str, GenerationSpec] | None = None,
     net: bool = True,
 ) -> Report:
-    """Close a round's votes under the fingerprints and names its publication records.
+    """Close a round's votes with canonical fingerprints and published system names.
 
     `closed_at` is an aware time, and its UTC date names the round.
     """
@@ -808,6 +837,7 @@ def close_votes(
         votes_results(analysis, net=net),
         fingerprints,
         system_names,
+        specs=system_specs,
     )
 
 
@@ -817,19 +847,31 @@ def _report(
     results: Results,
     fingerprints: Mapping[str, str | None],
     names: Mapping[str, str],
+    *,
+    specs: Mapping[str, GenerationSpec] | None = None,
 ) -> Report:
     """Name each referenced system, refusing one that left the fingerprint it froze."""
     closed_at = closed_at.astimezone(UTC)
-    frozen = reported_fingerprints(family)
+    frozen = _reported_identities(family)
     public: dict[str, PublicSystem] = {}
     for system in sorted(_referenced_systems(results)):
-        fingerprint = fingerprints.get(system)
-        known = frozen.get(system)
-        if known is not None and fingerprint is not None and known != fingerprint:
-            raise InputError(f'System `{system}` changed its published fingerprint.')
+        spec = specs.get(system) if specs is not None else None
+        digest = resolve_pool_digest(spec=spec, fingerprint=fingerprints.get(system))
+        known_digest, known_spec = frozen.get(system, (None, None))
+        if known_digest is not None and digest is not None and known_digest != digest:
+            detail = (
+                f' ({diff})'
+                if known_spec is not None
+                and spec is not None
+                and (diff := spec_diff(known_spec, spec))
+                else ''
+            )
+            raise PublishedFingerprintError(
+                f'System `{system}` changed its published fingerprint{detail}.'
+            )
 
         public[system] = PublicSystem(
-            display_name=names[system], fingerprint=fingerprint
+            display_name=names[system], fingerprint=digest, spec=spec
         )
 
     return Report(
@@ -864,21 +906,46 @@ def reported_fingerprints(
 
     Raises
     ------
-    InputError
+    PublishedFingerprintError
         Two closed reports froze different fingerprints under one system.
     """
-    frozen: dict[str, str | None] = {}
+    return {
+        system: digest
+        for system, (digest, _) in _reported_identities(family, root=root).items()
+    }
+
+
+def _reported_identities(
+    family: str, *, root: Path | None = None
+) -> dict[str, tuple[str | None, GenerationSpec | None]]:
+    frozen: dict[str, tuple[str | None, GenerationSpec | None]] = {}
     for report in _closed(family, REPORTS_DIR if root is None else root):
         for system, metadata in report.systems.items():
+            digest = resolve_pool_digest(
+                spec=metadata.spec, fingerprint=metadata.fingerprint
+            )
             known = frozen.get(system)
-            if metadata.fingerprint is None:
-                frozen.setdefault(system, None)
-            elif known is not None and known != metadata.fingerprint:
-                raise InputError(
-                    f'System `{system}` reuses an identifier across fingerprints.'
+            if digest is None:
+                frozen.setdefault(system, (None, None))
+            elif known is not None and known[0] is not None and known[0] != digest:
+                detail = (
+                    f' ({diff})'
+                    if known[1] is not None
+                    and metadata.spec is not None
+                    and (diff := spec_diff(known[1], metadata.spec))
+                    else ''
+                )
+                raise PublishedFingerprintError(
+                    f'System `{system}` reuses an identifier across '
+                    f'fingerprints{detail}.'
                 )
             else:
-                frozen[system] = metadata.fingerprint
+                recorded_spec = (
+                    metadata.spec
+                    if metadata.spec is not None
+                    else (known[1] if known is not None else None)
+                )
+                frozen[system] = (digest, recorded_spec)
     return frozen
 
 

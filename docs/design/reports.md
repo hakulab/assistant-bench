@@ -10,9 +10,9 @@ Voted closure counts ballots from their original publications and measures outpu
 
 ## Frozen Identity
 
-A historical round freezes every referenced system's public label and output fingerprint. An unknown fingerprint stays null. Historical identity never depends on today's catalog.
+A historical round freezes every referenced system's public label, output fingerprint, and optional canonical `GenerationSpec` (storing any system prompt as its SHA-256 `prompt_digest`). An unknown fingerprint stays null. Historical identity never depends on today's catalog.
 
-Voted systems get labels, fingerprints and the reference from the publication the closing cut read. Test-scored systems get labels from the catalog names frozen by collection and fingerprints from that generation's outputs. A known fingerprint that differs from the one an earlier report froze under the same ID fails closure, while display names may change between rounds.
+Voted systems get labels, specs, fingerprints and the reference from the publication the closing cut read. Test-scored systems get labels and specs from the catalog metadata frozen by collection and fingerprints from that generation's outputs. A known pool digest (derived from the recorded `GenerationSpec` when present) that differs from the one an earlier report froze under the same ID fails closure, while display names may change between rounds.
 
 ## Results
 

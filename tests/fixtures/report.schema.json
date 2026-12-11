@@ -424,6 +424,45 @@
       "pattern": "^[a-z0-9][a-z0-9-]*(?![\\s\\S])",
       "type": "string"
     },
+    "GenerationSpec": {
+      "additionalProperties": false,
+      "description": "Behavior-shaping generation settings for one system configuration.",
+      "properties": {
+        "harness": {
+          "minLength": 1,
+          "title": "Harness",
+          "type": "string"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "version": {
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        },
+        "options": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SpecValue"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/SpecKey"
+          },
+          "title": "Options",
+          "type": "object"
+        }
+      },
+      "required": [
+        "harness",
+        "model",
+        "version",
+        "options"
+      ],
+      "title": "GenerationSpec",
+      "type": "object"
+    },
     "HeadToHead": {
       "additionalProperties": false,
       "description": "Raw vote counts and vote-weighted win rate for two opponents.",
@@ -560,6 +599,18 @@
           ],
           "description": "Configuration provenance, unknown when null.",
           "title": "Fingerprint"
+        },
+        "spec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GenerationSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Canonical generation spec frozen for this round, when recorded."
         }
       },
       "required": [
@@ -658,6 +709,35 @@
       "maximum": 1,
       "minimum": 0,
       "type": "number"
+    },
+    "SpecKey": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "SpecValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/SpecKey"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "SplitDiagnostic": {
       "additionalProperties": false,

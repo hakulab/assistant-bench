@@ -26,6 +26,7 @@ class Publications(Base):
     created_at: Mapped[int] = mapped_column(Integer)
     render: Mapped[str] = mapped_column(Text)
     target: Mapped[str] = mapped_column(Text)
+    system_specs: Mapped[str] = mapped_column(Text)
 
 
 class Cases(Base):
@@ -242,6 +243,7 @@ class Collections(Base):
     case_revision: Mapped[str | None] = mapped_column(Text)
     system_names_json: Mapped[str | None] = mapped_column(Text)
     sealed: Mapped[int] = mapped_column(Integer)
+    system_specs_json: Mapped[str] = mapped_column(Text)
 
 
 class CollectionOutputs(Base):
@@ -316,6 +318,7 @@ class VoteSnapshotStores(Base):
     cutoff: Mapped[int] = mapped_column(Integer)
     excluded: Mapped[int] = mapped_column(Integer)
     output_generation_id: Mapped[str | None] = mapped_column(Text)
+    system_specs_json: Mapped[str] = mapped_column(Text)
 
 
 class VoteSnapshotCases(Base):

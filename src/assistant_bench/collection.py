@@ -27,13 +27,17 @@ from assistant_bench.families import (
     case_task,
     load_cases,
 )
+from assistant_bench.harnesses import generation_spec
 from assistant_bench.harnesses.generate import OUTPUT_FILE
+from assistant_bench.harnesses.identity import kwargs_pool_digest
 from assistant_bench.harnesses.usage import combined_usage
 from assistant_bench.html import extract_html
 from assistant_bench.jobs import (
+    agent_behavior,
     check_harness,
     current_inputs,
     environment_inputs,
+    family_systems,
     job_source,
     source_trials,
 )
@@ -61,8 +65,7 @@ class _Candidate:
 
     @property
     def fingerprint(self) -> str | None:
-        label: str | None = self.origin.result.config.agent.kwargs.get('fingerprint')
-        return label
+        return kwargs_pool_digest(self.origin.result.config.agent.kwargs)
 
     @property
     def job(self) -> str:
@@ -139,7 +142,7 @@ def collect(
             current_versions(family, cases, private_root=context.private_root),
         )
         if (
-            candidate.trial.lock.agent,
+            agent_behavior(candidate.trial.lock.agent),
             environment_inputs(
                 candidate.trial.lock.environment,
                 candidate.trial.lock.extra_docker_compose,
@@ -147,7 +150,8 @@ def collect(
             candidate.trial.lock.verifier.disable,
         )
         == expected.get(candidate.system)
-        and candidate.origin.lock.agent == candidate.trial.lock.agent
+        and agent_behavior(candidate.origin.lock.agent)
+        == agent_behavior(candidate.trial.lock.agent)
         and environment_inputs(
             candidate.origin.lock.environment,
             candidate.origin.lock.extra_docker_compose,
@@ -200,6 +204,14 @@ def collect(
         key=lambda output: (output.case, output.system, output.job, output.trial),
     )
 
+    roster = family_systems(
+        family,
+        [
+            system
+            for system in systems.values()
+            if system.name in family.settings.systems
+        ],
+    )
     generation = write_outputs(
         family.name,
         outputs,
@@ -208,6 +220,7 @@ def collect(
         code_revision=context.code_revision,
         case_revision=context.case_revision,
         system_names={name: system.display_name for name, system in systems.items()},
+        system_specs={system.name: generation_spec(system) for system in roster},
     )
     return Collection(outputs, summarize(entries), generation)
 

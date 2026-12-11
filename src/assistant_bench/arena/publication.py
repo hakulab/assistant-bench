@@ -19,12 +19,14 @@ from pydantic import (
 )
 from sqlalchemy import (
     CTE,
+    ColumnElement,
     Select,
     and_,
     except_,
     exists,
     func,
     literal,
+    or_,
     select,
     union_all,
 )
@@ -50,6 +52,14 @@ from assistant_bench.families import (
     FamilyName,
     Gate,
     VotesSettings,
+)
+from assistant_bench.harnesses import identity as harness_identity
+from assistant_bench.harnesses.identity import (
+    FingerprintMismatchError,
+    GenerationSpec,
+    pool_digest,
+    spec_diff,
+    specs_json,
 )
 from assistant_bench.html import extract_html
 from assistant_bench.messages import InputError, code, error_lines
@@ -79,10 +89,10 @@ class ArenaModel(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
 
 
-class _FingerprintConflict(ArenaModel):
+class _BallotSystemEvidence(ArenaModel):
+    publication_id: str
     system: str
-    recorded: str
-    candidate: str
+    system_specs: Json[dict[str, GenerationSpec]]
 
 
 class _PublicationRow(ArenaModel):
@@ -95,6 +105,7 @@ class _PublicationRow(ArenaModel):
     defects: Json[tuple[Defect, ...]]
     reference: str
     systems: Json[dict[str, str]]
+    system_specs: Json[dict[str, GenerationSpec]]
     case_count: int
     output_count: int
 
@@ -172,11 +183,14 @@ class Publication(ArenaModel):
     systems: dict[str, str]
     """Each published system's and the reference's display name, in family order."""
 
+    system_specs: dict[str, GenerationSpec]
+    """Each published system's canonical generation spec."""
+
     cases: tuple[PublishedCase, ...]
     outputs: tuple[PublishedOutput, ...]
 
     @model_validator(mode='after')
-    def _html_documents(self) -> Self:
+    def _validate_outputs(self) -> Self:
         if self.render == 'html':
             for output in self.outputs:
                 if output.length is not None:
@@ -188,6 +202,17 @@ class Publication(ArenaModel):
                     raise ValueError(
                         'a passing HTML output must be an eligible document'
                     )
+        fingerprints: dict[str, str] = {}
+        for output in self.outputs:
+            if output.system not in self.system_specs:
+                raise ValueError(
+                    f'system `{output.system}` has outputs without a generation spec'
+                )
+            previous = fingerprints.setdefault(output.system, output.fingerprint)
+            if previous != output.fingerprint:
+                raise ValueError(
+                    f'system `{output.system}` has outputs under several fingerprints'
+                )
         return self
 
     def identity(self) -> str:
@@ -232,6 +257,7 @@ def prepare(
     system_names: Mapping[str, str],
     *,
     target: VotingTarget,
+    system_specs: Mapping[str, GenerationSpec],
 ) -> Publication:
     """Build the target's publication of the family's listed systems.
 
@@ -239,8 +265,8 @@ def prepare(
     ------
     InputError
         The family is not scored by votes or sets no `public_voting`, two cases
-        read the same, a kept output lacks a fingerprint, a system has several or
-        pools several models, or no case can form a pair.
+        read the same, a kept output lacks a fingerprint or generation spec, a
+        system has several or pools several models, or no case can form a pair.
     """
     settings = family.settings
     if not isinstance(settings, VotesSettings):
@@ -272,12 +298,25 @@ def prepare(
             f'Family `{family.name}`: outputs of {code(unknown)} lack a fingerprint, '
             'so they cannot be published. Rerun them with `uv run bench run`.'
         )
+    if missing_specs := sorted(
+        {o.system for o in kept if o.system not in system_specs}
+    ):
+        raise InputError(
+            f'Family `{family.name}`: systems {code(missing_specs)} lack a '
+            'generation spec, so they cannot be published. Collect again first.'
+        )
 
     fingerprints = system_fingerprints(kept)
-    refuse_pool_conflicts(family, kept)
+    refuse_pool_conflicts(family, kept, specs=system_specs)
     published = sorted(
         (
-            _published_output(family.name, keys[o.case], o, settings.render)
+            _published_output(
+                family.name,
+                keys[o.case],
+                o,
+                settings.render,
+                pool_digest(system_specs[o.system]),
+            )
             for o in kept
         ),
         key=lambda output: output.key,
@@ -302,6 +341,11 @@ def prepare(
             system: system_names[system]
             for system in settings.systems
             if system in fingerprints or system == settings.reference
+        },
+        system_specs={
+            system: system_specs[system]
+            for system in settings.systems
+            if system in fingerprints
         },
         cases=tuple(
             sorted(
@@ -341,9 +385,12 @@ def _refuse_repeated_cases(keys: Mapping[str, str]) -> None:
 
 
 def _published_output(
-    family: str, case: str, output: Output, render: Literal['text', 'diff', 'html']
+    family: str,
+    case: str,
+    output: Output,
+    render: Literal['text', 'diff', 'html'],
+    fingerprint: str,
 ) -> PublishedOutput:
-    assert output.fingerprint is not None
     verdict = _verdict(output.gate_failures)
     text = output.text or ''
     if render == 'html' and verdict == 'pass':
@@ -357,7 +404,7 @@ def _published_output(
         key=output_key(family, output),
         case_key=case,
         system=output.system,
-        fingerprint=output.fingerprint,
+        fingerprint=fingerprint,
         verdict=verdict,
         errored=output.error is not None,
         length=None if render == 'html' else text_length(text),
@@ -462,16 +509,15 @@ def _eligible_cases(publication_id: str) -> Select[str, str, str]:
     )
 
 
-def _ballot_outputs(family: FamilyName) -> Select[str, str, str, str]:
+def _ballot_outputs(family: FamilyName) -> Select[str, str, str]:
     votes = aliased(schema.Votes, name='v')
     left = aliased(schema.Outputs, name='a')
     right = aliased(schema.Outputs, name='b')
     return (
         select(
+            votes.publication_id,
             left.system,
-            left.fingerprint,
             right.system.label('peer'),
-            right.fingerprint.label('peer_fingerprint'),
         )
         .select_from(votes)
         .join(
@@ -502,25 +548,48 @@ def _ballot_outputs(family: FamilyName) -> Select[str, str, str, str]:
     )
 
 
-def _fingerprint_conflicts(
-    ballots: CTE, fingerprints_json: str
-) -> Select[Any, Any, Any]:
+def _canonical_spec_sql(expr: ColumnElement[str]) -> ColumnElement[str]:
+    # Stored `system_specs` JSON uses sorted keys and compact separators, so
+    # SQLite `json_remove`/`json` text equality matches canonical spec equality.
+    paths = harness_identity.IGNORED_SPEC_PATHS
+    if paths:
+        quoted = (
+            '$' + ''.join(f'."{part}"' for part in path.split('.')) for path in paths
+        )
+        return func.json_remove(expr, *quoted)
+    return func.json(expr)
+
+
+def _fingerprint_conflicts(ballots: CTE, incoming_specs_json: str) -> Select[Any]:
     prior = union_all(
-        select(ballots.c.system, ballots.c.fingerprint),
-        select(ballots.c.peer, ballots.c.peer_fingerprint),
+        select(ballots.c.publication_id, ballots.c.system),
+        select(ballots.c.publication_id, ballots.c.peer),
     ).subquery('prior')
+    prior_pub = aliased(schema.Publications, name='prior_pub')
+    prior_entries = func.json_each(prior_pub.system_specs).table_valued('key', 'value')
+    prior_spec_value = (
+        select(prior_entries.c.value)
+        .where(prior_entries.c.key == prior.c.system)
+        .correlate(prior_pub, prior)
+        .scalar_subquery()
+    )
     incoming = (
-        func.json_each(fingerprints_json).table_valued('key', 'value').alias('incoming')
+        func.json_each(incoming_specs_json)
+        .table_valued('key', 'value')
+        .alias('incoming')
     )
     return (
-        select(
-            prior.c.system,
-            prior.c.fingerprint.label('recorded'),
-            incoming.c.value.label('candidate'),
-        )
+        select(literal(1))
         .select_from(prior)
+        .join(prior_pub, prior_pub.id == prior.c.publication_id)
         .join(incoming, incoming.c.key == prior.c.system)
-        .where(incoming.c.value != prior.c.fingerprint)
+        .where(
+            or_(
+                prior_spec_value.is_(None),
+                _canonical_spec_sql(prior_spec_value)
+                != _canonical_spec_sql(incoming.c.value),
+            )
+        )
     )
 
 
@@ -552,6 +621,7 @@ def stage(
             defects=json.dumps(publication.defects),
             reference=publication.reference,
             systems=json.dumps(publication.systems, ensure_ascii=False),
+            system_specs=specs_json(publication.system_specs),
             case_count=len(publication.cases),
             output_count=len(publication.outputs),
             created_at=milliseconds,
@@ -651,6 +721,7 @@ def read(database: Database, publication_id: str) -> Publication:
                 publications.defects,
                 publications.reference,
                 publications.systems,
+                publications.system_specs,
                 publications.case_count,
                 publications.output_count,
             ).where(publications.id == publication_id),
@@ -699,6 +770,7 @@ def read(database: Database, publication_id: str) -> Publication:
             defects=row.defects,
             reference=row.reference,
             systems=row.systems,
+            system_specs=row.system_specs,
             cases=tuple(
                 PublishedCase(
                     key=case.key,
@@ -774,31 +846,51 @@ def refuse_fingerprint_conflicts(
 ) -> None:
     """Refuse evidence that could pool different fingerprints under one system."""
     ballots = _ballot_outputs(publication.family).cte('ballots')
-    conflicts = _fingerprint_conflicts(ballots, _fingerprint_json(publication))
-    conflict = fetch_one(
+    prior = union_all(
+        select(ballots.c.publication_id, ballots.c.system),
+        select(ballots.c.publication_id, ballots.c.peer),
+    ).subquery('prior')
+    publications = schema.Publications
+    rows = fetch_all(
         database,
-        conflicts.order_by(
-            conflicts.selected_columns.system,
-            conflicts.selected_columns.recorded,
-        ).limit(1),
-        _FingerprintConflict,
-    )
-    if conflict is not None:
-        raise InputError(
-            f'Family `{publication.family}` has voting evidence in `{store}` for '
-            f'system `{conflict.system}` under fingerprint '
-            f'`{conflict.recorded}`. '
-            f'This publication uses `{conflict.candidate}`. Give the changed '
-            'configuration a distinct system ID and display name, update the family '
-            'and its reference as needed, then rerun, collect and prepare again. '
-            'See `docs/guide/authoring.md#systems`.'
+        select(
+            prior.c.publication_id,
+            prior.c.system,
+            publications.system_specs,
         )
-
-
-def _fingerprint_json(publication: Publication) -> str:
-    return json.dumps(
-        {output.system: output.fingerprint for output in publication.outputs}
+        .distinct()
+        .select_from(prior)
+        .join(publications, publications.id == prior.c.publication_id)
+        .order_by(prior.c.system, prior.c.publication_id),
+        _BallotSystemEvidence,
     )
+    for row in rows:
+        incoming_spec = publication.system_specs.get(row.system)
+        if incoming_spec is None:
+            continue
+        incoming_digest = pool_digest(incoming_spec)
+        recorded_spec = row.system_specs.get(row.system)
+        if recorded_spec is None:
+            raise FingerprintMismatchError(
+                f'Family `{publication.family}` has voting evidence in `{store}` for '
+                f'system `{row.system}` without a recorded generation spec. '
+                'Give the changed configuration a distinct system ID and display name, '
+                'update the family and its reference as needed, then rerun, collect '
+                'and prepare again. See `docs/guide/authoring.md#systems`.'
+            )
+        recorded_digest = pool_digest(recorded_spec)
+        if recorded_digest != incoming_digest:
+            diff = spec_diff(recorded_spec, incoming_spec)
+            detail = f' ({diff})' if diff else ''
+            raise FingerprintMismatchError(
+                f'Family `{publication.family}` has voting evidence in `{store}` for '
+                f'system `{row.system}` under fingerprint '
+                f'`{recorded_digest}`{detail}. '
+                f'This publication uses `{incoming_digest}`. Give the changed '
+                'configuration a distinct system ID and display name, update '
+                'the family and its reference as needed, then rerun, collect '
+                'and prepare again. See `docs/guide/authoring.md#systems`.'
+            )
 
 
 def activate(
@@ -850,7 +942,9 @@ def activate(
     if preserve_ballots:
         ballots = _ballot_outputs(publication.family).cte('ballots')
         conditions.append(
-            ~exists(_fingerprint_conflicts(ballots, _fingerprint_json(publication)))
+            ~exists(
+                _fingerprint_conflicts(ballots, specs_json(publication.system_specs))
+            )
         )
     active_insert = sqlite.insert(schema.Active)
     activated_id = fetch_scalar(

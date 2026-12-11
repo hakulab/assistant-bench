@@ -2,7 +2,7 @@
 
 import json
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
 from itertools import combinations, product
 from statistics import median
@@ -47,6 +47,14 @@ from assistant_bench.database import (
     insert_missing,
 )
 from assistant_bench.families import Category, Choice, Defect, FamilyName
+from assistant_bench.harnesses.identity import (
+    FingerprintMismatchError,
+    GenerationSpec,
+    pool_digest,
+    resolve_pool_digest,
+    spec_diff,
+    specs_json,
+)
 from assistant_bench.messages import InputError, error_lines
 from assistant_bench.outputs import Output
 from assistant_bench.report import (
@@ -118,6 +126,11 @@ class Cut(ArenaModel):
     output_generation: str | None = None
     """The immutable collection prepared for this publication, when known."""
 
+    system_specs: dict[str, GenerationSpec] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    """Canonical generation specs for systems observed in this cut."""
+
 
 class Snapshot(ArenaModel):
     """The self-contained cuts and closing policy of one voted round."""
@@ -140,7 +153,6 @@ class Snapshot(ArenaModel):
             raise ValueError('A snapshot requires at least one store cut.')
         cases: set[str] = set()
         outputs: set[str] = set()
-        fingerprints: dict[str, str] = {}
         first = self.policy
         names: dict[str, str] = {}
         for _, cut in cuts:
@@ -177,17 +189,14 @@ class Snapshot(ArenaModel):
                     raise ValueError(
                         'A cut output must belong to its case and system inventory.'
                     )
-            for output in _output_evidence(cut):
-                if (
-                    output.system in fingerprints
-                    and fingerprints[output.system] != output.fingerprint
-                ):
-                    raise ValueError('Store cuts disagree on a system fingerprint.')
-                fingerprints[output.system] = output.fingerprint
             if any(vote.id > cut.cutoff for vote in cut.votes):
                 raise ValueError('A cut contains a vote beyond its cutoff.')
             cases.update(case_keys)
             outputs.update(output_keys)
+        try:
+            validate_cut_fingerprints(cut for _, cut in cuts)
+        except FingerprintMismatchError as error:
+            raise ValueError(str(error)) from error
         return self
 
     @property
@@ -207,6 +216,40 @@ class Snapshot(ArenaModel):
             cuts.append(('private', self.private))
         return tuple(cuts)
 
+    def system_specs(self) -> dict[str, GenerationSpec]:
+        specs: dict[str, GenerationSpec] = {}
+        for _, cut in self.cuts():
+            specs.update(cut.system_specs)
+        return specs
+
+
+def validate_cut_fingerprints(cuts: Iterable[Cut]) -> None:
+    """Verify every cut agrees on each system's pool digest, raising unwrapped."""
+    digests: dict[str, str] = {}
+    specs: dict[str, GenerationSpec] = {}
+    for cut in cuts:
+        for output in _output_evidence(cut):
+            spec = cut.system_specs.get(output.system)
+            digest = resolve_pool_digest(spec=spec, fingerprint=output.fingerprint)
+            if digest is None:
+                continue
+            if output.system in digests and digests[output.system] != digest:
+                previous = specs.get(output.system)
+                detail = (
+                    f' ({diff})'
+                    if previous is not None
+                    and spec is not None
+                    and (diff := spec_diff(previous, spec))
+                    else ''
+                )
+                raise FingerprintMismatchError(
+                    f'Store cuts disagree on system `{output.system}` '
+                    f'fingerprint{detail}.'
+                )
+            digests[output.system] = digest
+            if spec is not None:
+                specs[output.system] = spec
+
 
 # ── Reading a Store ──
 
@@ -219,6 +262,11 @@ class _CutHeader(ArenaModel):
     defects: tuple[Defect, ...]
     cutoff: int
     excluded: int
+
+
+class _PublicationSpecs(ArenaModel):
+    id: str
+    system_specs: dict[str, GenerationSpec]
 
 
 def read_cut(
@@ -466,7 +514,33 @@ def read_cut(
         .where(selected_votes.c.exclusion.is_(None))
     )
 
-    combined = union_all(header_rows, case_rows, output_rows, vote_rows)
+    referenced_publications = union(
+        select(active_publication.c.id.label('id')),
+        select(selected_votes.c.publication_id.label('id')).where(
+            selected_votes.c.exclusion.is_(None)
+        ),
+    ).cte('referenced_publications')
+    spec_rows = (
+        select(
+            literal('spec'),
+            literal(4),
+            publications.id,
+            literal(0),
+            func.json_object(
+                'id',
+                publications.id,
+                'system_specs',
+                func.json(publications.system_specs),
+            ),
+        )
+        .select_from(publications)
+        .join(
+            referenced_publications,
+            referenced_publications.c.id == publications.id,
+        )
+    )
+
+    combined = union_all(header_rows, case_rows, output_rows, vote_rows, spec_rows)
     rows = execute(
         database,
         combined.order_by(
@@ -478,6 +552,51 @@ def read_cut(
     if not rows:
         return None
     header = _CutHeader.model_validate_json(str(rows[0]['payload_json']))
+    cases = tuple(
+        CaseFacts.model_validate_json(str(row['payload_json']))
+        for row in rows
+        if row['record_kind'] == 'case'
+    )
+    outputs = tuple(
+        OutputFacts.model_validate_json(str(row['payload_json']))
+        for row in rows
+        if row['record_kind'] == 'output'
+    )
+    votes_list = tuple(
+        Vote.model_validate_json(str(row['payload_json']))
+        for row in rows
+        if row['record_kind'] == 'vote'
+    )
+    specs_by_pub = {
+        parsed.id: parsed.system_specs
+        for row in rows
+        if row['record_kind'] == 'spec'
+        for parsed in (_PublicationSpecs.model_validate_json(str(row['payload_json'])),)
+    }
+    cut_specs: dict[str, GenerationSpec] = {}
+    evidence_outputs: list[tuple[str, OutputFacts]] = [
+        (header.id, output) for output in outputs
+    ]
+    for vote in votes_list:
+        original = vote.publication
+        if original is not None and _counts(vote, original.a, original.b):
+            evidence_outputs.append((original.id, original.a))
+            evidence_outputs.append((original.id, original.b))
+    for pub_id, output in evidence_outputs:
+        spec = specs_by_pub.get(pub_id, {}).get(output.system)
+        if spec is None:
+            raise FingerprintMismatchError(
+                f'Publication `{pub_id}` has voting evidence for system '
+                f'`{output.system}` without a recorded generation spec.'
+            )
+        previous = cut_specs.get(output.system)
+        if previous is not None and pool_digest(previous) != pool_digest(spec):
+            diff = spec_diff(previous, spec)
+            detail = f' ({diff})' if diff else ''
+            raise FingerprintMismatchError(
+                f'Store has conflicting generation specs for `{output.system}`{detail}.'
+            )
+        cut_specs.setdefault(output.system, spec)
     return Cut(
         cutoff=header.cutoff,
         excluded=header.excluded,
@@ -487,22 +606,11 @@ def read_cut(
             reference=header.reference,
             systems=header.systems,
             defects=header.defects,
-            cases=tuple(
-                CaseFacts.model_validate_json(str(row['payload_json']))
-                for row in rows
-                if row['record_kind'] == 'case'
-            ),
-            outputs=tuple(
-                OutputFacts.model_validate_json(str(row['payload_json']))
-                for row in rows
-                if row['record_kind'] == 'output'
-            ),
+            cases=cases,
+            outputs=outputs,
         ),
-        votes=tuple(
-            Vote.model_validate_json(str(row['payload_json']))
-            for row in rows
-            if row['record_kind'] == 'vote'
-        ),
+        votes=votes_list,
+        system_specs=cut_specs,
     )
 
 
@@ -760,6 +868,7 @@ class _SnapshotStore(ArenaModel):
     cutoff: int
     excluded: int
     output_generation_id: str | None
+    system_specs_json: Json[dict[str, GenerationSpec]]
 
 
 def save_snapshot(database: Database, snapshot: Snapshot) -> str:
@@ -816,6 +925,7 @@ def save_snapshot(database: Database, snapshot: Snapshot) -> str:
                 cutoff=cut.cutoff,
                 excluded=cut.excluded,
                 output_generation_id=cut.output_generation,
+                system_specs_json=specs_json(cut.system_specs),
             )
             .on_conflict_do_nothing(index_elements=[stores.snapshot_id, stores.target]),
         )
@@ -927,6 +1037,7 @@ def _read_snapshot(database: Database, identity: str, *, sealed: bool) -> Snapsh
                 store_table.cutoff,
                 store_table.excluded,
                 store_table.output_generation_id,
+                store_table.system_specs_json,
             )
             .where(store_table.snapshot_id == identity)
             .order_by(store_table.target),
@@ -987,7 +1098,9 @@ def _read_snapshot(database: Database, identity: str, *, sealed: bool) -> Snapsh
                 excluded=store.excluded,
                 votes=votes,
                 output_generation=store.output_generation_id,
+                system_specs=store.system_specs_json,
             )
+        validate_cut_fingerprints(cuts.values())
         snapshot = Snapshot(
             family=header.family,
             taken_at=header.taken_at,
@@ -1153,11 +1266,16 @@ def voting_input(
 
 
 def fingerprints(snapshot: Snapshot) -> dict[str, str]:
-    return {
-        output.system: output.fingerprint
-        for _, cut in snapshot.cuts()
-        for output in _output_evidence(cut)
-    }
+    result: dict[str, str] = {}
+    for _, cut in snapshot.cuts():
+        for output in _output_evidence(cut):
+            digest = resolve_pool_digest(
+                spec=cut.system_specs.get(output.system),
+                fingerprint=output.fingerprint,
+            )
+            if digest is not None:
+                result[output.system] = digest
+    return result
 
 
 def _output_evidence(cut: Cut) -> Iterator[OutputFacts]:

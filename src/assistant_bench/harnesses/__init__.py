@@ -4,14 +4,21 @@ Harbor records each trial's agent and environment in the job's `config.json`,
 where `harbor job resume` reads them back, so an import path never changes.
 """
 
-import hashlib
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from assistant_bench.catalog import Api, System, SystemIdentity
 from assistant_bench.harnesses import options
+from assistant_bench.harnesses.identity import (
+    IGNORED_SPEC_PATHS,
+    FingerprintMismatchError,
+    GenerationSpec,
+    pool_digest,
+    prompt_digest,
+    resolve_pool_digest,
+    spec_diff,
+)
 
 
 @dataclass(frozen=True)
@@ -74,27 +81,54 @@ HARNESSES: dict[str, Harness] = {
 }
 
 
-def fingerprint(identity: SystemIdentity) -> str:
-    """Hash of what shapes the outputs. Votes pool only within one fingerprint.
+def generation_spec(identity: SystemIdentity) -> GenerationSpec:
+    """Return the canonical behavior-shaping spec of `identity`.
 
-    It covers the generation version, the canonical catalog model, and every
-    agent kwarg but the trial labels, excluding operational details such as the
-    serving route so switching routes for the same model preserves its pool.
+    It covers the harness, canonical catalog model, generation version, and
+    every agent kwarg except trial labels, replacing raw `system_prompt` text
+    with its SHA-256 `prompt_digest`.
     """
     harness = HARNESSES[identity.harness]
-    encoded = json.dumps(
-        {
-            'harness': identity.harness,
-            'model': identity.model,
-            'options': harness.options(identity),
-            'version': identity.generation.version(harness.harbor_loop, identity.api),
-        },
-        sort_keys=True,
+    opts = dict(harness.options(identity))
+    if 'system_prompt' in opts:
+        opts['prompt_digest'] = prompt_digest(opts.pop('system_prompt'))
+    return GenerationSpec(
+        harness=identity.harness,
+        model=identity.model,
+        version=identity.generation.version(harness.harbor_loop, identity.api),
+        options=opts,
     )
-    return hashlib.sha256(encoded.encode()).hexdigest()[:16]
+
+
+def fingerprint(identity: SystemIdentity) -> str:
+    """Hash of what shapes the outputs. Votes pool by derived pool digest."""
+    return pool_digest(generation_spec(identity))
 
 
 def agent_kwargs(system: System) -> dict[str, Any]:
     """Return the harness's kwargs with the labels that collection reads."""
-    labels = {'system': system.name, 'fingerprint': fingerprint(system)}
+    spec = generation_spec(system)
+    labels: dict[str, Any] = {
+        'system': system.name,
+        'fingerprint': pool_digest(spec),
+        'spec': spec.model_dump(mode='json'),
+    }
     return labels | HARNESSES[system.harness].options(system)
+
+
+__all__ = [
+    'HARNESSES',
+    'HOST_ENVIRONMENT',
+    'IGNORED_SPEC_PATHS',
+    'INSTALLED_DOCKER_ENVIRONMENT',
+    'FingerprintMismatchError',
+    'GenerationSpec',
+    'Harness',
+    'agent_kwargs',
+    'fingerprint',
+    'generation_spec',
+    'pool_digest',
+    'prompt_digest',
+    'resolve_pool_digest',
+    'spec_diff',
+]

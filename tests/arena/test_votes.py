@@ -21,6 +21,11 @@ from assistant_bench.arena.votes import (
 )
 from assistant_bench.database import Param, Result, SQLiteDatabase
 from assistant_bench.families import Choice, Gate
+from assistant_bench.harnesses import (
+    FingerprintMismatchError,
+    identity as harness_identity,
+    pool_digest,
+)
 from assistant_bench.messages import InputError
 from assistant_bench.outputs import read_outputs, write_outputs
 from assistant_bench.paths import REPO_ROOT
@@ -30,7 +35,10 @@ from assistant_bench.state import State
 from support import (
     ARENA_NAMES,
     ARENA_SYSTEMS,
+    arena_specs,
+    fingerprinted_publication,
     make_case,
+    make_spec,
     make_trial,
     make_votes_family,
     record_vote,
@@ -67,6 +75,7 @@ def published_store(
         [make_trial(case.id, system) for case in cases for system in ARENA_SYSTEMS],
         ARENA_NAMES,
         target='production',
+        system_specs=arena_specs(),
     )
     stage_and_activate(arena_store, published, NOW - timedelta(days=1))
     return arena_store, published
@@ -165,6 +174,7 @@ class TestReadCut:
             [make_trial('replacement', system) for system in ARENA_SYSTEMS],
             ARENA_NAMES,
             target='production',
+            system_specs=arena_specs(),
         )
         publication.stage(database, changed, NOW)
         expected = votes.read_cut(database, FAMILY.name, NOW)
@@ -721,6 +731,124 @@ class TestRestore:
 
 
 class TestSnapshots:
+    @pytest.mark.parametrize(
+        ('ignored_paths', 'equivalent'),
+        [
+            (('options.effort',), True),
+            ((), False),
+        ],
+        ids=['ignored-option', 'different-option'],
+    )
+    def test_compares_ballot_fingerprints_with_active_outputs(
+        self,
+        arena_store: SQLiteDatabase,
+        private_store: SQLiteDatabase,
+        monkeypatch: pytest.MonkeyPatch,
+        ignored_paths: tuple[str, ...],
+        equivalent: bool,
+    ) -> None:
+        system = 'gpt-6-astra-high'
+        original_spec = make_spec(
+            system,
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'high',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        replacement_spec = make_spec(
+            system,
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'medium',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        original = fingerprinted_publication(system, original_spec)
+        replacement = fingerprinted_publication(system, replacement_spec)
+        stage_and_activate(arena_store, original, NOW)
+        record_vote(arena_store, original, NOW, actor='reader', age=timedelta(hours=1))
+        publication.stage(arena_store, replacement, NOW)
+        publication.activate(arena_store, replacement.id, NOW, preserve_ballots=False)
+
+        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ignored_paths)
+        if not equivalent:
+            with pytest.raises(FingerprintMismatchError, match='options.effort'):
+                votes.read_cut(arena_store, original.family, NOW)
+            return
+
+        cut = votes.read_cut(arena_store, original.family, NOW)
+        assert cut is not None
+        frozen = Snapshot(
+            family=original.family,
+            taken_at=NOW,
+            closed_at=NOW,
+            category_order=('docs',),
+            closing_revision=None,
+            production=cut,
+            private=None,
+        )
+        identity = votes.save_snapshot(private_store, frozen)
+        restored = votes.read_snapshot(private_store, identity)
+        assert votes.fingerprints(restored)[system] == pool_digest(replacement_spec)
+        assert restored.system_specs()[system] == replacement_spec
+
+    def test_cross_cut_fingerprint_mismatch_raises_unwrapped_error_with_spec_diff(
+        self,
+        arena_store: SQLiteDatabase,
+        private_store: SQLiteDatabase,
+    ) -> None:
+        system = 'gpt-6-astra-high'
+        production_spec = make_spec(
+            system,
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'high',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        private_spec = make_spec(
+            system,
+            options={
+                'api': 'openai-chat-completions',
+                'effort': 'medium',
+                'max_output_tokens': 4096,
+                'prompt_digest': None,
+            },
+        )
+        production_pub = fingerprinted_publication(system, production_spec)
+        private_pub = fingerprinted_publication(
+            system, private_spec, target='private', case_id='held'
+        )
+        stage_and_activate(arena_store, production_pub, NOW)
+        stage_and_activate(private_store, private_pub, NOW)
+        production_cut = votes.read_cut(arena_store, production_pub.family, NOW)
+        private_cut = votes.read_cut(private_store, private_pub.family, NOW)
+        assert production_cut is not None and private_cut is not None
+
+        with pytest.raises(FingerprintMismatchError, match='options.effort'):
+            votes.validate_cut_fingerprints((production_cut, private_cut))
+
+    def test_read_cut_refuses_missing_system_spec_on_historical_publication(
+        self, arena_store: SQLiteDatabase
+    ) -> None:
+        system = 'gpt-6-astra-high'
+        published = fingerprinted_publication(system, make_spec(system))
+        stage_and_activate(arena_store, published, NOW)
+        record_vote(arena_store, published, NOW, actor='reader', age=timedelta(hours=1))
+        arena_store.execute(
+            "UPDATE publications SET system_specs = '{}' WHERE id = ?",
+            [published.id],
+        )
+
+        with pytest.raises(
+            FingerprintMismatchError, match='without a recorded generation spec'
+        ):
+            votes.read_cut(arena_store, published.family, NOW)
+
     def test_persists_private_vote_facts_without_candidate_bodies(
         self, private_store: SQLiteDatabase
     ) -> None:
@@ -736,6 +864,7 @@ class TestSnapshots:
             ],
             ARENA_NAMES,
             target='private',
+            system_specs=arena_specs(),
         )
         publication.stage(private_store, published, NOW)
         publication.activate(private_store, published.id, NOW)
@@ -827,6 +956,7 @@ class TestSnapshots:
             outputs,
             ARENA_NAMES,
             target='production',
+            system_specs=arena_specs(),
         )
         publication.stage(private_store, published, NOW)
         publication.activate(private_store, published.id, NOW)
@@ -921,7 +1051,12 @@ class TestSnapshots:
             for system in ('acme-large', 'acme-small')
         ]
         replacement = publication.prepare(
-            FAMILY, changed_cases, outputs, ARENA_NAMES, target='production'
+            FAMILY,
+            changed_cases,
+            outputs,
+            ARENA_NAMES,
+            target='production',
+            system_specs=arena_specs(),
         )
         assert stage_and_activate(database, replacement, NOW)
         record_vote(
@@ -973,7 +1108,9 @@ class TestSnapshots:
             publication.case_key(changed_cases[0])
         }
         assert votes.system_names(restored)['acme-pro'] == ARENA_NAMES['acme-pro']
-        assert votes.fingerprints(restored)['acme-pro'] == 'fp-acme-pro'
+        assert votes.fingerprints(restored)['acme-pro'] == pool_digest(
+            make_spec('acme-pro')
+        )
 
     def test_keeps_shared_cases_out_of_the_independent_split_comparison(
         self, private_store: SQLiteDatabase
@@ -998,6 +1135,7 @@ class TestSnapshots:
                 ],
                 ARENA_NAMES,
                 target='private',
+                system_specs=arena_specs(),
             )
             assert stage_and_activate(private_store, published, NOW)
             for index in range(len(cases)):

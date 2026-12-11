@@ -279,7 +279,7 @@ export function fingerprintTerm(fingerprint: string | null): Term {
     definition:
       fingerprint === null
         ? 'This round recorded no fingerprint for the system.'
-        : `${fingerprint}, a hash of the route, effort, harness, and prompt the system ran with that round.`,
+        : `${fingerprint}, a hash of the model, effort, harness, and prompt the system ran with that round.`,
   };
 }
 

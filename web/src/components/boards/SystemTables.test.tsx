@@ -57,7 +57,7 @@ describe('RoundsTable', () => {
   test.each([
     [
       '2026-10-21',
-      '20261021abcdef01, a hash of the route, effort, harness, and prompt the system ran with that round.',
+      '20261021abcdef01, a hash of the model, effort, harness, and prompt the system ran with that round.',
     ],
     ['2026-10-07', 'This round recorded no fingerprint for the system.'],
   ])(

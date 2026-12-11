@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Literal, NamedTuple
 from uuid import uuid4
@@ -10,6 +10,11 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from assistant_bench.families import Family, Gate
+from assistant_bench.harnesses.identity import (
+    GenerationSpec,
+    resolve_pool_digest,
+    specs_json,
+)
 from assistant_bench.messages import InputError, count_of, error_lines, series
 from assistant_bench.scoring.checkers import Checks
 from assistant_bench.state import (
@@ -118,7 +123,12 @@ def system_fingerprints(outputs: Iterable[Output]) -> dict[str, str | None]:
     return {system: fingerprints.pop() for system, fingerprints in by_system.items()}
 
 
-def pool_conflicts(family: Family, outputs: Iterable[Output]) -> list[str]:
+def pool_conflicts(
+    family: Family,
+    outputs: Iterable[Output],
+    *,
+    specs: Mapping[str, GenerationSpec] | None = None,
+) -> list[str]:
     """Return a sentence for each sign that a system's outputs pool several models.
 
     A system and fingerprint pools several models when its outputs report more
@@ -128,7 +138,11 @@ def pool_conflicts(family: Family, outputs: Iterable[Output]) -> list[str]:
     """
     pools: defaultdict[tuple[str, str], list[Output]] = defaultdict(list)
     for output in outputs:
-        pools[output.system, output.fingerprint or ''].append(output)
+        digest = resolve_pool_digest(
+            spec=specs.get(output.system) if specs is not None else None,
+            fingerprint=output.fingerprint,
+        )
+        pools[output.system, digest or ''].append(output)
 
     conflicts: list[str] = []
     for (system, _), pool in sorted(pools.items()):
@@ -168,8 +182,13 @@ def pool_conflicts(family: Family, outputs: Iterable[Output]) -> list[str]:
     return conflicts
 
 
-def refuse_pool_conflicts(family: Family, outputs: Iterable[Output]) -> None:
-    conflicts = pool_conflicts(family, outputs)
+def refuse_pool_conflicts(
+    family: Family,
+    outputs: Iterable[Output],
+    *,
+    specs: Mapping[str, GenerationSpec] | None = None,
+) -> None:
+    conflicts = pool_conflicts(family, outputs, specs=specs)
     if conflicts:
         raise InputError(
             '\n'.join(
@@ -234,6 +253,7 @@ def read_outputs(
 
 
 _SYSTEM_NAMES = TypeAdapter(dict[str, str])
+_SYSTEM_SPECS = TypeAdapter(dict[str, GenerationSpec])
 
 
 def collection_system_names(collection: Collection) -> dict[str, str]:
@@ -249,6 +269,14 @@ def collection_system_names(collection: Collection) -> dict[str, str]:
         raise InputError(error_lines(error, 'Collection system names')) from error
 
 
+def collection_system_specs(collection: Collection) -> dict[str, GenerationSpec]:
+    """Decode the frozen generation specs recorded on a sealed collection."""
+    try:
+        return _SYSTEM_SPECS.validate_json(collection.system_specs_json)
+    except ValidationError as error:
+        raise InputError(error_lines(error, 'Collection system specs')) from error
+
+
 def write_outputs(
     family: str,
     outputs: list[Output],
@@ -258,6 +286,7 @@ def write_outputs(
     code_revision: str,
     case_revision: str,
     system_names: dict[str, str],
+    system_specs: Mapping[str, GenerationSpec] | None = None,
 ) -> str:
     values = [output.model_dump_json() for output in outputs]
     generation = str(uuid4())
@@ -273,6 +302,7 @@ def write_outputs(
             system_names_json=json.dumps(
                 system_names, ensure_ascii=False, sort_keys=True
             ),
+            system_specs_json=specs_json(system_specs),
         )
     )
     state.stage_outputs(generation, list(enumerate(values)))

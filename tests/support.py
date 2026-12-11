@@ -81,7 +81,7 @@ from assistant_bench.families import (
 )
 from assistant_bench.generation import Generation
 from assistant_bench.git import git_environment
-from assistant_bench.harnesses import fingerprint
+from assistant_bench.harnesses import GenerationSpec, fingerprint, pool_digest
 from assistant_bench.harnesses.accounting import (
     TrialAccounting,
     bind_trial,
@@ -95,6 +95,7 @@ from assistant_bench.harnesses.endpoint import (
     KEY_FILE_VAR,
 )
 from assistant_bench.harnesses.generate import OUTPUT_FILE
+from assistant_bench.harnesses.identity import SpecValue
 from assistant_bench.jobs import PluginSpec, runnable_systems
 from assistant_bench.outputs import Output
 from assistant_bench.paths import FAMILIES_DIR, data_dir
@@ -1205,6 +1206,61 @@ ARENA_SYSTEMS = ('acme-large', 'acme-small', 'acme-pro')
 ARENA_NAMES = {system: system.replace('-', ' ').title() for system in ARENA_SYSTEMS}
 
 
+def make_spec(
+    system: str = 'acme-large',
+    *,
+    harness: str = 'generate',
+    model: str | None = None,
+    version: str = '1',
+    options: dict[str, SpecValue] | None = None,
+) -> GenerationSpec:
+    """Return a deterministic generation spec for synthetic arena tests."""
+    return GenerationSpec(
+        harness=harness,
+        model=model or system,
+        version=version,
+        options=options
+        if options is not None
+        else {
+            'api': 'openai-chat-completions',
+            'effort': 'high',
+            'max_output_tokens': 4096,
+            'prompt_digest': None,
+        },
+    )
+
+
+def arena_specs(
+    systems: Iterable[str] = ARENA_SYSTEMS,
+) -> dict[str, GenerationSpec]:
+    return {system: make_spec(system) for system in systems}
+
+
+def fingerprinted_publication(
+    system: str,
+    spec: GenerationSpec | None = None,
+    *,
+    family: str = 'writing-fixture',
+    target: publication.VotingTarget = 'production',
+    case_id: str = 'first',
+) -> Publication:
+    """Prepare a synthetic case with a recorded system spec."""
+    reference = ARENA_SYSTEMS[0]
+    system_spec = spec if spec is not None else make_spec(system)
+    specs = {reference: make_spec(reference), system: system_spec}
+    return publication.prepare(
+        with_settings(make_votes_family(family), systems=[reference, system]),
+        [make_case(case_id, 'held-out' if target == 'private' else 'public')],
+        [
+            make_trial(case_id, reference),
+            make_trial(case_id, system, fingerprint=pool_digest(system_spec)),
+        ],
+        {reference: ARENA_NAMES[reference], system: system},
+        target=target,
+        system_specs=specs,
+    )
+
+
 def stage_and_activate(
     database: Database,
     published: Publication,
@@ -1283,7 +1339,7 @@ def make_trial(
             'system': system,
             'job': 'job-1',
             'trial': f'{case}__{system}',
-            'fingerprint': f'fp-{system}',
+            'fingerprint': pool_digest(make_spec(system)),
             'text': f'{system} on {case}',
             'gate_failures': [] if gates is None else gates,
         }

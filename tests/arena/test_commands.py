@@ -13,6 +13,7 @@ from assistant_bench.families import (
     load_cases,
     load_family,
 )
+from assistant_bench.harnesses import pool_digest
 from assistant_bench.outputs import Output, write_outputs
 from assistant_bench.runtime import RunContext
 from assistant_bench.state import State
@@ -21,6 +22,7 @@ from support import (
     arena_database,
     commit_all,
     git,
+    make_spec,
     make_system,
     make_trial,
     new_repository,
@@ -58,12 +60,13 @@ def prepare_target(
     *,
     fingerprint_prefix: str = 'fp',
 ) -> publication.Publication:
+    specs = {name: make_spec(name, version=fingerprint_prefix) for name in SYSTEMS}
     outputs = [
         make_trial(
             case,
             system,
             finish_reason='stop',
-            fingerprint=f'{fingerprint_prefix}-{system}',
+            fingerprint=pool_digest(specs[system]),
         )
         for case in CATEGORIES
         for system in SYSTEMS
@@ -77,6 +80,7 @@ def prepare_target(
         outputs,
         {name: system.display_name for name, system in SYSTEMS.items()},
         target=target,
+        system_specs=specs,
     )
     publication.stage(database, draft, NOW)
     state = State(database)
@@ -88,6 +92,7 @@ def prepare_target(
         code_revision='a' * 40,
         case_revision='b' * 40,
         system_names={name: system.display_name for name, system in SYSTEMS.items()},
+        system_specs=specs,
     )
     publication.record_preparation(
         database,
@@ -220,6 +225,7 @@ def collect(
         code_revision=context.code_revision,
         case_revision=case_revision or context.case_revision,
         system_names={name: system.display_name for name, system in SYSTEMS.items()},
+        system_specs={name: make_spec(name) for name in SYSTEMS},
     )
 
 
