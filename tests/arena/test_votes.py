@@ -890,7 +890,7 @@ class TestSnapshots:
         assert 'Private candidate marker' not in restored.model_dump_json()
         assert len(votes.voting_input(restored, {}).ordinary) == 1
 
-    def test_preserves_the_sealed_identity_of_legacy_facts(
+    def test_preserves_the_sealed_identity_of_snapshot_facts(
         self, private_store: SQLiteDatabase
     ) -> None:
         a, b = fact('a', 'c', 'acme-large'), fact('b', 'c', 'acme-small')
@@ -899,7 +899,7 @@ class TestSnapshots:
         identity = votes.save_snapshot(private_store, saved)
 
         assert identity == (
-            '02c23ad6f7cae8ae600875ed22d61b68c1a60d68585e12759e2b61bee828cad6'
+            '44ee9a280600b2440dbacf72005148224c041772ce7b316a587bffcc2f132a3b'
         )
         assert votes.read_snapshot(private_store, identity) == saved
 
@@ -1160,19 +1160,16 @@ class TestSnapshots:
         identity = votes.save_snapshot(private_store, frozen)
         restored = votes.read_snapshot(private_store, identity)
         analysis = votes.voting_input(restored, {})
-        results = report.votes_results(analysis, net=False)
+        results = report.votes_results(analysis)
 
         assert results.votes == 4
-        assert results.public_held_out is not None
-        assert results.public_held_out.public_cases == 1
-        assert results.public_held_out.held_out_cases == 1
         assert {
-            (row.comparison.case, row.split)
+            (row.comparison.case, row.category)
             for row in analysis.ordinary
-            if row.split is not None
+            if row.category is not None
         } == {
-            (publication.case_key(shared), 'public'),
-            (publication.case_key(old_public), 'public'),
+            (publication.case_key(shared), 'docs'),
+            (publication.case_key(old_public), 'docs'),
         }
 
     def test_keeps_interrupted_rows_unreadable_until_complete_resumption(
@@ -1356,8 +1353,11 @@ class TestVotingInput:
 
         analysis = votes.voting_input(merged, {})
 
-        assert analysis.systems == ('acme-large', 'acme-small', 'acme-pro')
-        assert list(votes.system_names(merged)) == list(analysis.systems)
+        assert list(votes.system_names(merged)) == [
+            'acme-large',
+            'acme-small',
+            'acme-pro',
+        ]
         assert {row.comparison.right for row in analysis.ordinary} == {
             'acme-small',
             'acme-pro',
@@ -1403,14 +1403,11 @@ class TestVotingInput:
         assert sum(row.comparison.weight for row in analysis.ordinary) == pytest.approx(
             102
         )
-        assert report.votes_results(analysis, net=False).effective_votes == (
-            pytest.approx(101)
-        )
+        assert report.votes_results(analysis).effective_votes == pytest.approx(102)
         assert analysis.dropped == 1
         assert analysis.cutoffs == Cutoffs(
             production=Cutoff(id=101, votes=101), private=Cutoff(id=2, votes=2)
         )
-        assert dict(analysis.splits) == {'public': 'public', 'held': 'held-out'}
 
     def test_deduplicated_cross_store_receipts_do_not_inflate_dropped_votes(
         self,

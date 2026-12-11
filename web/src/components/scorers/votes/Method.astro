@@ -6,7 +6,7 @@ import { Glossary, type GlossaryEntry } from '@/components/site/Glossary';
 import { MethodStrip } from '@/components/site/Method';
 import { Part } from '@/components/site/PageParts';
 import { legendMarks, type ForestRow } from '@/lib/forest';
-import { gates, inferenceNote, terms } from '@/lib/glossary';
+import { gates, terms } from '@/lib/glossary';
 import { NET_DOMAIN } from '@/lib/ranking';
 
 const id = (part: keyof typeof votesParts) => partId('votes', part);
@@ -34,13 +34,13 @@ const rows: ForestRow[] = [
 const columns: GlossaryEntry[] = [
   terms.rank,
   { ...terms.preliminary, status: 'preliminary' },
-  terms.unrankedNet,
+  terms.unranked,
   terms.votes,
   terms.bothBad,
   terms.gateFailures,
   terms.costLatency,
 ];
-const diagnostics = [terms.splitHalf, terms.leftOut, terms.lengthBias];
+const diagnostics = [terms.leftOut];
 ---
 
 <MethodStrip of="votes" links={{ gates: `#${id('gates')}`, scores: `#${id('scores')}` }} />
@@ -63,7 +63,6 @@ const diagnostics = [terms.splitHalf, terms.leftOut, terms.lengthBias];
   <p>
     Bradley-Terry estimates the preference between systems. A separate fit adjusts the chance of
     both bad for the opponent. Categories refit their own comparisons with the same reference.
-    Archived Elo rounds display the method and voter cap they used.
   </p>
 </Part>
 
@@ -76,7 +75,7 @@ const diagnostics = [terms.splitHalf, terms.leftOut, terms.lengthBias];
       rows={rows}
     />
     <figcaption class="flex flex-col gap-2">
-      <ForestLegend marks={legendMarks(rows, NET_DOMAIN)} />
+      <ForestLegend marks={legendMarks(rows)} />
     </figcaption>
   </figure>
   <Glossary heading="Column" entries={columns} />
@@ -91,7 +90,6 @@ const diagnostics = [terms.splitHalf, terms.leftOut, terms.lengthBias];
     Net scores are preliminary point estimates. Systems stay unranked until their comparisons
     support an estimate against the reference.
   </p>
-  <p>Archived Elo intervals treat one case as one draw. {inferenceNote}</p>
 </Part>
 
 <Part id={id('summary')} title={votesParts.summary}>

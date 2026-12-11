@@ -4,7 +4,6 @@ import { categories } from '@/lib/categories';
 import { checkRules } from '@/lib/check-rules';
 import { defects } from '@/lib/defects';
 import { FAMILY_NAME_MAX_LENGTH, familyNamePattern } from '@/lib/family-name';
-import { isNetMethod } from '@/lib/ranking';
 
 // ── Shared ──
 
@@ -45,12 +44,9 @@ const decision = z.strictObject({ leader: z.string(), tied: z.array(z.string()) 
 
 // ── Votes Results ──
 
-const scoreInterval = z.strictObject({ lower: z.number(), upper: z.number() });
-
 const standing = z.strictObject({
   system: z.string(),
-  score: z.number(),
-  interval: scoreInterval.nullable(),
+  score: z.number().min(-1).max(1),
   rank: z.int(),
   votes: z.int().nonnegative(),
   decisive_votes: z.int().nonnegative(),
@@ -77,7 +73,7 @@ const headToHead = z.strictObject({
 
 const categoryStanding = z.strictObject({
   system: z.string(),
-  score: z.number(),
+  score: z.number().min(-1).max(1),
   votes: z.int().nonnegative(),
 });
 
@@ -89,35 +85,15 @@ const categoryBoard = z.strictObject({
   unranked: z.array(z.string()),
 });
 
-const eloMethod = z.strictObject({
+const expectedNetMethod = z.strictObject({
+  kind: z.literal('expected_net'),
   l2_penalty: z.number().positive(),
-  points_per_logit: z.number().positive(),
-  anchor_score: z.number(),
-  actor_cap: z.int().positive(),
-  interval_level: z.number().gt(0).lt(1),
 });
-
-const votesMethod = z.union([
-  eloMethod,
-  z.strictObject({ kind: z.literal('expected_net'), l2_penalty: z.number().positive() }),
-]);
-
-const votesRules = z.strictObject({
-  preliminary_half_width: z.number().positive(),
-});
-
-const cutoff = z.strictObject({ id: z.int().nonnegative(), votes: z.int().nonnegative() });
-const cutoffs = z
-  .strictObject({ production: cutoff.nullable(), private: cutoff.nullable() })
-  .refine((value) => value.production !== null || value.private !== null);
 
 const votesResults = z.strictObject({
   scorer: z.literal('votes'),
-  method: votesMethod,
-  rules: votesRules.nullish(),
-  cutoffs: cutoffs.nullish(),
+  method: expectedNetMethod,
   reference: z.string(),
-  anchor: z.string(),
   cases: z.int().nonnegative(),
   votes: z.int().nonnegative(),
   effective_votes: z.number().nonnegative(),
@@ -125,33 +101,8 @@ const votesResults = z.strictObject({
   voters: z.int(),
   standings: z.array(standing),
   unranked: z.array(z.string()),
-  decision: decision.nullable(),
   head_to_head: z.array(headToHead),
   categories: z.array(categoryBoard),
-  length: z.number().nullable(),
-  split_half_tau: z.number().nullable(),
-  public_held_out: z
-    .strictObject({
-      public_cases: z.int().nonnegative(),
-      held_out_cases: z.int().nonnegative(),
-      unavailable: z
-        .enum([
-          'insufficient_cases',
-          'no_common_field',
-          'disconnected_field',
-          'unidentifiable_field',
-          'separated_fit',
-        ])
-        .nullable(),
-      scores: z.array(
-        z.strictObject({
-          system: z.string(),
-          difference: z.number(),
-          interval: scoreInterval,
-        }),
-      ),
-    })
-    .nullish(),
 });
 
 // ── Tests Results ──
@@ -184,6 +135,8 @@ const testsResults = z.strictObject({
 });
 
 // ── Checkers Results ──
+
+const scoreInterval = z.strictObject({ lower: z.number(), upper: z.number() });
 
 const checkRule = z.enum(checkRules);
 
@@ -274,55 +227,9 @@ export const reportSchema = z
 
     if (results.scorer === 'votes') {
       referenced.add(results.reference);
-      referenced.add(results.anchor);
-      results.public_held_out?.scores.forEach(({ system }) => referenced.add(system));
 
       if (results.standings.some((row) => row.cost_gap !== null && row.mean_cost_usd !== null)) {
         reject('A cost gap is present only without a mean cost');
-      }
-
-      if (isNetMethod(results.method)) {
-        if (results.anchor !== results.reference) {
-          reject('Net scores require the configured reference');
-        }
-        if (
-          results.rules ||
-          results.cutoffs ||
-          results.public_held_out ||
-          results.length !== null ||
-          results.split_half_tau !== null
-        ) {
-          reject('Net scores cannot include Elo rules, cutoffs, or diagnostics');
-        }
-        const points = [
-          ...results.standings,
-          ...results.categories.flatMap((board) => board.standings),
-        ];
-        if (
-          results.decision !== null ||
-          results.standings.some(({ interval }) => interval !== null) ||
-          points.some(({ score }) => score < -1 || score > 1)
-        ) {
-          reject('Net scores require point estimates from -1 to 1');
-        }
-      } else {
-        if (!standing.has(results.anchor)) {
-          reject('The anchor must have an overall standing');
-        }
-        if (
-          !results.rules ||
-          !results.cutoffs ||
-          !results.public_held_out ||
-          results.standings.some(
-            ({ interval }) => (interval === null) !== (results.decision === null),
-          )
-        ) {
-          reject('Elo rounds require rules and a decision when all intervals are present');
-        }
-      }
-
-      if (results.decision !== null) {
-        validateDecision(results.decision);
       }
 
       results.head_to_head.forEach(({ system, opponent }) => {
@@ -399,9 +306,7 @@ export const reportSchema = z
 export type PublicSystem = z.infer<typeof publicSystem>;
 export type Decision = z.infer<typeof decision>;
 export type ScoreInterval = z.infer<typeof scoreInterval>;
-export type VotesMethod = z.infer<typeof votesMethod>;
-export type VotesRules = z.infer<typeof votesRules>;
-export type Cutoffs = z.infer<typeof cutoffs>;
+export type ExpectedNetMethod = z.infer<typeof expectedNetMethod>;
 export type Distribution = z.infer<typeof distribution>;
 export type Standing = z.infer<typeof standing>;
 export type HeadToHead = z.infer<typeof headToHead>;

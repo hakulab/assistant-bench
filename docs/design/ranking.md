@@ -14,12 +14,6 @@ The relative Bradley–Terry fit counts ordinary ties as half a win and excludes
 
 A system needs a preference path to the reference and an identifiable joint rejection estimate for that matchup. Observed pairs must span the target contrast. With zero observed joint rejections, identified matchups use a rejection probability of zero. All published points are preliminary. The combined estimate has no case-level interval or leader decision.
 
-## Archived Elo
-
-Archived rounds use a Bradley–Terry score on an Elo scale. They treat ordinary ties and both-bad outcomes as half a win, cap the total vote weight per voter, and fix the anchor at the score recorded in the report. The anchor may differ from the configured reference when the reference lacked qualifying comparisons.
-
-Archived intervals treat each case as one draw and describe new cases judged by the same voters. The archived metadata records the preliminary threshold and interval level. Reports may also show agreement across vote halves, length association, and differences between public and held-out cases.
-
 ## Test Pass Rates
 
 Cost, token and latency aggregates cover error-free outputs and remain unknown unless every output in that group reports the metric, as [Reports](reports.md#results) describes.

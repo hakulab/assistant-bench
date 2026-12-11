@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 
 import { ForestPlot } from '@/components/charts/ForestPlot';
-import { legendMarks, sharedDomain, type LegendMark } from '@/lib/forest';
+import { legendMarks, type LegendMark } from '@/lib/forest';
 import { formatCountOf } from '@/lib/format';
 import { categoryTerms } from '@/lib/glossary';
+import { NET_DOMAIN } from '@/lib/ranking';
 import type { CategoryBoard } from '@/lib/report';
 import { systemName, type SystemNames } from '@/lib/systems';
 
@@ -12,16 +13,11 @@ interface CategoryForestsProps {
   /** Systems from top to bottom, in the leaderboard's order. */
   systems: string[];
   names: SystemNames;
-  anchorScore?: number;
   domain?: [number, number];
 }
 
 /** Returns the marks the category forests draw, for their legend. */
-export function categoryMarks(
-  categories: CategoryBoard[],
-  anchorScore?: number,
-  domain = sharedDomain(categories.map((board) => board.standings)),
-): LegendMark[] {
+export function categoryMarks(categories: CategoryBoard[]): LegendMark[] {
   const rows = categories.flatMap((board) =>
     board.standings.map((refit) => ({
       system: refit.system,
@@ -30,7 +26,7 @@ export function categoryMarks(
       preliminary: true,
     })),
   );
-  return legendMarks(rows, domain, anchorScore);
+  return legendMarks(rows);
 }
 
 /** One forest plot per category, on an axis every category shares. */
@@ -38,13 +34,8 @@ export function CategoryForests({
   categories,
   systems,
   names,
-  anchorScore,
-  domain: fixedDomain,
+  domain = NET_DOMAIN,
 }: CategoryForestsProps) {
-  const domain = useMemo(
-    () => fixedDomain ?? sharedDomain(categories.map((board) => board.standings)),
-    [categories, fixedDomain],
-  );
   const labels = useMemo(
     () => systems.map((system) => systemName(names, system)),
     [systems, names],
@@ -66,7 +57,6 @@ export function CategoryForests({
             labels={labels}
             unranked={board.unranked.map((system) => systemName(names, system))}
             domain={domain}
-            anchorScore={anchorScore}
           />
         </figure>
       ))}

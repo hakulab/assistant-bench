@@ -178,9 +178,7 @@ class TestPrepare:
             ),
             {'production': outputs},
         )
-        assert [(row.length_a, row.length_b) for row in analysis.ordinary] == [
-            (None, None)
-        ]
+        assert len(analysis.ordinary) == 1
 
     @pytest.mark.parametrize(
         'fenced', [False, True], ids=['ineligible', 'uncollected-fence']

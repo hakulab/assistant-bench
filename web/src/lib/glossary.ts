@@ -1,8 +1,5 @@
 import type { Category } from '@/lib/categories';
 import type { Defect } from '@/lib/defects';
-import { formatCount, formatScore } from '@/lib/format';
-import { isNetMethod } from '@/lib/ranking';
-import type { VotesMethod, VotesRules } from '@/lib/report';
 
 /** A term as the boards label it, with what it means. */
 export interface Term {
@@ -10,39 +7,25 @@ export interface Term {
   definition: string;
 }
 
-export const inferenceNote =
-  "Each score's interval covers new cases like the round's, judged by the same voters, and does not extend to new voters.";
-
 /** The board terms, shared by the boards' labels, their definitions on tap, and the methodology. */
 export const terms = {
   rank: {
     term: 'Rank',
     definition: 'The order of fitted point scores within this round. Equal scores share a rank.',
   },
-  anchor: {
-    term: 'Anchor',
-    definition:
-      "The system every score is relative to: the family's reference, or the most-voted system when a round cannot rank it.",
+  reference: {
+    term: 'Reference',
+    definition: 'Every score estimates the result against this system.',
   },
   preliminary: {
     term: 'Preliminary',
-    definition:
-      "A score whose interval is wider than the round's recorded threshold, or that has no interval.",
-  },
-  scoreInterval: {
-    term: 'Score interval',
-    definition:
-      "The range of scores that new cases like the round's support at the recorded level, measured against the field's average. The note below the board tests the gaps between systems.",
+    definition: 'A point estimate without a case-level uncertainty interval.',
   },
   decisive: {
     term: 'Decisive',
     definition: 'Votes with a winner, leaving out ties and both-bad votes.',
   },
   unranked: {
-    term: 'Unranked',
-    definition: 'Listed below the table, unscored, until comparisons connect it to the anchor.',
-  },
-  unrankedNet: {
     term: 'Unranked',
     definition: 'The available comparisons cannot support a score against the reference.',
   },
@@ -70,24 +53,9 @@ export const terms = {
     definition:
       "The mean cost of a solution at list prices and the median time of the agent's whole run on a task.",
   },
-  splitHalf: {
-    term: 'Split-half τ',
-    definition:
-      "Kendall's τ between the orders fit to odd and to even votes, where 1 means the same order.",
-  },
   leftOut: {
     term: 'Left out of the fit',
     definition: 'Votes omitted by a moderator or by the rules for this round.',
-  },
-  lengthBias: {
-    term: 'Length bias',
-    definition:
-      "How far the rater's votes lean toward the longer or the shorter output, in score points per standard deviation of the pair's relative length difference.",
-  },
-  diffLengthBias: {
-    term: 'Diff length bias',
-    definition:
-      "How far the rater's votes lean toward the longer or the shorter diff, in score points per standard deviation of the pair's relative length difference.",
   },
   passRate: {
     term: 'Pass rate',
@@ -212,57 +180,6 @@ export const categoryTerms: Record<Category, Term> = {
     definition: "A minimal case that checks the bench's own generation and collection.",
   },
 };
-
-export function anchorTerm(method: VotesMethod): Term {
-  if (isNetMethod(method)) {
-    return {
-      term: 'Reference',
-      definition: 'Every score estimates the result against this system.',
-    };
-  }
-
-  return {
-    ...terms.anchor,
-    definition: `${terms.anchor.definition} Its recorded score is ${formatScore(method.anchor_score)}.`,
-  };
-}
-
-/** The round's weighted vote total, naming the cap its method recorded. */
-export function effectiveVotesTerm(method: VotesMethod): Term {
-  if (isNetMethod(method)) {
-    return { term: 'Effective votes', definition: 'Each eligible recorded vote counts once.' };
-  }
-
-  return {
-    term: 'Effective votes',
-    definition: `Votes after weighting, where a voter with more than ${formatCount(method.actor_cap)} votes shares a weight of ${formatCount(method.actor_cap)} across them. Scores, win rates and both-bad rates use these weights, while vote counts stay raw.`,
-  };
-}
-
-export function preliminaryTerm(rules?: VotesRules | null): Term {
-  return {
-    ...terms.preliminary,
-    definition: !rules
-      ? 'A point estimate without a case-level uncertainty interval.'
-      : `A score interval wider than ±${formatScore(rules.preliminary_half_width)} points, or no interval.`,
-  };
-}
-
-/** The anchor's definition in a round that cannot rank the reference, naming both systems. */
-export function fallbackAnchor(
-  anchorName: string,
-  referenceName: string,
-  method: VotesMethod,
-): Term {
-  if (isNetMethod(method)) {
-    return anchorTerm(method);
-  }
-
-  return {
-    ...terms.anchor,
-    definition: `The most-voted system, ${anchorName}, fixed at ${formatScore(method.anchor_score)} in place of the reference ${referenceName}, which that round could not rank.`,
-  };
-}
 
 /** pass^k for a tests round that runs `k` trials of each task, or for any `k`. */
 export function passHatKTerm(k: number | 'k'): Term {

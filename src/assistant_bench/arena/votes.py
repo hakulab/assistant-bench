@@ -142,9 +142,7 @@ class Snapshot(ArenaModel):
     closing_revision: str | None
     production: Cut | None
     private: Cut | None
-    method: Literal['expected_net'] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    method: Literal['expected_net'] = 'expected_net'
 
     @model_validator(mode='after')
     def validate_cuts(self) -> Snapshot:
@@ -850,7 +848,7 @@ class _SnapshotHeader(ArenaModel):
     closed_at: AwareDatetime
     category_order_json: Json[tuple[Category, ...]]
     closing_revision: str | None
-    method: Literal['expected_net'] | None = None
+    method: Literal['expected_net']
     expected_store_count: int
     expected_case_count: int
     expected_output_count: int
@@ -1200,8 +1198,6 @@ def voting_input(
             choice=vote.choice,
             defects_a=tuple(sorted(vote.defects.a)),
             defects_b=tuple(sorted(vote.defects.b)),
-            length_a=a.length,
-            length_b=b.length,
             comparison=ranking.Comparison(
                 vote.a_system,
                 vote.b_system,
@@ -1212,9 +1208,8 @@ def voting_input(
             category=None
             if vote.publication is None
             else vote.publication.case.category,
-            split=None if vote.publication is None else vote.publication.case.split,
         )
-        for vote, actor, a, b, _ in counted
+        for vote, actor, _, _, _ in counted
     )
 
     policy = snapshot.policy
@@ -1243,7 +1238,6 @@ def voting_input(
     return AnalysisInput(
         family=snapshot.family,
         reference=policy.reference,
-        systems=tuple(system_names(snapshot)),
         defects=tuple(defects),
         cutoffs=Cutoffs(
             production=None
@@ -1261,7 +1255,6 @@ def voting_input(
         settlements=_settlements(outputs),
         outputs=tuple(_measurement(row, measured.get(row.key)) for row in outputs),
         dropped=sum(cut.excluded for _, cut in cuts) + ineligible,
-        splits=tuple((case.key, case.split) for case in cases),
     )
 
 

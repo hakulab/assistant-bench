@@ -20,48 +20,29 @@ import { Hint } from '@/components/site/Term';
 import {
   Table,
   TableBody,
-  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
 import type { Category } from '@/lib/categories';
-import { decisionNote } from '@/lib/decision';
 import { unplacedText } from '@/lib/forest';
 import {
   formatCost,
   formatCount,
   formatCountOf,
-  formatLengthBias,
   formatScore,
   formatSeconds,
-  formatTau,
   MISSING,
 } from '@/lib/format';
-import {
-  categoryTerms,
-  effectiveVotesTerm,
-  fallbackAnchor,
-  preliminaryTerm,
-  anchorTerm as recordedAnchor,
-  terms,
-  type Term,
-} from '@/lib/glossary';
+import { categoryTerms, terms } from '@/lib/glossary';
 import { roundMethod, type BoardLabels } from '@/lib/method';
 import { systemPagePath } from '@/lib/paths';
-import {
-  displayVoteScores,
-  fixedAnchor,
-  isNetMethod,
-  isPreliminary,
-  NET_DOMAIN,
-} from '@/lib/ranking';
+import { displayVoteScores, NET_DOMAIN } from '@/lib/ranking';
 import type {
   CategoryBoard,
   CategoryStanding,
   CostGap,
-  ScoreInterval,
   Standing,
   VotesResults,
 } from '@/lib/report';
@@ -84,40 +65,30 @@ interface VotesBoardProps {
   labels: BoardLabels;
 }
 
-const waldTest = { figure: 'score', test: 'a case-clustered Wald test' };
-
-const categoryNote =
-  'A category holds too few cases for a score interval, so its scores are points only and drawn as preliminary.';
-
 function leaderboardRows(
   base: string,
   results: VotesResults,
   category: Category | null,
   names: SystemNames,
 ): LeaderboardRow[] {
-  const row = (
-    fit: CategoryStanding,
-    standing: Standing | undefined,
-    interval: ScoreInterval | null,
-  ): LeaderboardRow => ({
+  const row = (fit: CategoryStanding, standing: Standing | undefined): LeaderboardRow => ({
     system: fit.system,
     name: systemName(names, fit.system),
     href: standing ? systemPagePath(base, fit.system) : undefined,
     standing,
     score: fit.score,
-    interval,
     votes: fit.votes,
-    preliminary: isPreliminary(interval, results.rules),
+    preliminary: true,
   });
 
   if (category === null) {
-    return results.standings.map((standing) => row(standing, standing, standing.interval));
+    return results.standings.map((standing) => row(standing, standing));
   }
 
   const standings = new Map(results.standings.map((standing) => [standing.system, standing]));
   const board = results.categories.find((item) => item.category === category);
 
-  return (board?.standings ?? []).map((refit) => row(refit, standings.get(refit.system), null));
+  return (board?.standings ?? []).map((refit) => row(refit, standings.get(refit.system)));
 }
 
 /** The family board's systems by score, then the systems only some category board ranks. */
@@ -138,18 +109,8 @@ function scatterPoints(rows: LeaderboardRow[], x: (standing: Standing) => number
   });
 }
 
-function RoundSummary({
-  round,
-  names,
-  lengthBias,
-}: {
-  round: VotesReport;
-  names: SystemNames;
-  lengthBias: Term;
-}) {
+function RoundSummary({ round }: { round: VotesReport }) {
   const { results } = round;
-  const { length } = results;
-  const net = isNetMethod(results.method);
 
   return (
     <div className="flex flex-col gap-3">
@@ -158,7 +119,7 @@ function RoundSummary({
           label={terms.votes.term}
           detail={
             <>
-              from {formatCountOf(results.voters, 'voter')} {net ? '·' : 'on'}{' '}
+              from {formatCountOf(results.voters, 'voter')} ·{' '}
               <span className="whitespace-nowrap">{formatCountOf(results.cases, 'case')}</span>
               {results.dropped_votes > 0 && (
                 <>
@@ -170,74 +131,13 @@ function RoundSummary({
         >
           {formatCount(results.votes)}
         </Stat>
-        {!net && (
-          <>
-            <Stat label={<Hint term={effectiveVotesTerm(results.method)} />}>
-              {formatScore(results.effective_votes)}
-            </Stat>
-            <Stat label={<Hint term={terms.splitHalf} />}>{formatTau(results.split_half_tau)}</Stat>
-          </>
-        )}
-        {length !== null && (
-          <Stat label={<Hint term={lengthBias} />}>{formatLengthBias(length)}</Stat>
-        )}
       </dl>
       <p className={note}>
         As of{' '}
         <time dateTime={round.closed_at}>{closedTime.format(new Date(round.closed_at))} UTC</time>.
       </p>
-      {results.public_held_out && (
-        <Disclosure summary="Public and held-out comparison">
-          <div className="flex flex-col gap-3">
-            <p className={`${note} text-pretty`}>
-              Scores compare public and held-out cases after centering each split on the common
-              system field&apos;s mean. Private cases are excluded. This diagnostic cannot establish
-              training contamination.
-            </p>
-            <p className={`${note} text-pretty`}>
-              {results.public_held_out.unavailable === 'no_common_field'
-                ? 'Available cases: '
-                : 'Cases in the common field: '}
-              {formatCountOf(results.public_held_out.public_cases, 'public case')},{' '}
-              {formatCountOf(results.public_held_out.held_out_cases, 'held-out case')}.
-              {results.public_held_out.unavailable === 'insufficient_cases'
-                ? ' At least 30 independent cases per split are required.'
-                : results.public_held_out.unavailable !== null
-                  ? ' Comparable estimates are unavailable because the common system field lacks an identifiable connected fit with non-separated outcomes.'
-                  : ' Intervals use independent case clusters at the recorded interval level.'}
-            </p>
-            {results.public_held_out.scores.length > 0 && (
-              <Table>
-                <TableCaption>Public minus held-out score points.</TableCaption>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead scope="col">System</TableHead>
-                    <TableHead scope="col" numeric>
-                      Difference
-                    </TableHead>
-                    <TableHead scope="col" numeric>
-                      Interval
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {results.public_held_out.scores.map((row) => (
-                    <TableRow key={row.system}>
-                      <TableCell>{systemName(names, row.system)}</TableCell>
-                      <TableCell numeric>{formatScore(row.difference)}</TableCell>
-                      <TableCell numeric>
-                        {formatScore(row.interval.lower)} to {formatScore(row.interval.upper)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </div>
-        </Disclosure>
-      )}
       <Disclosure summary="Round settings">
-        <p className={note}>{roundMethod(results.method, results.rules)}</p>
+        <p className={note}>{roundMethod(results.method)}</p>
       </Disclosure>
     </div>
   );
@@ -274,9 +174,6 @@ const costGapText: Record<CostGap, string> = {
 export function VotesBoard({ base, round, labels }: VotesBoardProps) {
   const { systems } = round;
   const results = useMemo(() => displayVoteScores(round.results), [round.results]);
-  const anchorScore = fixedAnchor(results.method);
-  const net = isNetMethod(results.method);
-  const domain = net ? NET_DOMAIN : undefined;
   const names = useMemo(() => reportNames(systems), [systems]);
   const boards = results.categories;
   const [category, filter] = useCategory(boards.map((board) => board.category));
@@ -316,71 +213,42 @@ export function VotesBoard({ base, round, labels }: VotesBoardProps) {
   const costFrontier = new Set(paretoFrontier(costPoints).map((point) => point.system));
   const latencyFrontier = new Set(paretoFrontier(latencyPoints).map((point) => point.system));
 
-  const anchorTerm =
-    results.anchor === results.reference
-      ? recordedAnchor(results.method)
-      : fallbackAnchor(
-          systemName(names, results.anchor),
-          systemName(names, results.reference),
-          results.method,
-        );
-
   return (
     <div className={stack}>
       {filter && <Filter {...filter} />}
 
-      <RoundSummary round={round} names={names} lengthBias={labels.lengthBias} />
+      <RoundSummary round={round} />
 
       <div className="flex flex-col gap-4">
-        {net && (
-          <p className={note}>
-            Expected net points per 100 comparisons against {systemName(names, results.reference)}.
-          </p>
-        )}
+        <p className={note}>
+          Expected net points per 100 comparisons against {systemName(names, results.reference)}.
+        </p>
         <Leaderboard
           rows={rows}
           ranked={category === null}
-          anchorSystem={results.anchor}
-          anchorScore={anchorScore}
-          domain={domain}
-          anchorTerm={anchorTerm}
-          preliminaryTerm={preliminaryTerm(results.rules)}
+          referenceSystem={results.reference}
+          domain={NET_DOMAIN}
+          referenceTerm={terms.reference}
+          preliminaryTerm={terms.preliminary}
           gateFailures={labels.gateFailures}
         />
         {unranked.length > 0 && (
           <p className={note}>
-            <Hint term={net ? terms.unrankedNet : terms.unranked} />
-            {net ? ': ' : ' with too few comparisons to place them: '}
+            <Hint term={terms.unranked} />
+            {': '}
             {unranked
               .map((system) => systemName(names, system))
               .toSorted((a, b) => a.localeCompare(b))
               .join(', ')}
           </p>
         )}
-        {category === null && results.decision && results.standings.length > 1 && (
-          <p className={note}>{decisionNote(results.decision, rows, names, waldTest)}</p>
-        )}
-        <ForestLegend
-          className="max-lg:hidden"
-          marks={leaderboardMarks(rows, anchorScore, domain)}
-          anchorScore={anchorScore}
-        />
+        <ForestLegend className="max-lg:hidden" marks={leaderboardMarks(rows)} />
       </div>
 
       {boards.length > 0 && (
         <Section title="Categories">
-          {!net && <p className={note}>{categoryNote}</p>}
-          <ForestLegend
-            marks={categoryMarks(boards, anchorScore, domain)}
-            anchorScore={anchorScore}
-          />
-          <CategoryForests
-            categories={boards}
-            systems={order}
-            names={names}
-            anchorScore={anchorScore}
-            domain={domain}
-          />
+          <ForestLegend marks={categoryMarks(boards)} />
+          <CategoryForests categories={boards} systems={order} names={names} domain={NET_DOMAIN} />
           <TableTwin>
             <Table>
               <TableHeader>

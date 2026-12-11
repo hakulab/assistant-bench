@@ -20,19 +20,11 @@ const joiner = String.fromCodePoint(0x2060);
 const rule = (problems: string) => `An output loses its pairs without a vote if it is ${problems}.`;
 
 describe('roundMethod', () => {
-  test('prints the fit settings and voting rules as rounded figures', () => {
-    const method = {
-      l2_penalty: 0.0125,
-      points_per_logit: 400 / Math.log(10),
-      anchor_score: 1000,
-      actor_cap: 1000,
-      interval_level: 0.9,
-    };
-
-    const text = roundMethod(method, { preliminary_half_width: 75 });
+  test('prints the expected net fit settings', () => {
+    const text = roundMethod({ kind: 'expected_net', l2_penalty: 0.0125 });
 
     expect(text).toBe(
-      "Bradley-Terry, L2 penalty 0.0125, 174 points per logit, anchor 1,000. Each voter contributes at most 1,000 votes of weight per family, shared equally across their votes. Settled output pairs share each case's weight. Score intervals cover 90% with the votes on one case counted as one draw, and a score is preliminary while its interval is wider than ±75 points.",
+      'Expected net points per 100 comparisons against the recorded reference. Wins earn +1, losses earn −1, ties earn 0, and both-bad outcomes cost each side 1 point. Each vote counts once. The preference and joint rejection fits use an L2 penalty of 0.0125.',
     );
   });
 });
@@ -157,22 +149,22 @@ describe('boardGuide and boardLabels', () => {
       'cases',
       config(),
       ['Ranked by blind pairwise votes', 'Cases', 'votes'],
-      ['Gate failures', 'Length bias', 'output'],
+      ['Gate failures', 'output'],
     ],
     [
       'diffs',
       config({ render: 'diff' }),
       ['Ranked by hidden tests, then blind pairwise votes', 'Tasks', 'tests-then-votes'],
-      ['Failed tests', 'Diff length bias', 'solution'],
+      ['Failed tests', 'solution'],
     ],
   ] as const)(
     'describe and label the board of a voted family that renders %s',
     (_, family, guide, labels) => {
       const { summary, inputs, section } = boardGuide(family);
-      const { gateFailures, lengthBias, unit } = boardLabels(family);
+      const { gateFailures, unit } = boardLabels(family);
 
       expect([summary, inputs, section]).toEqual(guide);
-      expect([gateFailures.term, lengthBias.term, unit]).toEqual(labels);
+      expect([gateFailures.term, unit]).toEqual(labels);
     },
   );
 });

@@ -1,11 +1,5 @@
-import {
-  EMPTY_DOMAIN,
-  forestDomain,
-  roundRows,
-  unmeasuredRows,
-  type ForestRow,
-} from '@/lib/forest';
-import { displayVoteScores, fixedAnchor, isNetMethod, NET_DOMAIN } from '@/lib/ranking';
+import { roundRows, unmeasuredRows, type ForestRow } from '@/lib/forest';
+import { displayVoteScores, NET_DOMAIN } from '@/lib/ranking';
 import { currentReport, systemPath, type VotesFamily } from '@/lib/reports';
 import { reportNames } from '@/lib/systems';
 
@@ -14,30 +8,20 @@ export function panelForest(family: VotesFamily): {
   rows: ForestRow[];
   caption: string;
   domain: [number, number];
-  anchorScore?: number;
 } {
   const report = currentReport(family);
   if (!report) {
     return {
       rows: unmeasuredRows(family.config.systems, family.systemNames),
       caption: `${family.title} systems, none measured yet`,
-      domain: EMPTY_DOMAIN,
+      domain: NET_DOMAIN,
     };
   }
 
   const results = displayVoteScores(report.results);
-  const net = isNetMethod(results.method);
   return {
-    rows: roundRows(
-      (system) => systemPath(family, system),
-      results,
-      reportNames(report.systems),
-      results.rules,
-    ),
-    caption: net
-      ? `${family.title} net points per 100 comparisons`
-      : `${family.title} point scores`,
-    domain: net ? NET_DOMAIN : forestDomain(results.standings),
-    anchorScore: fixedAnchor(results.method),
+    rows: roundRows((system) => systemPath(family, system), results, reportNames(report.systems)),
+    caption: `${family.title} net points per 100 comparisons`,
+    domain: NET_DOMAIN,
   };
 }

@@ -1,33 +1,9 @@
-import type { PassRate, ScoreInterval, VotesMethod, VotesResults, VotesRules } from '@/lib/report';
-
-/** Whether a score has no interval or one wider than the rule allows. */
-export function isPreliminary(interval: ScoreInterval | null, rules?: VotesRules | null): boolean {
-  return (
-    interval === null ||
-    !rules ||
-    (interval.upper - interval.lower) / 2 > rules.preliminary_half_width
-  );
-}
+import type { PassRate, VotesResults } from '@/lib/report';
 
 export const NET_DOMAIN: [number, number] = [-100, 100];
 
-export function isNetMethod(
-  method: VotesMethod,
-): method is Extract<VotesMethod, { kind: 'expected_net' }> {
-  return 'kind' in method;
-}
-
-/** The fixed axis marker only belongs to the historical Elo scale. */
-export function fixedAnchor(method: VotesMethod): number | undefined {
-  return isNetMethod(method) ? undefined : method.anchor_score;
-}
-
 /** Display expected net points on a per-100-comparisons scale. */
 export function displayVoteScores(results: VotesResults): VotesResults {
-  if (!isNetMethod(results.method)) {
-    return results;
-  }
-
   const scale = <T extends { score: number }>(row: T): T => ({ ...row, score: 100 * row.score });
   return {
     ...results,

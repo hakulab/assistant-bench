@@ -3001,7 +3001,6 @@ class TestClose:
         )
         assert closed.results.standings[0].mean_cost_usd == 0.5
         assert closed.results.method == report.NET_METHOD
-        assert closed.results.cutoffs is None
         prepare.assert_not_called()
         probe.assert_not_called()
 
@@ -3124,7 +3123,6 @@ class TestClose:
         closed = report.Report.model_validate_json(path.read_text())
         assert closed.results.scorer == 'votes'
         assert closed.results.votes == (2 if receipt == 'distinct' else 1)
-        assert closed.results.cutoffs is None
         assert all(row.mean_cost_usd == 0.5 for row in closed.results.standings)
         (header,) = store.private_database.execute(
             'SELECT id FROM vote_snapshots WHERE sealed = 1'

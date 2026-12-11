@@ -47,61 +47,23 @@ class TestMatchups:
             assert connected.score.tolist() == [1.0, 0.5]
             assert connected.sided.tolist() == [1.0, 0.0]
 
-    class TestRoot:
-        @pytest.mark.parametrize(
-            ('comparisons', 'order', 'root'),
-            [
-                (
-                    [('c', 'a', True), ('c', 'b', True)] * 2 + [('a', 'b', True)],
-                    ['a', 'b', 'c'],
-                    'c',
-                ),
-                ([('x', 'y', True)], ['y', 'x'], 'y'),
-                ([('y', 'x', True)], [], 'x'),
-                (
-                    [('a', 'b', True), ('a', 'c', True)] + [('b', 'c', False)] * 5,
-                    ['b', 'c', 'a'],
-                    'a',
-                ),
-            ],
-            ids=['most-voted', 'order-breaks-a-tie', 'name-breaks-a-tie', 'votes-only'],
-        )
-        def test_roots_at_the_most_voted_system(
-            self,
-            comparisons: list[tuple[str, str, bool]],
-            order: list[str],
-            root: str,
-        ) -> None:
-            matchups = Matchups.build(
-                [
-                    Comparison(left, right, 1.0, 'c', 1.0 if sided else 0.25, sided)
-                    for left, right, sided in comparisons
-                ]
-            )
-
-            chosen = matchups.root(order)
-
-            assert chosen == root
-
 
 class TestFit:
     def test_matches_a_fractional_logit_from_statsmodels(self) -> None:
         comparisons = simulate(3000)
         matchups = Matchups.build(comparisons)
-        covariate = np.random.default_rng(1).normal(size=len(comparisons))
 
-        result = fit(matchups, covariate)
+        result = fit(matchups)
 
         k = len(matchups.systems)
         design = np.zeros((len(comparisons), k))
         design[np.arange(len(comparisons)), matchups.left] = 1
         design[np.arange(len(comparisons)), matchups.right] = -1
-        exog = np.column_stack([design[:, 1:], np.ones(len(comparisons)), covariate])
+        exog = np.column_stack([design[:, 1:], np.ones(len(comparisons))])
         reference = Logit(matchups.score, exog).fit(disp=False).params
         gaps = result.strength[1:] - result.strength[0]
         assert gaps == pytest.approx(reference[: k - 1], abs=2e-3)
         assert result.position == pytest.approx(reference[k - 1], abs=2e-3)
-        assert result.covariate == pytest.approx(reference[k], abs=2e-3)
 
     def test_leaves_settled_rows_out_of_the_position_term(self) -> None:
         votes = simulate(600)
@@ -153,32 +115,6 @@ class TestFit:
 
         assert np.isfinite(result.strength).all()
         assert 6 < result.strength[0] - result.strength[1] < 8
-
-    @pytest.mark.parametrize(
-        'covariate',
-        [
-            pytest.param([0.0] * 9, id='zero'),
-            pytest.param([1.0] * 9, id='position'),
-            pytest.param([1e16] * 9, id='scale-dependent-rank-tolerance'),
-            pytest.param([1.0, -1.0] * 4 + [1.0], id='system-contrast'),
-            pytest.param([1.0, -1.0] * 4 + [7.0], id='zero-weight-variation'),
-        ],
-    )
-    def test_omits_a_covariate_confounded_with_the_weighted_base_design(
-        self, covariate: list[float]
-    ) -> None:
-        comparisons = [
-            Comparison('large', 'small', 0.75, 'a'),
-            Comparison('small', 'large', 0.25, 'a'),
-        ] * 4 + [Comparison('large', 'small', 0.5, 'ignored', weight=0)]
-        matchups = Matchups.build(comparisons)
-        base = fit(matchups)
-
-        result = fit(matchups, np.array(covariate))
-
-        assert result.covariate is None
-        assert result.strength == pytest.approx(base.strength)
-        assert result.position == pytest.approx(base.position)
 
     def test_raises_when_the_loss_cannot_be_minimized(
         self, monkeypatch: pytest.MonkeyPatch

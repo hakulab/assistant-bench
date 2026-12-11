@@ -8,11 +8,11 @@ The site lists only families with `public = true` and their reports. Before its 
 
 A board's path shows its latest round or its released Arena aggregate. Each closed round keeps a permanent dated page, including a round with the same date as the current board. Round links preserve filters. System pages link their appearances across sibling boards.
 
-Each board uses the shared scorer and render registries for steps, labels, and its methodology link. Captions explain the family's configuration, and legends show only marks the figure draws. Definitions open by tap, click, or Enter. A fallback anchor's definition names the reference it stands in for.
+Each board uses the shared scorer and render registries for steps, labels, and its methodology link. Captions explain the family's configuration, and legends show only marks the figure draws. Definitions open by tap, click, or Enter.
 
-A votes board shows one round. Category selections refit its scores without intervals, mark them as preliminary, and distinguish family-wide measurements. The board identifies systems its leader test cannot separate. Chart axes share the comparison's scale and identify clipped points. Cost and latency charts label their Pareto frontier and omit unavailable measurements.
+A votes board shows one round. Category selections refit its scores against the family's reference and distinguish family-wide measurements. Chart axes share the comparison's scale. Cost and latency charts label their Pareto frontier and omit unavailable measurements.
 
-Each system's page uses its latest appearance for its heading and results. Each history row retains its own label, fingerprint, reference, anchor, method, and rules. Compare scores within one family's round because the anchor can change.
+Each system's page uses its latest appearance for its heading and results. Each history row retains its own label, fingerprint, reference, and method. Compare scores within one family's round because the reference can change.
 
 A tests or checkers board shows pass rates with their 95% intervals on one axis from 0 to 100%. A tests board adds the [reported measurements](reports.md#results) in its table, while a checkers board adds prompt effects and per-rule pass rates. A category selection, kept in the URL, shows that category's pass rates and case or task counts. A note names the leader and the systems its paired test cannot separate from it.
 
@@ -30,7 +30,7 @@ Nothing is preselected. Each new pair clears the previous control's focus so the
 
 ## Design Direction
 
-The wordmark and favicon use decorative capped-line artwork. Votes ranking plots draw each score interval as a thin bar behind its point.
+The wordmark and favicon use decorative capped-line artwork.
 
 The remaining design uses ink text, one ultramarine accent, tabular numbers, and no card grid or hero number. IBM Plex Sans sets text, Sarasa Gothic SC or Source Han Sans SC supplies Chinese where installed, and Maple Mono sets code. Charts use one series hue and one emphasis hue for the hovered or current system.
 

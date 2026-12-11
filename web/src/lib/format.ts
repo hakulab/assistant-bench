@@ -18,12 +18,6 @@ const seconds = new Intl.NumberFormat('en', {
   maximumFractionDigits: 1,
 });
 
-const tau = new Intl.NumberFormat('en', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-  signDisplay: 'negative',
-});
-const bias = new Intl.NumberFormat('en', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const penalty = new Intl.NumberFormat('en', { maximumSignificantDigits: 21 });
 
 /** Shown wherever a report holds no value, as for an unpriced route. */
@@ -34,18 +28,6 @@ const minus = (text: string) => text.replace('-', '\u2212');
 
 export const formatScore = (value: number) => minus(whole.format(value));
 
-/** Prints a score interval as whole points, as in "1,002–1,134". */
-export const formatScoreRange = ({ lower, upper }: { lower: number; upper: number }) =>
-  `${formatScore(lower)}–${formatScore(upper)}`;
-
-/** Prints a score with its interval, when it has one, as in "1,068 (1,002–1,134)". */
-export const formatScoreWithRange = (
-  score: number,
-  interval?: { lower: number; upper: number } | null,
-) => (interval ? `${formatScore(score)} (${formatScoreRange(interval)})` : formatScore(score));
-
-export const formatTau = (value: number | null) =>
-  value === null ? MISSING : minus(tau.format(value));
 export const formatCount = (value: number) => whole.format(value);
 
 /** Counts a regular English noun, as in "1 vote" and "34 votes". */
@@ -73,7 +55,3 @@ export const formatPercentRange = ({ lower, upper }: { lower: number; upper: num
 export const formatCost = (value: number | null) => (value === null ? MISSING : cost.format(value));
 export const formatSeconds = (value: number | null) =>
   value === null ? MISSING : seconds.format(value);
-
-/** Names the output length the rater favors and by how many points, as in "Favors shorter, 6.5". */
-export const formatLengthBias = (value: number) =>
-  `Favors ${value >= 0 ? 'longer' : 'shorter'}, ${bias.format(Math.abs(value))}`;

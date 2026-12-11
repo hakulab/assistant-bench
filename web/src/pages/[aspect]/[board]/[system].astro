@@ -24,16 +24,9 @@ import {
 } from '@/components/ui/breadcrumb';
 import Base from '@/layouts/Base.astro';
 import { aspects } from '@/lib/aspects';
-import { sharedDomain } from '@/lib/forest';
-import { categoryTerms, preliminaryTerm } from '@/lib/glossary';
+import { categoryTerms, terms } from '@/lib/glossary';
 import { boardLabels } from '@/lib/method';
-import {
-  displayVoteScores,
-  fixedAnchor,
-  isNetMethod,
-  isPreliminary,
-  NET_DOMAIN,
-} from '@/lib/ranking';
+import { displayVoteScores, NET_DOMAIN } from '@/lib/ranking';
 import type { Distribution, Standing } from '@/lib/report';
 import {
   boardPath,
@@ -62,8 +55,8 @@ const { usage } = boardLabels(family.config);
 const appearances = rounds.flatMap(({ round, systems, results: canonical }) => {
   const results = displayVoteScores(canonical);
   const standing = results.standings.find((item) => item.system === system);
-  const { reference, anchor, method, rules } = results;
-  return standing ? [{ round, systems, reference, anchor, method, rules, standing }] : [];
+  const { reference, method } = results;
+  return standing ? [{ round, systems, reference, method, standing }] : [];
 });
 const standingFor = (report: VotesFamily['rounds'][number]) =>
   report.results.standings.find((item) => item.system === system);
@@ -76,7 +69,6 @@ if (latest === undefined || results === undefined || standing === undefined) {
   throw new Error(`${system} has no standing on ${family.config.display_name}`);
 }
 const { round, systems } = latest;
-const net = isNetMethod(results.method);
 const names = reportNames(systems);
 const name = (item: string) => systemName(names, item);
 const standings = results.standings;
@@ -90,9 +82,6 @@ const categoryRows = results.categories.flatMap(
     return refit ? [{ label: categoryTerms[category].term, refit }] : [];
   },
 );
-const categoryDomain = net
-  ? NET_DOMAIN
-  : sharedDomain(results.categories.map((board) => board.standings));
 const distributionRows = (pick: (item: Standing) => Distribution | null) =>
   standings.flatMap((item): DotRange[] => {
     const distribution = pick(item);
@@ -129,9 +118,7 @@ const latencyRows = distributionRows((item) => item.latency_sec);
       </Breadcrumb>
     </Fragment>
     <Fragment slot="status">
-      {isPreliminary(standing.interval, results.rules) && (
-        <StatusMark client:visible status="preliminary" term={preliminaryTerm(results.rules)} />
-      )}
+      <StatusMark client:visible status="preliminary" term={terms.preliminary} />
     </Fragment>
     <BoardSwitcher aspect={family.aspect} boards={boards} />
     <SystemStats
@@ -139,7 +126,6 @@ const latencyRows = distributionRows((item) => item.latency_sec);
       standing={standing}
       round={round}
       roundHref={live ? boardPath(family) : roundPath(family, round)}
-      net={net}
     />
   </PageHeader>
 
@@ -147,9 +133,7 @@ const latencyRows = distributionRows((item) => item.latency_sec);
     {headToHead.length > 0 && (
       <Section title="Head to head">
         <p class={note}>
-          {net
-            ? 'Win rate against each opponent, with half credit for ties. Each vote counts once.'
-            : "Win rate against each opponent, where ties and both-bad votes count half. Counts show raw votes, while win rates use each voter's weight."}
+          Win rate against each opponent, with half credit for ties. Each vote counts once.
         </p>
         <DotRangePlot
           client:visible
@@ -170,8 +154,7 @@ const latencyRows = distributionRows((item) => item.latency_sec);
           client:visible
           rows={categoryRows}
           labels={categoryRows.map((row) => row.label)}
-          domain={categoryDomain}
-          anchorScore={fixedAnchor(results.method)}
+          domain={NET_DOMAIN}
           label="Category point scores"
         />
         <TableTwin>

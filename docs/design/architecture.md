@@ -43,7 +43,6 @@ src/assistant_bench/
 │   └── usage.py         # Validated measured token counters shared by every transport
 ├── scoring/
 │   ├── checkers.py      # Deterministic instruction checks for collected replies
-│   ├── elo.py           # Archived Elo Bradley-Terry ratings, actor weights, and diagnostics
 │   ├── expected_net.py  # Reference-adjusted vote preferences and joint rejection
 │   ├── gates.py         # Eligibility gates for voted outputs
 │   ├── length.py        # Shared output length measurement

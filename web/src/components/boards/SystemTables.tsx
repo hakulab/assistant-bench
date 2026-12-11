@@ -10,30 +10,15 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import type { Defect } from '@/lib/defects';
-import {
-  formatCount,
-  formatPercent,
-  formatScore,
-  formatScoreRange,
-  formatSeconds,
-  MISSING,
-} from '@/lib/format';
-import {
-  defectTerms,
-  fallbackAnchor,
-  fingerprintTerm,
-  preliminaryTerm,
-  terms,
-} from '@/lib/glossary';
+import { formatCount, formatPercent, formatScore, formatSeconds, MISSING } from '@/lib/format';
+import { defectTerms, fingerprintTerm, terms } from '@/lib/glossary';
 import { roundMethod } from '@/lib/method';
-import { isNetMethod, isPreliminary } from '@/lib/ranking';
 import type {
   Distribution,
+  ExpectedNetMethod,
   HeadToHead,
   PublicSystem,
   Standing,
-  VotesMethod,
-  VotesRules,
 } from '@/lib/report';
 import { reportNames, systemName, type SystemNames } from '@/lib/systems';
 
@@ -41,21 +26,14 @@ export function SystemStats({
   standing,
   round,
   roundHref,
-  net = false,
 }: {
   standing: Standing;
   round: string;
   roundHref: string;
-  net?: boolean;
 }) {
   return (
     <dl className={statList}>
-      <Stat
-        label={net ? 'Net points per 100' : 'Score'}
-        detail={standing.interval ? `(${formatScoreRange(standing.interval)})` : undefined}
-      >
-        {formatScore(standing.score)}
-      </Stat>
+      <Stat label="Net points per 100">{formatScore(standing.score)}</Stat>
       <Stat label="Rank">{standing.rank}</Stat>
       <Stat
         label="Votes"
@@ -207,10 +185,8 @@ export function RoundsTable({
   appearances: {
     round: string;
     reference: string;
-    anchor: string;
     systems: Record<string, PublicSystem>;
-    method: VotesMethod;
-    rules?: VotesRules | null;
+    method: ExpectedNetMethod;
     standing: Standing;
   }[];
 }) {
@@ -224,54 +200,39 @@ export function RoundsTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {appearances
-          .toReversed()
-          .map(({ round, reference, anchor, systems, method, rules, standing: past }) => {
-            const names = reportNames(systems);
-            const identity = systems[past.system];
+        {appearances.toReversed().map(({ round, reference, systems, method, standing: past }) => {
+          const names = reportNames(systems);
+          const identity = systems[past.system];
 
-            return (
-              <TableRow key={round}>
-                <TableCell>
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <Hint
-                      term={{
-                        ...fingerprintTerm(identity.fingerprint),
-                        term: identity.display_name,
-                      }}
-                    >
-                      {round}
-                    </Hint>
-                    {anchor !== reference && (
-                      <StatusMark
-                        status="anchor"
-                        term={fallbackAnchor(
-                          systemName(names, anchor),
-                          systemName(names, reference),
-                          method,
-                        )}
-                      />
-                    )}
-                    {isPreliminary(past.interval, rules) && (
-                      <StatusMark status="preliminary" term={preliminaryTerm(rules)} />
-                    )}
-                  </span>
-                </TableCell>
-                <TableCell numeric>
+          return (
+            <TableRow key={round}>
+              <TableCell>
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Hint
                     term={{
-                      term: 'Round settings',
-                      definition: `${identity.display_name}. Reference: ${systemName(names, reference)}. Anchor: ${systemName(names, anchor)}. ${roundMethod(method, rules)}`,
+                      ...fingerprintTerm(identity.fingerprint),
+                      term: identity.display_name,
                     }}
                   >
-                    {formatScore(past.score)}
-                    {isNetMethod(method) && ' net / 100'}
+                    {round}
                   </Hint>
-                </TableCell>
-                <TableCell numeric>{formatCount(past.votes)}</TableCell>
-              </TableRow>
-            );
-          })}
+                  <StatusMark status="preliminary" term={terms.preliminary} />
+                </span>
+              </TableCell>
+              <TableCell numeric>
+                <Hint
+                  term={{
+                    term: 'Round settings',
+                    definition: `${identity.display_name}. Reference: ${systemName(names, reference)}. ${roundMethod(method)}`,
+                  }}
+                >
+                  {formatScore(past.score)} net / 100
+                </Hint>
+              </TableCell>
+              <TableCell numeric>{formatCount(past.votes)}</TableCell>
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );

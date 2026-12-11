@@ -2,12 +2,7 @@
 import { Glossary } from '@/components/site/Glossary';
 import { terms } from '@/lib/glossary';
 
-const columns = [
-  terms.failedTests,
-  terms.passRateInterval,
-  terms.solutionCostLatency,
-  terms.diffLengthBias,
-];
+const columns = [terms.failedTests, terms.passRateInterval, terms.solutionCostLatency];
 ---
 
 <p>
@@ -18,14 +13,14 @@ const columns = [
 </p>
 <p>
   The tests settle any pair they separate, so a passing solution beats a failing one without a vote.
-  Two failing solutions tie without a vote, as do two passing solutions with identical diffs. The
-  rater votes only between two passing solutions whose diffs differ, reading each diff without its
-  commit history, as a reviewer reads a pull request.
+  Two failing solutions count as both bad without a vote, while two passing solutions with identical
+  diffs tie. The rater votes only between two passing solutions whose diffs differ, reading each
+  diff without its commit history, as a reviewer reads a pull request.
 </p>
 <p>
   Settled comparisons together count as at most one vote per task and system pair, with fractional
-  weights when systems have several samples. Each voter's ballots share a capped weight across the
-  family. The tests carry more of the fit when few pairs of passing solutions have votes.
+  weights when systems have several samples. The tests carry more of the fit when few pairs of
+  passing solutions have votes.
 </p>
 <p>
   The rest of the board reads as <a href="#votes">Votes</a> describes, apart from these terms:

@@ -17,7 +17,7 @@ type Indices = npt.NDArray[np.intp]
 
 # Keeps the strength of a system that wins every vote finite.
 L2_PENALTY = 0.01
-LEFT_SCORE: dict[Choice, float] = {'a': 1.0, 'b': 0.0, 'tie': 0.5, 'both_bad': 0.5}
+LEFT_SCORE: dict[Choice, float] = {'a': 1.0, 'b': 0.0, 'tie': 0.5, 'both_bad': 0.0}
 
 
 # ── Models ──
@@ -41,7 +41,7 @@ class Comparison(NamedTuple):
 
 @dataclass(frozen=True)
 class Matchups:
-    """Comparisons as parallel arrays of system and case indices.
+    """Comparisons as parallel arrays of system indices.
 
     `sided` holds 1 for a row that the left-side intercept applies to, else 0.
     """
@@ -49,7 +49,6 @@ class Matchups:
     systems: tuple[str, ...]
     left: Indices
     right: Indices
-    case: Indices
     score: Floats
     weight: Floats
     sided: Floats
@@ -60,15 +59,11 @@ class Matchups:
             sorted({c.left for c in comparisons} | {c.right for c in comparisons})
         )
         index = {system: i for i, system in enumerate(systems)}
-        cases = {
-            case: i for i, case in enumerate(sorted({c.case for c in comparisons}))
-        }
 
         return cls(
             systems=systems,
             left=np.array([index[c.left] for c in comparisons], dtype=np.intp),
             right=np.array([index[c.right] for c in comparisons], dtype=np.intp),
-            case=np.array([cases[c.case] for c in comparisons], dtype=np.intp),
             score=np.array([c.score for c in comparisons], dtype=np.float64),
             weight=np.array([c.weight for c in comparisons], dtype=np.float64),
             sided=np.array([c.sided for c in comparisons], dtype=np.float64),
@@ -92,31 +87,9 @@ class Matchups:
             ),
             left=index[self.left[rows]],
             right=index[self.right[rows]],
-            case=self.case[rows],
             score=self.score[rows],
             weight=self.weight[rows],
             sided=self.sided[rows],
-        )
-
-    def root(self, order: Sequence[str]) -> str:
-        """Return the system incident on the greatest effective vote weight.
-
-        Only sided rows count as votes. A tie follows `order`, then the name.
-        """
-        sided = self.sided > 0
-        rows = np.concatenate([self.left[sided], self.right[sided]])
-        weights = np.concatenate([self.weight[sided], self.weight[sided]])
-        counts = np.bincount(rows, weights=weights, minlength=len(self.systems))
-        votes = dict(zip(self.systems, counts, strict=True))
-        position = {system: i for i, system in enumerate(order)}
-
-        return min(
-            self.systems,
-            key=lambda system: (
-                -votes[system],
-                position.get(system, len(position)),
-                system,
-            ),
         )
 
 
@@ -126,33 +99,14 @@ class Fit:
 
     strength: Floats
     position: float
-    covariate: float | None
-
-
-@dataclass(frozen=True)
-class PointRatings:
-    systems: tuple[str, ...]
-    score: Floats
 
 
 # ── Fitting ──
 
 
-def fit(
-    matchups: Matchups,
-    covariate: Floats | None = None,
-    *,
-    identify_position: bool = False,
-) -> Fit:
-    """Fit Bradley-Terry with a left-side intercept by penalized logistic loss.
-
-    `covariate` adds a per-vote feature, which the fit drops unless it is
-    identifiable apart from the system and position effects.
-    """
-    columns: list[Floats] = [] if covariate is None else [covariate]
-    x = design(
-        matchups.left, matchups.right, matchups.sided, len(matchups.systems), columns
-    )
+def fit(matchups: Matchups, *, identify_position: bool = False) -> Fit:
+    """Fit Bradley-Terry with a left-side intercept by penalized logistic loss."""
+    x = design(matchups.left, matchups.right, matchups.sided, len(matchups.systems))
 
     # With a thread per core, scipy's OpenBLAS burns several cores during each tiny
     # L-BFGS-B fit, which on a loaded host slows the fit itself.
@@ -163,12 +117,6 @@ def fit(
                 observed[:, :-1]
             ):
                 x[:, len(matchups.systems)] = 0
-        if covariate is not None:
-            observed = x[matchups.weight > 0]
-            if np.linalg.matrix_rank(observed) <= np.linalg.matrix_rank(
-                observed[:, :-1]
-            ):
-                x = x[:, :-1]
         theta = fit_logistic(x, matchups.score, matchups.weight, len(matchups.systems))
 
     return _fit(theta, len(matchups.systems))
@@ -198,18 +146,13 @@ def fit_logistic(x: Floats, score: Floats, weights: Floats, k: int) -> Floats:
     return theta
 
 
-def design(
-    left: Indices, right: Indices, sided: Floats, k: int, columns: list[Floats]
-) -> Floats:
-    """Build the Bradley-Terry design matrix with a sided column and extra columns."""
+def design(left: Indices, right: Indices, sided: Floats, k: int) -> Floats:
+    """Build the Bradley-Terry design matrix with a sided column."""
     rows = np.arange(len(left))
-    x = np.zeros((len(left), k + 1 + len(columns)))
+    x = np.zeros((len(left), k + 1))
     x[rows, left] = 1
     x[rows, right] = -1
     x[:, k] = sided
-    for offset, column in enumerate(columns, start=k + 1):
-        x[:, offset] = column
-
     return x
 
 
@@ -227,5 +170,4 @@ def _connected(
 
 def _fit(theta: Floats, k: int) -> Fit:
     strength = theta[:k] - theta[:k].mean()
-    covariate = float(theta[k + 1]) if len(theta) > k + 1 else None
-    return Fit(strength=strength, position=float(theta[k]), covariate=covariate)
+    return Fit(strength=strength, position=float(theta[k]))

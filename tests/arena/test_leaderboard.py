@@ -200,7 +200,6 @@ class TestCapture:
         assert result.scorer == 'votes'
         assert result.votes == result.effective_votes == 2
         assert result.voters == 2
-        assert result.cutoffs is None
         assert private_store.execute('SELECT id FROM vote_snapshots').rows == []
         (row,) = private_store.execute(
             'SELECT cutoffs_json FROM leaderboard_candidates'

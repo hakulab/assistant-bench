@@ -1,9 +1,9 @@
 import { z } from 'astro/zod';
 import { describe, expect, test } from 'vitest';
 
-import { displayVoteScores, fixedAnchor } from '@/lib/ranking';
+import { displayVoteScores } from '@/lib/ranking';
 import { reportSchema } from '@/lib/report';
-import { netReport, readFixture, readReport } from '@/test/fixture';
+import { readFixture, readReport } from '@/test/fixture';
 import { schemaShape } from '@/test/json-schema';
 
 function replaceField(payload: object, path: (string | number)[], value: unknown): void {
@@ -104,23 +104,10 @@ describe('reportSchema', () => {
   });
 
   test.each([
-    ['missing cutoffs', ['cutoffs'], undefined],
-    ['bare cutoff ID', ['cutoffs', 'production'], 337],
-    ['negative cutoff', ['cutoffs', 'production', 'id'], -1],
-    ['fractional counted votes', ['cutoffs', 'production', 'votes'], 1.5],
-    ['missing counted votes', ['cutoffs', 'production', 'votes'], undefined],
-    ['unknown store', ['cutoffs', 'staging'], 1],
-    ['nonpositive cap', ['method', 'actor_cap'], 0],
-    ['boolean cap', ['method', 'actor_cap'], true],
-    ['retired method name', ['method', 'name'], 'bradley-terry'],
-    ['an interval level of one', ['method', 'interval_level'], 1],
-    ['a nonpositive preliminary half-width', ['rules', 'preliminary_half_width'], 0],
-    ['a leader outside the standings', ['decision', 'leader'], 'acme-edge'],
-    ['a leader tied with itself', ['decision', 'tied'], ['acme-pro']],
-    ['intervals without a decision', ['decision'], null],
-    ['a decision without every interval', ['standings', 0, 'interval'], null],
-    ['negative public split cases', ['public_held_out', 'public_cases'], -1],
-    ['negative held-out split cases', ['public_held_out', 'held_out_cases'], -1],
+    ['unknown method kind', ['method', 'kind'], 'bradley-terry'],
+    ['nonpositive L2 penalty', ['method', 'l2_penalty'], 0],
+    ['a score above 1', ['standings', 0, 'score'], 1.1],
+    ['a category score below -1', ['categories', 0, 'standings', 0, 'score'], -1.1],
   ] satisfies [string, (string | number)[], unknown][])(
     'rejects votes rounds with %s',
     async (_, path, value) => {
@@ -130,14 +117,6 @@ describe('reportSchema', () => {
       expect(reportSchema.safeParse(payload).success).toBe(false);
     },
   );
-
-  test('rejects votes rounds with mixed null and non-null intervals when decision is null', async () => {
-    const payload = await readFixture();
-    replaceField(payload, ['results', 'decision'], null);
-    replaceField(payload, ['results', 'standings', 0, 'interval'], null);
-
-    expect(reportSchema.safeParse(payload).success).toBe(false);
-  });
 
   test('rejects votes rounds with duplicate category boards', async () => {
     const payload = await readFixture();
@@ -182,18 +161,6 @@ describe('reportSchema', () => {
     ['preliminary flag', ['standings', 0, 'preliminary'], true],
     ['category preliminary flag', ['categories', 0, 'standings', 0, 'preliminary'], true],
     ['unknown reference', ['reference'], 'unknown'],
-    ['unknown anchor', ['anchor'], 'unknown'],
-    [
-      'unknown diagnostic system',
-      ['public_held_out'],
-      {
-        public_cases: 30,
-        held_out_cases: 30,
-        unavailable: null,
-        scores: [{ system: 'unlisted-system', difference: 0, interval: { lower: -1, upper: 1 } }],
-      },
-    ],
-    ['unranked anchor', ['anchor'], 'acme-edge'],
     ['duplicate membership', ['unranked'], ['acme-large']],
     ['category duplicate membership', ['categories', 0, 'unranked'], ['acme-large']],
     ['unknown opponent', ['head_to_head', 0, 'opponent'], 'unknown'],
@@ -241,16 +208,9 @@ describe('reportSchema', () => {
     },
   );
 
-  test('preserves historical method parameters and thresholds', async () => {
+  test('preserves recorded method parameters', async () => {
     const payload = await readReport('report', 'votes');
-    Object.assign(payload.results.method, {
-      l2_penalty: 0.25,
-      points_per_logit: 200,
-      anchor_score: 1234,
-      actor_cap: 50,
-      interval_level: 0.9,
-    });
-    payload.results.rules = { preliminary_half_width: 75 };
+    payload.results.method.l2_penalty = 0.25;
 
     const parsed = reportSchema.parse(payload);
 
@@ -265,102 +225,13 @@ describe('reportSchema', () => {
     expect(shape).toEqual(schemaShape(committed));
   });
 
-  test('reads net scores without historical cutoffs and displays points per 100', async () => {
-    const payload = netReport(await readReport('report', 'votes'));
+  test('displays expected net scores per 100 comparisons', async () => {
+    const payload = await readReport('report', 'votes');
     const { results } = payload;
 
     expect(reportSchema.parse(payload)).toEqual(payload);
-    expect(displayVoteScores(results).standings[0]?.score).toBe(42);
-    expect(fixedAnchor(results.method)).toBeUndefined();
-
-    replaceField(payload, ['results', 'cutoffs'], {
-      production: { id: 1, votes: 1 },
-      private: null,
-    });
-    expect(reportSchema.safeParse(payload).success).toBe(false);
-  });
-
-  test.each([
-    ['a substitute anchor', ['anchor'], 'acme-mini', 'Net scores require the configured reference'],
-    [
-      'a score outside the net scale',
-      ['standings', 0, 'score'],
-      2,
-      'Net scores require point estimates from -1 to 1',
-    ],
-    [
-      'an Elo interval',
-      ['standings', 0, 'interval'],
-      { lower: -0.3, upper: 0.1 },
-      'Net scores require point estimates from -1 to 1',
-    ],
-    [
-      'an Elo decision',
-      ['decision'],
-      { leader: 'acme-pro', tied: [] },
-      'Net scores require point estimates from -1 to 1',
-    ],
-    [
-      'Elo rules',
-      ['rules'],
-      { preliminary_half_width: 50 },
-      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
-    ],
-    [
-      'Elo cutoffs',
-      ['cutoffs'],
-      { production: { id: 1, votes: 1 }, private: null },
-      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
-    ],
-    [
-      'a public-held-out split',
-      ['public_held_out'],
-      { public_cases: 1, held_out_cases: 1, unavailable: 'insufficient_cases', scores: [] },
-      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
-    ],
-    [
-      'length diagnostics',
-      ['length'],
-      0.5,
-      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
-    ],
-    [
-      'split-half tau',
-      ['split_half_tau'],
-      0.5,
-      'Net scores cannot include Elo rules, cutoffs, or diagnostics',
-    ],
-  ] satisfies [string, (string | number)[], unknown, string][])(
-    'rejects %s on a net report',
-    async (_name, path, value, message) => {
-      const payload = netReport(await readReport('report', 'votes'));
-      replaceField(payload, ['results', ...path], value);
-
-      const parsed = reportSchema.safeParse(payload);
-
-      expect(parsed.success).toBe(false);
-      if (!parsed.success) {
-        expect(parsed.error.issues.map((issue) => issue.message)).toContain(message);
-      }
-    },
-  );
-
-  test('preserves capped voter weights on the wire', async () => {
-    const { results } = await readReport('report', 'votes');
-
-    expect(results.method).toMatchObject({ actor_cap: 100 });
-    expect(results.votes).toBe(315);
-    expect(results.dropped_votes).toBe(42);
-    expect(results.effective_votes).toBeCloseTo(286);
-    const flash = results.head_to_head.find(
-      (row) => row.system === 'acme-flash' && row.opponent === 'acme-large',
-    );
-    if (flash === undefined) {
-      throw new Error('Expected the Acme Flash comparison');
-    }
-    expect(flash.win_rate).toBeCloseTo(0.3471, 4);
-    expect(flash.win_rate).not.toBeCloseTo(
-      (flash.wins + (flash.ties + flash.both_bad) / 2) / flash.votes,
+    expect(displayVoteScores(results).standings[0]?.score).toBeCloseTo(
+      results.standings[0].score * 100,
     );
   });
 

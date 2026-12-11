@@ -1,4 +1,4 @@
-"""The report schema and inputs, the votes methods, and the writer of rounds.
+"""The report schema and inputs, expected net scoring, and the writer of rounds.
 
 A report holds aggregates under public system names and nothing else: no case,
 instruction, output text, route, or request ID.
@@ -26,7 +26,6 @@ from scipy.stats import bootstrap
 
 from assistant_bench.families import (
     Case,
-    CaseSplit,
     Category,
     CheckersSettings,
     CheckRule,
@@ -50,7 +49,7 @@ from assistant_bench.outputs import (
     tests_pass,
 )
 from assistant_bench.paths import REPORTS_DIR, write_atomically
-from assistant_bench.scoring import elo, expected_net, pass_rates, ranking
+from assistant_bench.scoring import expected_net, pass_rates, ranking
 from assistant_bench.scoring.checkers import REVISION
 
 
@@ -120,39 +119,10 @@ class PassRate(_Model):
 # ── Votes Method ──
 
 
-class VotesMethod(_Model):
-    l2_penalty: Annotated[float, Field(gt=0)]
-    """Penalty on system logits, excluding the sided intercept."""
-
-    points_per_logit: Annotated[float, Field(gt=0)]
-    anchor_score: float
-    actor_cap: Annotated[int, Field(strict=True, gt=0)]
-    """Each of an actor's `n` eligible choices weighs `min(1, actor_cap / n)`."""
-
-    interval_level: Annotated[float, Field(gt=0, lt=1)]
-    """Coverage of the case-clustered score intervals, whose complement is the
-    leader test's size."""
-
-
-class VotesRules(_Model):
-    preliminary_half_width: Annotated[float, Field(gt=0)]
-    """Score interval half-width above which a standing is preliminary."""
-
-
 class ExpectedNetMethod(_Model):
     kind: Literal['expected_net']
     l2_penalty: Annotated[float, Field(gt=0)]
 
-
-METHOD = VotesMethod(
-    l2_penalty=ranking.L2_PENALTY,
-    points_per_logit=elo.ELO_PER_LOGIT,
-    anchor_score=elo.ANCHOR,
-    actor_cap=elo.CAP,
-    interval_level=elo.INTERVAL_LEVEL,
-)
-
-RULES = VotesRules(preliminary_half_width=50.0)
 
 NET_METHOD = ExpectedNetMethod(kind='expected_net', l2_penalty=ranking.L2_PENALTY)
 
@@ -161,7 +131,7 @@ NET_METHOD = ExpectedNetMethod(kind='expected_net', l2_penalty=ranking.L2_PENALT
 
 
 class Cutoff(_Model):
-    """The store watermark and eligible vote count recorded by an archived round."""
+    """The store watermark and eligible vote count recorded for a cut."""
 
     id: Annotated[int, Field(strict=True, ge=0)]
     """The largest vote ID older than the undo window, or 0 when the store held none."""
@@ -182,21 +152,10 @@ class Cutoffs(_Model):
         return self
 
 
-class ScoreInterval(_Model):
-    """A score interval's bounds on the round's recorded score scale."""
-
-    lower: float
-    upper: float
-
-
 class Standing(_Model):
     system: str
-    score: float
-    """Point estimate on the round's recorded score scale."""
-
-    interval: ScoreInterval | None
-    """The case-clustered interval at `method.interval_level`, null below two cases
-    or when the round's comparisons are separated."""
+    score: Annotated[float, Field(ge=-1, le=1)]
+    """Expected net points per comparison against the family's reference."""
 
     rank: int
     """Competition rank of the point score."""
@@ -244,12 +203,12 @@ class HeadToHead(_Model):
 
 class CategoryStanding(_Model):
     system: str
-    score: float
+    score: Annotated[float, Field(ge=-1, le=1)]
     votes: Annotated[int, Field(ge=0)]
 
 
 class CategoryBoard(_Model):
-    """A category point fit in the overall anchor's connected component."""
+    """A category point fit against the family's reference."""
 
     category: Category
     votes: Annotated[int, Field(ge=0)]
@@ -258,40 +217,17 @@ class CategoryBoard(_Model):
     unranked: list[str]
 
 
-class SplitScoreDifference(_Model):
-    system: str
-    difference: float
-    interval: ScoreInterval
-
-
-class SplitDiagnostic(_Model):
-    """Descriptive public-minus-held-out scores centered on the common field mean."""
-
-    public_cases: Annotated[int, Field(ge=0)]
-    held_out_cases: Annotated[int, Field(ge=0)]
-    unavailable: elo.SplitUnavailable | None
-    scores: list[SplitScoreDifference]
-
-
 class VotesResults(_Model):
-    """Point estimates, their intervals and leader decision, and diagnostics."""
+    """Expected net point estimates and vote aggregates."""
 
     scorer: Literal['votes']
-    method: VotesMethod | ExpectedNetMethod
-    rules: VotesRules | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    cutoffs: Cutoffs | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    method: ExpectedNetMethod
 
     reference: str
     """Configured reference, whether or not comparisons connect it."""
-    anchor: str
-    """The configured reference, or the substitute anchor in an archived Elo round."""
 
     cases: Annotated[int, Field(ge=0)]
-    """Cases in the evaluation, limited to the ranked component for archived Elo."""
+    """Cases in the evaluation."""
 
     votes: Annotated[int, Field(ge=0)]
     """Eligible recorded votes across every component."""
@@ -305,71 +241,15 @@ class VotesResults(_Model):
     standings: list[Standing]
     unranked: list[str]
     """Entrants in the frozen evaluation outside the comparison component."""
-    decision: Decision | None
-    """The top score and the systems a clustered Wald test cannot separate from it,
-    null without intervals."""
 
     head_to_head: list[HeadToHead]
     categories: list[CategoryBoard]
 
-    length: float | None
-    """Score points per length-difference standard deviation, if identifiable."""
-    split_half_tau: float | None
-    """Order agreement between alternating eligible votes, when measurable."""
-
-    public_held_out: SplitDiagnostic | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-
     @model_validator(mode='after')
-    def validate_decision(self) -> VotesResults:
-        match self.method:
-            case ExpectedNetMethod():
-                if self.anchor != self.reference:
-                    raise ValueError('Net scores require the configured reference.')
-                if (
-                    self.rules is not None
-                    or self.cutoffs is not None
-                    or self.public_held_out is not None
-                    or self.length is not None
-                    or self.split_half_tau is not None
-                ):
-                    raise ValueError(
-                        'Net scores cannot include Elo rules, cutoffs, or diagnostics.'
-                    )
-                if (
-                    self.decision is not None
-                    or any(
-                        not -1 <= row.score <= 1 or row.interval is not None
-                        for row in self.standings
-                    )
-                    or any(
-                        not -1 <= row.score <= 1
-                        for board in self.categories
-                        for row in board.standings
-                    )
-                ):
-                    raise ValueError('Net scores require point estimates from -1 to 1.')
-            case VotesMethod():
-                if (
-                    self.rules is None
-                    or self.cutoffs is None
-                    or self.public_held_out is None
-                    or any(
-                        (row.interval is None) != (self.decision is None)
-                        for row in self.standings
-                    )
-                ):
-                    raise ValueError(
-                        'Elo rounds require metadata and consistent intervals.'
-                    )
-            case _:
-                assert_never(self.method)
+    def validate_categories(self) -> VotesResults:
         categories = [board.category for board in self.categories]
         if len(set(categories)) != len(categories):
             raise ValueError('Categories must be unique.')
-        if self.decision is not None:
-            _validate_decision(self.decision, self.standings)
         return self
 
 
@@ -479,6 +359,13 @@ class RuleDiagnostic(_Model):
     pass_rate: Share
 
 
+class ScoreInterval(_Model):
+    """A paired bootstrap interval for a prompt effect."""
+
+    lower: float
+    upper: float
+
+
 class PromptEffect(_Model):
     """Descriptive prompted-minus-bare difference over the same cases."""
 
@@ -557,10 +444,6 @@ class Report(_Model):
                     _validate_memberships(
                         [row.system for row in board.standings], board.unranked
                     )
-                if isinstance(results.method, VotesMethod) and results.anchor not in {
-                    row.system for row in results.standings
-                }:
-                    raise ValueError('The anchor must have an overall standing.')
             case TestsResults() | CheckersResults():
                 unranked = []
             case _:
@@ -591,7 +474,7 @@ def _validate_categories(
 
 
 def _validate_decision(
-    decision: Decision, standings: Sequence[Standing | TestsStanding | CheckersStanding]
+    decision: Decision, standings: Sequence[TestsStanding | CheckersStanding]
 ) -> None:
     systems = {row.system for row in standings}
     leader, tied = decision.leader, decision.tied
@@ -613,10 +496,8 @@ def _referenced_systems(results: Results) -> set[str]:
     systems = {row.system for row in results.standings}
     match results:
         case VotesResults():
-            systems.update((results.reference, results.anchor))
+            systems.add(results.reference)
             systems.update(results.unranked)
-            if results.public_held_out is not None:
-                systems.update(row.system for row in results.public_held_out.scores)
             for row in results.head_to_head:
                 systems.update((row.system, row.opponent))
             for board in results.categories:
@@ -825,7 +706,6 @@ def close_votes(
     fingerprints: Mapping[str, str],
     system_names: Mapping[str, str],
     system_specs: Mapping[str, GenerationSpec] | None = None,
-    net: bool = True,
 ) -> Report:
     """Close a round's votes with canonical fingerprints and published system names.
 
@@ -834,7 +714,7 @@ def close_votes(
     return _report(
         analysis.family,
         closed_at,
-        votes_results(analysis, net=net),
+        votes_results(analysis),
         fingerprints,
         system_names,
         specs=system_specs,
@@ -885,14 +765,6 @@ def _report(
 
 def write_report(report: Report) -> Path:
     path = REPORTS_DIR / report.family / f'{report.round}.json'
-    if path.exists() and isinstance(report.results, VotesResults):
-        previous = _read_report(path).results
-        if isinstance(previous, VotesResults) and type(previous.method) is not type(
-            report.results.method
-        ):
-            raise InputError(
-                f'Round `{report.round}` already records a different voting method.'
-            )
     write_atomically(path, f'{report.model_dump_json(indent=2)}\n')
     return path
 
@@ -977,13 +849,10 @@ class HumanEvidence:
     choice: Choice
     defects_a: tuple[Defect, ...]
     defects_b: tuple[Defect, ...]
-    length_a: int | None
-    length_b: int | None
     comparison: ranking.Comparison
-    """Unit-weight vote with `both_bad` marked. Archived Elo applies actor caps."""
+    """Unit-weight vote with `both_bad` marked."""
 
     category: Category | None = None
-    split: CaseSplit | None = None
 
     @property
     def systems(self) -> tuple[str, str]:
@@ -1011,8 +880,6 @@ class AnalysisInput:
 
     family: str
     reference: str
-    systems: tuple[str, ...]
-    """Frozen system order, which breaks ties between weighted roots."""
 
     defects: tuple[Defect, ...]
     cutoffs: Cutoffs
@@ -1029,101 +896,51 @@ class AnalysisInput:
     dropped: int
     """Votes left out of `ordinary`, including excluded ones."""
 
-    splits: tuple[tuple[str, CaseSplit], ...]
-
 
 # ── Votes Results ──
 
 
-def votes_results(analysis: AnalysisInput, *, net: bool = True) -> VotesResults:
+def votes_results(analysis: AnalysisInput) -> VotesResults:
     """Fit one complete frozen evaluation without reading current source files."""
-    if net:
-        votes = [
-            replace(
-                row,
-                comparison=row.comparison._replace(
-                    weight=1.0, both_bad=row.choice == 'both_bad'
-                ),
-            )
-            for row in analysis.ordinary
-        ]
-    else:
-        weights = elo.actor_weights([row.actor for row in analysis.ordinary])
-        votes = [
-            replace(
-                row,
-                comparison=row.comparison._replace(
-                    weight=row.comparison.weight * weight, both_bad=False
-                ),
-            )
-            for row, weight in zip(analysis.ordinary, weights, strict=True)
-        ]
+    votes = [
+        replace(
+            row,
+            comparison=row.comparison._replace(
+                weight=1.0, both_bad=row.choice == 'both_bad'
+            ),
+        )
+        for row in analysis.ordinary
+    ]
     outputs = list(analysis.outputs)
     comparisons = [row.comparison for row in votes] + list(analysis.settlements)
     if not comparisons:
         raise InputError(f'Family `{analysis.family}` has no eligible comparisons.')
 
-    board = (
-        None
-        if net
-        else elo.rate_root(comparisons, analysis.systems, analysis.reference)
-    )
-    if board is None:
-        points = expected_net.rate(comparisons, analysis.reference)
-        ratings = ranking.PointRatings(tuple(points), np.array(list(points.values())))
-        cases = len({row.case for row in comparisons if row.weight > 0})
-        anchor = analysis.reference
-    else:
-        ratings, cases, anchor = board.ratings, board.cases, board.anchor
-    ranked = set(ratings.systems)
-    connected = [row for row in votes if set(row.systems) <= ranked]
-    measured = [
-        (row, row.length_a, row.length_b)
-        for row in connected
-        if not net and row.length_a is not None and row.length_b is not None
-    ]
-    feature = elo.length_feature(
-        [(a, b) for _, a, b in measured],
-        [row.comparison.weight for row, _, _ in measured],
-    )
-    length = (
-        None
-        if feature is None
-        else ranking.fit(
-            ranking.Matchups.build([row.comparison for row, _, _ in measured]),
-            feature,
-        ).covariate
-    )
-
-    uncertainty = None if board is None else board.uncertainty
-    widths = None if uncertainty is None else uncertainty.half_widths()
+    points = expected_net.rate(comparisons, analysis.reference)
+    scores = list(points.values())
+    cases = len({row.case for row in comparisons if row.weight > 0})
+    ranked = set(points)
     standings = [
         _standing(
             system,
-            float(ratings.score[i]),
-            None if widths is None else float(widths[i]),
-            int((ratings.score > ratings.score[i]).sum()) + 1,
+            score,
+            sum(other > score for other in scores) + 1,
             [vote for vote in votes if system in vote.systems],
             [output for output in outputs if output.system == system],
             analysis.defects,
         )
-        for i, system in enumerate(ratings.systems)
+        for system, score in points.items()
     ]
     standings.sort(key=lambda standing: (standing.rank, standing.system))
-    leader = standings[0].system if standings else analysis.reference
-    entrants = {output.system for output in outputs} | {
-        system for row in votes for system in row.systems
-    }
-    if net:
-        entrants |= {system for row in comparisons for system in (row.left, row.right)}
-        entrants.add(analysis.reference)
+    entrants = (
+        {output.system for output in outputs}
+        | {system for row in comparisons for system in (row.left, row.right)}
+        | {analysis.reference}
+    )
     return VotesResults(
         scorer='votes',
-        method=NET_METHOD if net else METHOD,
-        rules=None if net else RULES,
-        cutoffs=None if net else analysis.cutoffs,
+        method=NET_METHOD,
         reference=analysis.reference,
-        anchor=anchor,
         cases=cases,
         votes=len(votes),
         effective_votes=sum(row.comparison.weight for row in votes),
@@ -1131,87 +948,21 @@ def votes_results(analysis: AnalysisInput, *, net: bool = True) -> VotesResults:
         voters=len({row.actor for row in votes}),
         standings=standings,
         unranked=sorted(entrants - ranked),
-        decision=(
-            None
-            if uncertainty is None
-            else Decision(
-                leader=leader,
-                tied=[
-                    row.system
-                    for row in standings[1:]
-                    if not uncertainty.separates(ratings, leader, row.system)
-                ],
-            )
-        ),
-        head_to_head=_head_to_head(votes, net=net),
+        head_to_head=_head_to_head(votes),
         categories=_categories(
             dict(analysis.categories),
             analysis.declared_categories,
-            anchor,
+            analysis.reference,
             votes,
             analysis.settlements,
             outputs,
-            net=net,
         ),
-        length=None if length is None else elo.ELO_PER_LOGIT * length,
-        split_half_tau=None
-        if board is None
-        else elo.split_half_tau([row.comparison for row in votes], board.root),
-        public_held_out=None
-        if net
-        else _split_diagnostic(votes, analysis.settlements, dict(analysis.splits)),
-    )
-
-
-def _split_diagnostic(
-    votes: Sequence[HumanEvidence],
-    settlements: Sequence[ranking.Comparison],
-    splits: Mapping[str, CaseSplit],
-) -> SplitDiagnostic:
-    tagged = [
-        (row.comparison, row.split or splits[row.comparison.case]) for row in votes
-    ]
-    tagged.extend((row, splits[row.case]) for row in settlements)
-    public, held_out = (
-        [row for row, kind in tagged if kind == split and row.weight > 0]
-        for split in ('public', 'held-out')
-    )
-    # Scores in the two splits use independent case clusters.
-    shared = {row.case for row in public} & {row.case for row in held_out}
-    compared = elo.split_difference(
-        [row for row in public if row.case not in shared],
-        [row for row in held_out if row.case not in shared],
-    )
-    difference = compared.difference
-    return SplitDiagnostic(
-        public_cases=compared.cases[0],
-        held_out_cases=compared.cases[1],
-        unavailable=compared.unavailable,
-        scores=[]
-        if difference is None
-        else [
-            SplitScoreDifference(
-                system=system,
-                difference=float(gap),
-                interval=ScoreInterval(
-                    lower=float(gap - width),
-                    upper=float(gap + width),
-                ),
-            )
-            for system, gap, width in zip(
-                difference.systems,
-                difference.difference,
-                difference.half_width,
-                strict=True,
-            )
-        ],
     )
 
 
 def _standing(
     system: str,
     score: float,
-    half_width: float | None,
     rank: int,
     votes: list[HumanEvidence],
     outputs: list[OutputMeasurement],
@@ -1236,11 +987,6 @@ def _standing(
     return Standing(
         system=system,
         score=score,
-        interval=(
-            None
-            if half_width is None
-            else ScoreInterval(lower=score - half_width, upper=score + half_width)
-        ),
         rank=rank,
         votes=len(votes),
         decisive_votes=choices['a'] + choices['b'],
@@ -1264,7 +1010,7 @@ def _standing(
     )
 
 
-def _head_to_head(votes: list[HumanEvidence], *, net: bool) -> list[HeadToHead]:
+def _head_to_head(votes: list[HumanEvidence]) -> list[HeadToHead]:
     tallies: defaultdict[tuple[str, str], Counter[Choice]] = defaultdict(Counter)
     weighted: defaultdict[tuple[str, str], defaultdict[Choice, float]] = defaultdict(
         lambda: defaultdict(float)
@@ -1286,8 +1032,7 @@ def _head_to_head(votes: list[HumanEvidence], *, net: bool) -> list[HeadToHead]:
             ties=tally['tie'],
             both_bad=tally['both_bad'],
             win_rate=sum(
-                (0 if net and choice == 'both_bad' else ranking.LEFT_SCORE[choice])
-                * weight
+                ranking.LEFT_SCORE[choice] * weight
                 for choice, weight in weighted[system, opponent].items()
             )
             / sum(weighted[system, opponent].values()),
@@ -1299,14 +1044,12 @@ def _head_to_head(votes: list[HumanEvidence], *, net: bool) -> list[HeadToHead]:
 def _categories(
     categories: Mapping[str, Category],
     declared: tuple[Category, ...],
-    anchor: str,
+    reference: str,
     votes: list[HumanEvidence],
     settlements: Sequence[ranking.Comparison],
     outputs: list[OutputMeasurement],
-    *,
-    net: bool,
 ) -> list[CategoryBoard]:
-    """Refit each category in the anchor's component, anchored there too."""
+    """Refit each category against the family's reference."""
     category_votes: defaultdict[Category, list[HumanEvidence]] = defaultdict(list)
     by_category: defaultdict[Category, list[ranking.Comparison]] = defaultdict(list)
     entrants: defaultdict[Category, set[str]] = defaultdict(set)
@@ -1327,17 +1070,10 @@ def _categories(
         if name not in by_category:
             continue
 
-        if net:
-            points = expected_net.rate(by_category[name], anchor)
-            entrants[name].update(
-                system for row in by_category[name] for system in (row.left, row.right)
-            )
-        else:
-            matchups = ranking.Matchups.build(by_category[name])
-            if anchor not in matchups.systems:
-                continue
-            ratings = elo.rate_point(matchups.component(anchor), anchor)
-            points = dict(zip(ratings.systems, map(float, ratings.score), strict=True))
+        points = expected_net.rate(by_category[name], reference)
+        entrants[name].update(
+            system for row in by_category[name] for system in (row.left, row.right)
+        )
 
         standings: list[CategoryStanding] = []
         for system, point in points.items():
