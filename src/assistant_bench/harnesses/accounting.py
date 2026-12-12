@@ -121,7 +121,10 @@ class TrialAccounting:
             raise AccountingError('The model request admission was not granted.')
         return request_id
 
-    async def confirm(self, request_id: str, receipt: Receipt) -> None:
+    async def confirm[R: (RequestReceipt, NotDispatched)](
+        self, request_id: str, receipt: R
+    ) -> R:
+        """Return the durable receipt with credential-bearing identifiers removed."""
         if request_id not in self._requests or self._apis[request_id] != receipt.api:
             self._fail('The model receipt does not match an admitted request.')
         if isinstance(receipt, RequestReceipt):
@@ -145,6 +148,7 @@ class TrialAccounting:
         except Exception:
             self._fail('The model response receipt could not be confirmed.')
         self._requests[request_id] = receipt
+        return receipt
 
     async def uncertain(self) -> None:
         """Latch uncertainty even if the database cannot acknowledge it."""

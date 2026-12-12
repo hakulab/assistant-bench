@@ -5,6 +5,7 @@ import os
 import ssl
 from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Any, Literal, assert_never, override
 
 import h11
@@ -63,7 +64,7 @@ _payload = TypeAdapter(dict[str, Any])
 _choices = TypeAdapter(list[dict[str, Any]])
 _headers = TypeAdapter(dict[str, str], config=ConfigDict(hide_input_in_errors=True))
 _AUTH_HEADERS = frozenset(('authorization', 'proxy-authorization', 'x-api-key'))
-_RESPONSE_PAYLOAD = 'bench_response_payload'
+_CONFIRMED_RESPONSE = 'bench_confirmed_response'
 
 
 # ── Configuration ──
@@ -310,15 +311,12 @@ class _Client(httpx2.AsyncClient):
             payload = response.json()
         except ValueError:
             payload = None
-        response.extensions[_RESPONSE_PAYLOAD] = payload
-        await self._accounting().confirm(
+        response.extensions[_CONFIRMED_RESPONSE] = await _confirm_response(
+            self._accounting(),
             admission_id,
-            receipt(
-                self._api,
-                payload,
-                response.status_code,
-                request_id(self._api, response.headers),
-            ),
+            self._api,
+            response,
+            payload,
         )
 
     @override
@@ -382,19 +380,16 @@ def is_event_stream(response: httpx2.Response) -> bool:
     )
 
 
-def response_payload(response: httpx2.Response) -> dict[str, Any]:
-    """Return the JSON object parsed during response confirmation, if any."""
-    if _RESPONSE_PAYLOAD in response.extensions:
-        raw: object = response.extensions[_RESPONSE_PAYLOAD]
-    else:
-        try:
-            raw = response.json()
-        except ValueError:
-            raw = None
-    try:
-        return _payload.validate_python(raw)
-    except ValidationError:
-        return {}
+@dataclass(frozen=True)
+class ConfirmedResponse:
+    receipt: RequestReceipt
+    usage_reported: bool
+
+
+def confirmed_response(response: httpx2.Response) -> ConfirmedResponse | None:
+    """Read the durable receipt and whether the buffered response included usage."""
+    confirmed = response.extensions.get(_CONFIRMED_RESPONSE)
+    return confirmed if isinstance(confirmed, ConfirmedResponse) else None
 
 
 class StreamReceipt:
@@ -425,19 +420,18 @@ class StreamReceipt:
     def provider_request_id(self) -> str | None:
         return request_id(self._api, self._response.headers)
 
-    async def confirm(self, payload: object) -> None:
+    async def confirm(self, payload: object) -> ConfirmedResponse | None:
         if self._admission_id is None:
-            return
-        await self._recorder.confirm(
+            return None
+        confirmed = await _confirm_response(
+            self._recorder,
             self._admission_id,
-            receipt(
-                self._api,
-                payload,
-                self._response.status_code,
-                self.provider_request_id,
-            ),
+            self._api,
+            self._response,
+            payload,
         )
         self._confirmed = True
+        return confirmed
 
 
 @asynccontextmanager
@@ -463,19 +457,33 @@ def request_id(api: Api, headers: Mapping[str, str]) -> str | None:
     return headers.get('x-request-id')
 
 
-def receipt(
+async def _confirm_response(
+    recorder: TrialAccounting,
+    admission_id: str,
     api: Api,
+    response: httpx2.Response,
     payload: object,
+) -> ConfirmedResponse:
+    try:
+        values = _payload.validate_python(payload)
+    except ValidationError:
+        values = {}
+    recorded = await recorder.confirm(
+        admission_id,
+        _receipt(api, values, response.status_code, request_id(api, response.headers)),
+    )
+    return ConfirmedResponse(recorded, usage_reported=values.get('usage') is not None)
+
+
+def _receipt(
+    api: Api,
+    values: Mapping[str, Any],
     http_status: int,
     provider_request_id: str | None,
 ) -> RequestReceipt:
     outcome: Literal['completed', 'incomplete', 'failed', 'http_error', 'malformed'] = (
         'completed'
     )
-    try:
-        values = _payload.validate_python(payload)
-    except ValidationError:
-        values = {}
     if not 200 <= http_status < 300:
         outcome = 'http_error'
     elif values.get('error') is not None:

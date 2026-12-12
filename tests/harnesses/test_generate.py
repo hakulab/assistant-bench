@@ -217,7 +217,7 @@ class TestGenerate:
                 pytest.approx(cost) if cost is not None else None
             )
             assert context.metadata is not None
-            assert context.metadata['reported_usage'] == endpoint.response['usage']
+            assert 'reported_usage' not in context.metadata
             assert len(endpoint.requests) == 1
 
         @pytest.mark.parametrize(
@@ -505,7 +505,6 @@ class TestGenerate:
             assert context.metadata is not None
             if api == 'anthropic-messages':
                 assert context.metadata['response_status'] == 'incomplete'
-                assert context.metadata['reported_usage'] is None
             else:
                 assert context.metadata == {
                     'latency_sec': context.metadata['latency_sec'],
@@ -562,7 +561,6 @@ class TestGenerate:
                 'cache_write_unpriced': False,
                 'output_tokens': 40,
                 'reasoning_tokens': 25,
-                'reported_usage': endpoint.response['usage'],
                 'usage_invalid': False,
                 'responded': True,
                 'finish_reason': 'stop',
@@ -861,7 +859,6 @@ class TestGenerate:
                 'cache_write_unpriced': False,
                 'output_tokens': 40,
                 'reasoning_tokens': 25,
-                'reported_usage': endpoint.response['usage'],
                 'usage_invalid': False,
                 'responded': True,
                 'finish_reason': 'stop',

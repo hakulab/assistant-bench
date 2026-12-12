@@ -122,18 +122,14 @@ def _usage_mapping(usage: BaseModel | Mapping[str, Any] | None) -> Mapping[str, 
 
 
 def measure(api: Api, reported: object) -> dict[str, Any]:
-    """Return the details a call records about its usage.
+    """Record validated counters and flag inconsistent reported usage."""
+    return usage_details(measured_usage(api, reported), reported=reported is not None)
 
-    The details hold the payload as `reported_usage`, whether it was reported but
-    inconsistent, and the measured counters, which `MeasuredUsage.from_details`
-    reads back.
-    """
-    payload = _payload(reported)
-    usage = measured_usage(api, payload)
+
+def usage_details(usage: MeasuredUsage | None, *, reported: bool) -> dict[str, Any]:
     return {
         **(usage.details if usage else {'reasoning_tokens': None}),
-        'reported_usage': payload,
-        'usage_invalid': payload is not None and usage is None,
+        'usage_invalid': reported and usage is None,
     }
 
 
@@ -160,7 +156,9 @@ def record_calls(context: AgentContext, calls: list[dict[str, Any]]) -> None:
 
 def measured_usage(api: Api, reported: object) -> MeasuredUsage | None:
     try:
-        reported = _reported.validate_python(_payload(reported), strict=True)
+        if isinstance(reported, BaseModel):
+            reported = reported.model_dump(mode='json', exclude_unset=True)
+        reported = _reported.validate_python(reported, strict=True)
         write_value: object
         cache_write_unpriced = False
         match api:
@@ -256,14 +254,6 @@ class Attempt(BaseModel):
     finished_at: datetime
     responses: list[MeasuredUsage | None]
     """`None` for a response without valid usage."""
-
-
-def _payload(reported: object) -> object:
-    return (
-        reported.model_dump(mode='json', exclude_unset=True)
-        if isinstance(reported, BaseModel)
-        else reported
-    )
 
 
 def _detail(

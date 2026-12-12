@@ -1,7 +1,6 @@
 """A trial-scoped inference proxy that keeps endpoint credentials on the host."""
 
 import hmac
-import re
 import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
@@ -14,19 +13,19 @@ from pydantic import TypeAdapter, ValidationError
 
 from assistant_bench.catalog import Api
 from assistant_bench.generation import load_generation
-from assistant_bench.harnesses.accounting import REQUEST_ID, TrialAccounting
+from assistant_bench.harnesses.accounting import TrialAccounting
 from assistant_bench.harnesses.endpoint import (
+    ConfirmedResponse,
     Endpoint,
     confirm_event_stream,
+    confirmed_response,
     is_event_stream,
-    response_payload,
 )
-from assistant_bench.harnesses.usage import MessagesUsage, measure
+from assistant_bench.harnesses.usage import MessagesUsage, usage_details
 
 
 _REQUEST = TypeAdapter(dict[str, Any])
 _CHOICES = TypeAdapter(list[dict[str, Any]])
-_EOL = re.compile(rb'[\r\n]')
 _UTF8_BOM = b'\xef\xbb\xbf'
 
 
@@ -89,7 +88,6 @@ async def connect(
                     await _forward_body(
                         upstream,
                         response,
-                        api=api,
                         calls=calls,
                     )
                 await response.write_eof()
@@ -172,8 +170,9 @@ async def _forward_event_stream(
                 if data:
                     completed = parser.feed(data)
                     if completed is not None:
-                        await tracker.confirm(completed)
-                        calls.append(_call_summary(api, completed))
+                        confirmed = await tracker.confirm(completed)
+                        if confirmed is not None:
+                            calls.append(_call_summary(confirmed))
             await response.write(frame)
         if tracker.admitted and not tracker.confirmed:
             raise ValueError('The inference stream has no terminal receipt.')
@@ -183,11 +182,10 @@ async def _forward_body(
     upstream: httpx2.Response,
     response: web.StreamResponse,
     *,
-    api: Api,
     calls: list[dict[str, Any]],
 ) -> None:
-    if isinstance(upstream.request.extensions.get(REQUEST_ID), str):
-        calls.append(_call_summary(api, response_payload(upstream)))
+    if (confirmed := confirmed_response(upstream)) is not None:
+        calls.append(_call_summary(confirmed))
     async for chunk in upstream.aiter_bytes():
         await response.write(chunk)
 
@@ -195,40 +193,33 @@ async def _forward_body(
 async def _sse_frames(
     chunks: AsyncIterator[bytes],
 ) -> AsyncIterator[tuple[bytes, bool]]:
-    buffer = bytearray()
     frame = bytearray()
+    line_has_data = False
+    pending_cr = False
+
     async for chunk in chunks:
-        buffer.extend(chunk)
-        for completed in _drain_frames(buffer, frame, eof=False):
-            yield completed, True
-    for completed in _drain_frames(buffer, frame, eof=True):
-        yield completed, True
-    if frame or buffer:
-        frame.extend(buffer)
+        if not chunk:
+            continue
+        if pending_cr:
+            chunk = b'\r' + chunk
+        pending_cr = chunk.endswith(b'\r')
+        if pending_cr:
+            chunk = chunk[:-1]
+
+        for line in chunk.splitlines(keepends=True):
+            frame.extend(line)
+            if line in (b'\r', b'\n', b'\r\n') and not line_has_data:
+                yield bytes(frame), True
+                frame.clear()
+            line_has_data = not line.endswith((b'\r', b'\n'))
+
+    if pending_cr:
+        frame.extend(b'\r')
+        if not line_has_data:
+            yield bytes(frame), True
+            return
+    if frame:
         yield bytes(frame), False
-
-
-def _drain_frames(buffer: bytearray, frame: bytearray, *, eof: bool) -> list[bytes]:
-    completed: list[bytes] = []
-    while match := _EOL.search(buffer):
-        pos = match.start()
-        if buffer[pos] == 0x0D:
-            if pos + 1 == len(buffer):
-                if not eof:
-                    break
-                end = pos + 1
-            elif buffer[pos + 1] == 0x0A:
-                end = pos + 2
-            else:
-                end = pos + 1
-        else:
-            end = pos + 1
-        frame.extend(buffer[:end])
-        del buffer[:end]
-        if pos == 0:
-            completed.append(bytes(frame))
-            frame.clear()
-    return completed
 
 
 def _sse_data(frame: bytes) -> str | None:
@@ -243,11 +234,11 @@ def _sse_data(frame: bytes) -> str | None:
     return '\n'.join(data) if data else None
 
 
-def _call_summary(api: Api, payload: Mapping[str, Any]) -> dict[str, Any]:
+def _call_summary(response: ConfirmedResponse) -> dict[str, Any]:
     return {
-        **measure(api, payload.get('usage')),
+        **usage_details(response.receipt.usage, reported=response.usage_reported),
         'responded': True,
-        'response_model': payload.get('model'),
+        'response_model': response.receipt.response_model,
     }
 
 

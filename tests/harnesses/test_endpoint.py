@@ -38,10 +38,9 @@ from assistant_bench.harnesses.endpoint import (
     Endpoint,
     HeaderSettings,
     confirm_event_stream,
+    confirmed_response,
     preflight,
-    receipt,
     request_id,
-    response_payload,
 )
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.messages import InputError
@@ -726,6 +725,47 @@ class TestEndpoint:
             assert len(endpoint.requests) == 1
             assert not begun_trial.fatal
 
+        @pytest.mark.parametrize(
+            ('status', 'body', 'outcome'),
+            [
+                (302, b'{"type":"message","stop_reason":"end_turn"}', 'http_error'),
+                (200, b'{"type":"error","stop_reason":"max_tokens"}', 'malformed'),
+                (200, b'[1,2]', 'malformed'),
+                (200, b'not json', 'malformed'),
+            ],
+            ids=['redirect', 'non-message', 'array', 'invalid-json'],
+        )
+        def test_confirms_unusable_buffered_responses(
+            self,
+            endpoint: StubEndpoint,
+            private_state: State,
+            status: int,
+            body: bytes,
+            outcome: str,
+        ) -> None:
+            endpoint.status = status
+            endpoint.content_type = 'application/json'
+            endpoint.stream = [body]
+            configured = Endpoint.read(endpoint.env.get, 'anthropic-messages')
+
+            async def request() -> httpx2.Response:
+                async with configured.http_client('anthropic-messages') as client:
+                    return await client.post(f'{endpoint.url}/v1/messages', json={})
+
+            confirmed = confirmed_response(asyncio.run(request()))
+
+            assert confirmed is not None
+            assert not confirmed.usage_reported
+            (stored,) = private_state.requests('sample')
+            assert isinstance(stored['receipt_json'], str)
+            saved = RequestReceipt.model_validate_json(stored['receipt_json'])
+            assert saved == confirmed.receipt
+            assert (saved.outcome, saved.http_status, saved.usage) == (
+                outcome,
+                status,
+                None,
+            )
+
         def test_a_refused_admission_does_not_reach_the_endpoint(
             self,
             endpoint: StubEndpoint,
@@ -997,15 +1037,11 @@ class TestEndpoint:
             assert begun_trial.fatal
 
 
-class TestResponsePayload:
-    def test_parses_uncached_objects_and_ignores_non_objects(self) -> None:
-        valid = httpx2.Response(200, json={'id': 'resp-1'})
-        array = httpx2.Response(200, json=[1, 2])
-        invalid = httpx2.Response(200, content=b'not json')
+class TestConfirmedResponse:
+    def test_ignores_a_response_without_confirmation(self) -> None:
+        response = httpx2.Response(200, json={'id': 'resp-1'})
 
-        assert response_payload(valid) == {'id': 'resp-1'}
-        assert response_payload(array) == {}
-        assert response_payload(invalid) == {}
+        assert confirmed_response(response) is None
 
 
 class TestConfirmEventStream:
@@ -1052,25 +1088,6 @@ class TestRequestId:
         self, api: Api, headers: dict[str, str], expected: str | None
     ) -> None:
         assert request_id(api, headers) == expected
-
-
-class TestReceipt:
-    @pytest.mark.parametrize('status', [199, 302, 503])
-    def test_classifies_any_non_2xx_status_as_http_error(self, status: int) -> None:
-        recorded = receipt('openai-responses', response(), status, 'req-1')
-
-        assert recorded.outcome == 'http_error'
-        assert recorded.http_status == status
-
-    def test_classifies_non_message_anthropic_payload_before_stop_reason(self) -> None:
-        recorded = receipt(
-            'anthropic-messages',
-            {'type': 'error', 'stop_reason': 'max_tokens'},
-            200,
-            'req-1',
-        )
-
-        assert recorded.outcome == 'malformed'
 
 
 class TestPreflight:
