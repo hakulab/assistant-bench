@@ -55,13 +55,8 @@ class Probe:
         price = self.actual.price
         if price is None or price.cache_write is None:
             return None
-        return price.cost(
-            input_tokens=self.actual.context_window,
-            cached_tokens=0,
-            cache_write_tokens=self.actual.context_window
-            if price.cache_write > price.input
-            else 0,
-            output_tokens=self.actual.max_output_tokens,
+        return price.full_context_ceiling(
+            self.actual.context_window, self.actual.max_output_tokens
         )
 
 

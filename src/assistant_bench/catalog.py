@@ -61,6 +61,15 @@ class Price(BaseModel):
             + output_tokens * self.output
         ) / 1_000_000
 
+    def full_context_ceiling(
+        self, context_window: int, max_output_tokens: int
+    ) -> float:
+        """Price a full input and output allowance at the highest known rates."""
+        input_rate = max(self.input, self.cache_read, self.cache_write or 0)
+        return (
+            context_window * input_rate + max_output_tokens * self.output
+        ) / 1_000_000
+
 
 class CatalogModel(BaseModel):
     """One model entry from `models.toml`."""

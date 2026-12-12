@@ -45,11 +45,9 @@ class Accounting(BaseModel):
             system=system.name,
             price=price,
             ceiling_usd=(
-                (
-                    system.context_window * max(price.input, price.cache_write or 0)
-                    + system.max_output_tokens * price.output
+                price.full_context_ceiling(
+                    system.context_window, system.max_output_tokens
                 )
-                / 1_000_000
                 if price is not None
                 else None
             ),
