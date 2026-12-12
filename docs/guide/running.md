@@ -66,7 +66,9 @@ uv run bench spend
 uv run bench spend --system coding-repo/opus-5.5-high --condition installed
 ```
 
-Private D1 records paid request admissions, terminal receipts, and frozen prices before execution. Unknown costs impute from the system's own mean tokens per measured response, borrow the costliest family peer's mean (with peer cache priced as plain input), or show a context-plus-completion ceiling when no system has measured usage (excluded from budget checks). Before Harbor starts, `bench run` prints pending trials and projected cost. When `budget_usd` is set and known plus imputed spend and estimable projections exceed it, the entire run refuses before any job starts. Priced systems without prior usage warn that the run can exceed the budget, while unpriced or regrade-only runs never refuse. `bench spend` takes the same selectors as `bench run` to preview the ledger and projection without executing.
+Private D1 stores frozen prices before attempts start, admits each paid request before dispatch, and records terminal receipts upon confirmation. Unknown costs use the system's own mean tokens per measured response or borrow the costliest family peer's mean, pricing the peer's cache reads and writes as plain input. When no system has measured usage, estimates show a context-plus-completion ceiling excluded from budget checks. The ceiling uses the highest configured input rate, including cache reads and known cache writes. Canaries require a known cache write price for an upper bound.
+
+Before Harbor starts, `bench run` prints pending trials and projected cost. When `budget_usd` is set and known plus imputed spend and estimable projections exceed it, the entire run refuses before any job starts. Priced systems without prior usage warn that the run can exceed the budget, while unpriced or regrade-only runs never refuse. `bench spend` takes the same selectors as `bench run` to preview the ledger and projection without executing.
 
 ### Model Swaps
 
