@@ -141,7 +141,7 @@ test('uses the latest closed report across the site and retains earlier rounds',
   expect(latest.querySelector('main time')?.getAttribute('datetime')).toBe(latestAt);
   expect(latest.querySelector('main')?.textContent).not.toContain('This is an earlier round.');
   expect(
-    archived.querySelector(`nav[aria-label="Rounds"] a[href="/${board}/"]`)?.textContent?.trim(),
+    archived.querySelector(`nav[aria-label="Rounds"] a[href="/${board}/"]`)?.textContent.trim(),
   ).toBe('2026-10-21 (latest)');
   expect(archived.querySelector('a[href="/writing/zh/acme-large/"]')?.textContent).toBe(
     'Acme Large',
