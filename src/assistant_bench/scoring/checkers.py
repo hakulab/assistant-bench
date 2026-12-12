@@ -5,6 +5,7 @@ import unicodedata
 from collections.abc import Sequence, Set as AbstractSet
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_core.normalize import NEWLINES_RE
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 from markdown_it.tree import SyntaxTreeNode
@@ -165,7 +166,7 @@ def _han_punctuation(span: str) -> bool:
 
 
 def _list_spacing(source: str, tokens: Sequence[Token]) -> bool:
-    lines = source.splitlines()
+    lines = NEWLINES_RE.split(source)
     tree = SyntaxTreeNode([token for token in tokens if token.type != 'inline'])
     for listing in tree.walk(include_self=False):
         if listing.type not in {'bullet_list', 'ordered_list'}:
@@ -197,7 +198,7 @@ def _list_spacing(source: str, tokens: Sequence[Token]) -> bool:
 
 
 def _blank(line: str) -> bool:
-    return re.fullmatch(r'\s*(?:>\s*)*', line) is not None
+    return re.fullmatch(r'[ \t]*(?:>[ \t]*)*', line) is not None
 
 
 def _han(character: str) -> bool:

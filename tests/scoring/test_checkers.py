@@ -117,8 +117,26 @@ class TestEvaluate:
             ('list-spacing', '- First.\n- Second.', '- First.\n\n- Second.', {}),
             (
                 'list-spacing',
+                'One\u2028two\n\n- First.\n- Second.',
+                'One\u2028two\n\n- First.\n\n- Second.',
+                {},
+            ),
+            (
+                'list-spacing',
+                'One\u2028two\r\n\r\n- First.\r\n\r\n  - Nested.\r\n\r\n- Second.',
+                'One\u2028two\r\n\r\n- First.\r\n\r\n  - Nested.\r\n- Second.',
+                {},
+            ),
+            (
+                'list-spacing',
                 '- First.\n\n  - Nested.\n\n- Second.',
                 '- First.\n  - Nested.\n- Second.',
+                {},
+            ),
+            (
+                'list-spacing',
+                '- First.\n\n  - Nested.\n\n- Second.',
+                '- First.\n\n  - Nested.\n  \xa0\n- Second.',
                 {},
             ),
             (
