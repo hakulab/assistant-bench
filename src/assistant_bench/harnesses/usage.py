@@ -122,18 +122,14 @@ def _usage_mapping(usage: BaseModel | Mapping[str, Any] | None) -> Mapping[str, 
 
 
 def measure(api: Api, reported: object) -> dict[str, Any]:
-    """Return the details a call records about its usage.
+    """Record validated counters and flag inconsistent reported usage."""
+    return usage_details(measured_usage(api, reported), reported=reported is not None)
 
-    The details hold the payload as `reported_usage`, whether it was reported but
-    inconsistent, and the measured counters, which `MeasuredUsage.from_details`
-    reads back.
-    """
-    payload = _payload(reported)
-    usage = measured_usage(api, payload)
+
+def usage_details(usage: MeasuredUsage | None, *, reported: bool) -> dict[str, Any]:
     return {
         **(usage.details if usage else {'reasoning_tokens': None}),
-        'reported_usage': payload,
-        'usage_invalid': payload is not None and usage is None,
+        'usage_invalid': reported and usage is None,
     }
 
 

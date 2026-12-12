@@ -38,10 +38,10 @@ from assistant_bench.harnesses.endpoint import (
     Endpoint,
     HeaderSettings,
     confirm_event_stream,
+    confirmed_response,
     preflight,
     receipt,
     request_id,
-    response_payload,
 )
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.messages import InputError
@@ -997,15 +997,11 @@ class TestEndpoint:
             assert begun_trial.fatal
 
 
-class TestResponsePayload:
-    def test_parses_uncached_objects_and_ignores_non_objects(self) -> None:
-        valid = httpx2.Response(200, json={'id': 'resp-1'})
-        array = httpx2.Response(200, json=[1, 2])
-        invalid = httpx2.Response(200, content=b'not json')
+class TestConfirmedResponse:
+    def test_ignores_a_response_without_confirmation(self) -> None:
+        response = httpx2.Response(200, json={'id': 'resp-1'})
 
-        assert response_payload(valid) == {'id': 'resp-1'}
-        assert response_payload(array) == {}
-        assert response_payload(invalid) == {}
+        assert confirmed_response(response) is None
 
 
 class TestConfirmEventStream:

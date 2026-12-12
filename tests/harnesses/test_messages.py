@@ -117,7 +117,7 @@ class TestMessageResult:
                 )
                 == expected
             )
-            assert details['reported_usage'] == usage
+            assert 'reported_usage' not in details
 
     class TestCheck:
         @pytest.mark.parametrize(
@@ -210,7 +210,7 @@ class TestRequestMessages:
         assert len(endpoint.requests) == 1
         assert not result.complete
         details = result.details
-        assert (details['responded'], details['reported_usage']) == (False, None)
+        assert details['responded'] is False
         assert 'input_tokens' not in details
         assert not artifact.exists()
         (client,) = messages_clients
@@ -300,7 +300,6 @@ class TestRequestMessages:
 
         asyncio.run(run())
 
-        assert result.details['reported_usage'] == payload['usage']
         assert result.details['usage_invalid'] is (cache_write_tokens != 10)
         stored_payload = json.loads((tmp_path / 'message.json').read_text())
         assert stored_payload.pop('usage') == payload['usage']

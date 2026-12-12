@@ -14,14 +14,15 @@ from pydantic import TypeAdapter, ValidationError
 
 from assistant_bench.catalog import Api
 from assistant_bench.generation import load_generation
-from assistant_bench.harnesses.accounting import REQUEST_ID, TrialAccounting
+from assistant_bench.harnesses.accounting import TrialAccounting
 from assistant_bench.harnesses.endpoint import (
+    ConfirmedResponse,
     Endpoint,
     confirm_event_stream,
+    confirmed_response,
     is_event_stream,
-    response_payload,
 )
-from assistant_bench.harnesses.usage import MessagesUsage, measure
+from assistant_bench.harnesses.usage import MessagesUsage, usage_details
 
 
 _REQUEST = TypeAdapter(dict[str, Any])
@@ -89,7 +90,6 @@ async def connect(
                     await _forward_body(
                         upstream,
                         response,
-                        api=api,
                         calls=calls,
                     )
                 await response.write_eof()
@@ -172,8 +172,9 @@ async def _forward_event_stream(
                 if data:
                     completed = parser.feed(data)
                     if completed is not None:
-                        await tracker.confirm(completed)
-                        calls.append(_call_summary(api, completed))
+                        confirmed = await tracker.confirm(completed)
+                        if confirmed is not None:
+                            calls.append(_call_summary(confirmed))
             await response.write(frame)
         if tracker.admitted and not tracker.confirmed:
             raise ValueError('The inference stream has no terminal receipt.')
@@ -183,11 +184,10 @@ async def _forward_body(
     upstream: httpx2.Response,
     response: web.StreamResponse,
     *,
-    api: Api,
     calls: list[dict[str, Any]],
 ) -> None:
-    if isinstance(upstream.request.extensions.get(REQUEST_ID), str):
-        calls.append(_call_summary(api, response_payload(upstream)))
+    if (confirmed := confirmed_response(upstream)) is not None:
+        calls.append(_call_summary(confirmed))
     async for chunk in upstream.aiter_bytes():
         await response.write(chunk)
 
@@ -243,11 +243,11 @@ def _sse_data(frame: bytes) -> str | None:
     return '\n'.join(data) if data else None
 
 
-def _call_summary(api: Api, payload: Mapping[str, Any]) -> dict[str, Any]:
+def _call_summary(response: ConfirmedResponse) -> dict[str, Any]:
     return {
-        **measure(api, payload.get('usage')),
+        **usage_details(response.receipt.usage, reported=response.usage_reported),
         'responded': True,
-        'response_model': payload.get('model'),
+        'response_model': response.receipt.response_model,
     }
 
 

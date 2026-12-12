@@ -764,6 +764,8 @@ class TestConnect:
         upstream_path: str,
         payload: dict[str, Any],
     ) -> None:
+        if api == 'openai-responses':
+            payload = {**payload, 'model': 'test-key'}
         endpoint.response = payload
         configured = Endpoint.read(endpoint.env.get, api)
 
@@ -787,7 +789,9 @@ class TestConnect:
         (sent,) = endpoint.requests
         assert sent.path == upstream_path
         assert len(calls) == 1
-        assert calls[0]['response_model'] == 'large-2026'
+        expected_model = None if api == 'openai-responses' else 'large-2026'
+        assert calls[0]['response_model'] == expected_model
+        assert 'reported_usage' not in calls[0]
         assert calls[0]['output_tokens'] == 40
         (stored,) = private_state.requests('sample')
         assert isinstance(stored['receipt_json'], str)
@@ -799,6 +803,7 @@ class TestConnect:
             else 'completed'
         )
         assert saved.outcome == expected_outcome
+        assert saved.response_model == expected_model
         assert saved.usage == MeasuredUsage.from_details(calls[0])
         assert not begun_trial.fatal
 
@@ -818,6 +823,7 @@ class TestConnect:
         ending: bytes,
     ) -> None:
         payload = completion('Hello, 世界.', finish_reason='length')
+        payload['model'] = 'test-key'
         raw = b''.join(
             frame.replace(b'\n', ending) for frame in completion_stream(payload)
         )
@@ -863,13 +869,14 @@ class TestConnect:
         assert calls[0]['cache_tokens'] == 100
         assert calls[0]['output_tokens'] == 40
         assert calls[0]['reasoning_tokens'] == 25
+        assert calls[0]['response_model'] is None
         (stored,) = private_state.requests('sample')
         assert isinstance(stored['receipt_json'], str)
         saved = RequestReceipt.model_validate_json(stored['receipt_json'])
         assert saved.api == 'openai-chat-completions'
         assert saved.outcome == 'incomplete'
         assert saved.response_id == 'chatcmpl-1'
-        assert saved.response_model == 'large-2026'
+        assert saved.response_model is None
         assert saved.usage == MeasuredUsage.from_details(calls[0])
         assert not begun_trial.fatal
 
