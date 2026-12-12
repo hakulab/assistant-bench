@@ -128,6 +128,12 @@ class TestEvaluate:
                 {},
             ),
             (
+                'list-spacing',
+                '-\n\n- First paragraph.\n\n  Second paragraph.',
+                '-\n- First paragraph.\n\n  Second paragraph.',
+                {},
+            ),
+            (
                 'tree-comments',
                 '```\na/    # Data\nbb/   # Notes\n```',
                 '```\na/ # Data\nbb/ # Notes\n```',

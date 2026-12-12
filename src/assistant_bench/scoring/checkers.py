@@ -14,7 +14,7 @@ from assistant_bench.families import CheckContext, CheckRule
 from assistant_bench.scoring.gates import MARKDOWN_FENCES, PROSE_FENCES, is_prose_fence
 
 
-REVISION = 'format-2'
+REVISION = 'format-3'
 _MARKDOWN = MarkdownIt('commonmark', {'html': False})
 _TREE_COMMENT = re.compile(r'\S([ \t]+)(#.*)$')
 
@@ -170,25 +170,29 @@ def _list_spacing(source: str, tokens: Sequence[Token]) -> bool:
     for listing in tree.walk(include_self=False):
         if listing.type not in {'bullet_list', 'ordered_list'}:
             continue
-        items = listing.children
-        blocks = [
-            (block.type, positions[0])
-            for item in items
-            for block in item.children
-            if (positions := block.map) is not None
-        ]
-        complex_items = len(blocks) > len(items) or any(
-            kind != 'paragraph' for kind, _ in blocks
-        )
-        for item in items[1:]:
+
+        item_blocks: list[tuple[int, list[tuple[str, int]]]] = []
+        for item in listing.children:
             assert item.map is not None
-            if _blank(lines[item.map[0] - 1]) != complex_items:
-                return False
-        if complex_items:
-            starts = {item.map[0] for item in items if item.map is not None}
-            for _, start in blocks:
-                if start not in starts and not _blank(lines[start - 1]):
-                    return False
+            blocks = [
+                (block.type, positions[0])
+                for block in item.children
+                if (positions := block.map) is not None
+            ]
+            item_blocks.append((item.map[0], blocks))
+
+        loose = any(
+            len(blocks) > 1 or any(kind != 'paragraph' for kind, _ in blocks)
+            for _, blocks in item_blocks
+        )
+        if any(_blank(lines[start - 1]) != loose for start, _ in item_blocks[1:]):
+            return False
+        if loose and any(
+            start != item_start and not _blank(lines[start - 1])
+            for item_start, blocks in item_blocks
+            for _, start in blocks
+        ):
+            return False
     return True
 
 
