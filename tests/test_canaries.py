@@ -123,10 +123,17 @@ class TestProbe:
             [
                 (Price(input=2, output=10, cache_read=0.2, cache_write=2.5), 0.27048),
                 (Price(input=3, output=10, cache_read=0.2, cache_write=2.5), 0.32048),
+                (Price(input=2, output=10, cache_read=4, cache_write=2.5), 0.42048),
                 (Price(input=2, output=10, cache_read=0.2), None),
                 (None, None),
             ],
-            ids=['write-rate', 'input-rate', 'unknown-write-rate', 'unpriced'],
+            ids=[
+                'write-rate',
+                'input-rate',
+                'read-rate',
+                'unknown-write-rate',
+                'unpriced',
+            ],
         )
         def test_uses_the_actual_probe_allowance_and_dearest_input_rate(
             self, price: Price | None, expected: float | None, tmp_path: Path

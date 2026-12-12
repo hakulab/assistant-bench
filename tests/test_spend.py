@@ -311,6 +311,16 @@ class TestSummarize:
                 LARGE, (None, None), (True, 2, 0.0, NOTHING_IMPUTED, 0.7), id='ceiling'
             ),
             pytest.param(
+                make_system(
+                    price=Price(input=2, output=10, cache_read=4, cache_write=2.5),
+                    context_window=100_000,
+                    max_output_tokens=10_000,
+                ),
+                (None,),
+                (True, 1, 0.0, NOTHING_IMPUTED, 0.5),
+                id='ceiling-at-cache-read-rate',
+            ),
+            pytest.param(
                 UNPRICED,
                 (USAGE, None),
                 (False, 1, 0.0, NOTHING_IMPUTED, 0.0),
