@@ -208,3 +208,19 @@ class TestGenerationSpec:
             'options.removed: "old" -> <absent>'
         )
         assert spec_diff(before, before) == ''
+
+    def test_spec_diff_distinguishes_dotted_keys_from_nested_paths(self) -> None:
+        before = GenerationSpec(
+            harness='generate',
+            model='acme-large',
+            version='1',
+            options={'a.b': 1, 'a': {'b': 2}},
+        )
+        after = GenerationSpec(
+            harness='generate',
+            model='acme-large',
+            version='1',
+            options={'a.b': 3, 'a': {'b': 2}},
+        )
+
+        assert spec_diff(before, after) == 'options["a.b"]: 1 -> 3'
