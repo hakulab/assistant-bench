@@ -1,36 +1,36 @@
 # Running
 
-Point the bench at a model endpoint, validate and run families, collect outputs, manage voting, and close rounds. [Quickstart](quickstart.md) covers initial setup.
+See [Quickstart](quickstart.md) for initial setup.
 
 ## The Model Endpoint
 
-Every system calls its configured API at the endpoint in `.env`, which `bench` loads from the working directory or a parent: OpenAI-compatible Chat Completions or Responses, or Anthropic Messages (`api = "anthropic-messages"`). Copy [`.env.example`](../../.env.example) and fill in:
+`bench` loads `.env` from the working directory or a parent ([`.env.example`](../../.env.example)). OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages share credentials and connection settings.
 
-| Variable                        | Value                                                                                                                                     |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `BENCH_API_BASE_URL`            | OpenAI-compatible base URL, including `/v1`                                                                                               |
-| `BENCH_ANTHROPIC_BASE_URL`      | Messages API base URL, to which the SDK appends `/v1/messages`. Required for Messages systems                                             |
-| `BENCH_API_KEY_FILE`            | File holding the API key, keeping the key out of the checkout                                                                             |
-| `BENCH_API_CA_FILE`             | Optional. CA bundle for an endpoint whose certificate the system store does not trust                                                     |
-| `BENCH_API_HEADERS`             | Optional. JSON object of ordinary extra request headers                                                                                   |
-| `BENCH_API_SECRET_HEADERS_FILE` | Optional. File holding a JSON object of confidential extra request headers                                                                |
-| `BENCH_API_LOCAL_ADDRESS`       | Optional. Local IP address for outgoing connections (such as `0.0.0.0` for IPv4). A bound client connects directly and ignores proxy vars |
+| Variable                        | Purpose                                                            |
+| ------------------------------- | ------------------------------------------------------------------ |
+| `BENCH_API_BASE_URL`            | OpenAI-compatible URL with `/v1`                                   |
+| `BENCH_ANTHROPIC_BASE_URL`      | Messages URL (appends `/v1/messages`), required for Messages       |
+| `BENCH_API_KEY_FILE`            | Path to an API key file outside the checkout                       |
+| `BENCH_API_CA_FILE`             | Optional CA bundle for certificates outside the system trust store |
+| `BENCH_API_HEADERS`             | Optional JSON object of ordinary request headers                   |
+| `BENCH_API_SECRET_HEADERS_FILE` | Optional path to a JSON file of confidential request headers       |
+| `BENCH_API_LOCAL_ADDRESS`       | Optional local IP for direct connections                           |
 
-Both APIs share the key file, CA bundle, headers, and local address. Confidential header values belong in `BENCH_API_SECRET_HEADERS_FILE`, and artifacts and receipt metadata are audited against those values and sent authentication headers. `BENCH_API_HEADERS` cannot set `Authorization`, `Proxy-Authorization`, or `x-api-key`, and header names must be unique ignoring case across both maps. Without `BENCH_API_LOCAL_ADDRESS`, the client honors `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY`.
+Artifacts and receipts are audited against `BENCH_API_SECRET_HEADERS_FILE` values and sent auth headers. `BENCH_API_HEADERS` forbids `Authorization`, `Proxy-Authorization`, and `x-api-key`, and header names must be case-insensitively unique across `BENCH_API_HEADERS` and `BENCH_API_SECRET_HEADERS_FILE`. When `BENCH_API_LOCAL_ADDRESS` is unset, HTTP clients honor `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY`.
 
 ## Checking a Family
 
 ```bash
 uv run bench check
 uv run bench check smoke-text
-uv run bench check coding-repo --task <task>
+uv run bench check smoke --task echo
 ```
 
-`bench check` validates each named family, or every family when none is named, and `--task` narrows one task family. Case families render into Harbor tasks without Docker or an endpoint. Task families also run each task's reference solution and a do-nothing agent under Docker, as [Authoring](authoring.md#tasks) describes. Checks read committed sources by default, and `--private` adds cases from the pinned private repository (requiring GitHub auth but no D1 access).
+Without family names, `bench check` checks every family. `--private` adds pinned private sources (GitHub auth, no D1). Cases render without Docker or an endpoint, while tasks run `oracle` and `nop` under Docker ([Authoring](authoring.md#tasks)).
 
 ## Setting Up Private D1
 
-Runs and collection use the `DB` binding in `web/wrangler.toml`'s `private` environment. On a new database, apply the [voting migrations](#setting-up-a-vote-store) with `--env private` first. Wrangler does not track the numbered runtime SQL files in [`src/assistant_bench/sql/private/`](../../src/assistant_bench/sql/private/), so inspect remote definitions, apply each missing file in numeric order only when all its objects are absent (resolving any partial or differing definition first), and re-run the schema query to verify:
+Runs and collection use the private environment's `DB` binding in `web/wrangler.toml`. Apply [voting migrations](#setting-up-a-vote-store) (`--env private`) on a new DB first. Wrangler skips [`src/assistant_bench/sql/private/`](../../src/assistant_bench/sql/private/), so query remote objects, apply missing numbered files in order only when all their objects are absent (resolve drift first), and re-query.
 
 ```bash
 pnpm --filter web exec wrangler d1 execute DB --env private --remote --command 'SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name'
@@ -46,9 +46,13 @@ uv run bench run smoke-text
 uv run bench run --system instructions-format/gpt-6.2-sol-high --condition prompted
 ```
 
-`bench systems` lists runnable `<family>/<model-effort>` IDs and conditions. Omitting selectors in `bench run` runs every family with listed systems, naming families narrows to them, repeatable `--system` accepts qualified or unqualified IDs, and `--condition` selects a condition (`default` for bare, or a named condition) with or without `--system`. Case trials need no Docker, while task trials run under Docker, and installed agents require a named local Unix-socket or Docker Desktop `DOCKER_CONTEXT` (standalone `DOCKER_HOST` and SSH or TCP contexts are unsupported because the model proxy runs on the host). Runs require a clean revision on canonical GitHub `main`, an authenticated `BENCH_DATA_REPOSITORY`, and [private D1 credentials](#voting), as [Data](../conventions/data.md#the-data-directory) explains.
+`bench systems` lists `<family>/<model-effort>` IDs and conditions. With no selectors, `bench run` runs every family with a roster. Repeatable `--system` takes qualified or unqualified IDs, and `--condition` (`default` or named) works standalone.
 
-Before family trials start, `bench run` evaluates the system's route canary. When Harbor exits (including on failure), it stages completed artifacts on a private `artifacts/<run_id>` branch and prints its review PR. Review and merge each PR before running `bench collect` or resuming that family so the command can audit the merged payload, register its canonical commit, and settle paid claims. A PR API failure recovers on rerun without another model call, a closed unmerged PR must be reopened, and a process killed before sealing receipts stops affected commands until inspected. Trial reuse, environment shifts when adding or removing the only installed agent, and task or case version bumps follow [Architecture](../design/architecture.md#reruns). Fingerprint conflicts and adding or removing systems follow [Systems](../design/systems.md#fingerprints) and [Authoring](authoring.md#systems).
+Runs require a clean revision on canonical GitHub `main`, authenticated `BENCH_DATA_REPOSITORY`, and [private D1 credentials](#voting) ([Data](../conventions/data.md#the-data-directory)). Cases skip Docker, tasks use Docker, and installed agents require a named Docker context backed by a local Unix socket or Docker Desktop (`DOCKER_CONTEXT`). The host model proxy does not support standalone `DOCKER_HOST` or SSH and TCP contexts.
+
+`bench run` checks route canaries before pending trials. When Harbor exits, including on failure, it stages completed artifacts on `artifacts/<run_id>` in the private data repository and prints the review PR. Unmerged PRs block `bench collect` and further `bench run` calls for that family; review the payloads and merge each PR so `bench collect` or the next `bench run` can register the commit and settle paid claims.
+
+PR API failures recover on rerun without model calls, closed unmerged PRs must be reopened, and processes killed before sealing receipts block affected commands until inspected. See [Architecture](../design/architecture.md#reruns) for reruns, version bumps, and installed-agent environment shifts, plus [Systems](../design/systems.md#fingerprints) and [Authoring](authoring.md#systems) for fingerprints.
 
 ## Collecting Outputs
 
@@ -57,7 +61,7 @@ uv run bench collect
 uv run bench collect smoke-text
 ```
 
-`bench run` collects its own trials, and closing a `tests` family re-collects them. `bench collect` re-collects on demand from registered artifacts, sealing a new output generation in private D1 according to [Architecture](../design/architecture.md#reruns). The summary lists errors, gate failures, unsolved tasks, and ledger spend. [Reports](../design/reports.md#results) defines aggregate denominators and missing-cost labels.
+`bench run` collects its trials automatically, and `bench close` re-collects `tests` families. `bench collect` seals a new private D1 generation from registered artifacts ([Architecture](../design/architecture.md#reruns)), reporting errors, gate failures, unsolved tasks, and spend ([Reports](../design/reports.md#results)).
 
 ## Spend and Budgets
 
@@ -66,17 +70,30 @@ uv run bench spend
 uv run bench spend --system coding-repo/opus-5.5-high --condition installed
 ```
 
-Private D1 stores frozen prices before attempts start, admits each paid request before dispatch, and records terminal receipts upon confirmation. Unknown costs use the system's own mean tokens per measured response or borrow the costliest family peer's mean, pricing the peer's cache reads and writes as plain input. When no system has measured usage, estimates show a context-plus-completion ceiling excluded from budget checks. The ceiling uses the highest configured input rate, including cache reads and known cache writes. Canaries require a known cache write price for an upper bound.
+`bench` records frozen prices in private D1 before attempts, admits paid requests before dispatch, and logs terminal receipts on confirmation. Canaries require a known cache write price for an upper bound. `bench spend` previews the spend ledger and cost projections using the same selectors as `bench run`.
 
-Before Harbor starts, `bench run` prints pending trials and projected cost. When `budget_usd` is set and known plus imputed spend and estimable projections exceed it, the entire run refuses before any job starts. Priced systems without prior usage warn that the run can exceed the budget, while unpriced or regrade-only runs never refuse. `bench spend` takes the same selectors as `bench run` to preview the ledger and projection without executing.
+Unknown costs use the system's mean tokens per measured response or the costliest family peer's mean (pricing peer cache reads and writes as plain input). Without measured usage, estimates show a context-plus-completion ceiling priced at the highest configured input rate (including cache reads and known cache writes), and budget checks exclude that ceiling.
+
+`bench run` prints pending trials and projected cost first. If known spend, imputed spend, and estimable projections together exceed `budget_usd`, the bench stops before starting any job.
+
+A priced system without usable history borrows a family peer's estimate. Without either source, its pending work adds no projected cost and a configured budget triggers a warning. The budget check permits runs with no priced pending trials.
 
 ### Model Swaps
 
-[Route canaries](../design/systems.md#model-swaps) run before pending family trials and are recorded separately in private D1. A failed probe or detected swap refuses the run, and `bench arena prepare` and `bench close` on a `tests` family refuse a pool showing a swap. After confirming a route change is benign, clear its baseline with `uv run bench reset-canary <family>/<model-effort>` (optionally `--condition`), which preserves probe records and spend. A changed model requires a new system name per [Authoring](authoring.md#systems).
+[Route canaries](../design/systems.md#model-swaps) run before pending trials and log separately in private D1. A failed probe or detected swap stops the run. `bench arena prepare` rejects a pool showing a swap, as does `bench close` for a `tests` family.
+
+```bash
+uv run bench reset-canary instructions-format/gpt-6.2-sol-high --condition prompted
+```
+
+After verifying a benign route change, reset its baseline. The bench retains probes and spend. Changed models need new system names ([Authoring](authoring.md#systems)).
 
 ## Voting
 
-Public production voting requires `public_voting = true` in `family.toml`. Cloud commands need a Cloudflare API token with D1 Edit. Set one credential source in `.env`: `BENCH_D1_TOKEN_FILE` (a file holding the token) or `BENCH_D1_ENV_FILE` (a dotenv file defining `CLOUDFLARE_API_TOKEN`, read without variable expansion).
+Public production voting requires `public_voting = true` in `family.toml`. Cloud commands need a Cloudflare API token with D1 Edit from one credential source in `.env`.
+
+- `BENCH_D1_TOKEN_FILE` points to a file holding the token.
+- `BENCH_D1_ENV_FILE` points to a dotenv file defining `CLOUDFLARE_API_TOKEN`, read without variable expansion.
 
 ```bash
 uv run bench arena prepare writing-zh production
@@ -86,21 +103,20 @@ uv run bench arena publish production <publication-id>
 uv run bench arena status production writing-zh
 ```
 
-`prepare` pins an existing sealed generation in private D1 (run `bench collect` first when outputs are missing or stale). Review `inspect` before publishing that ID. Re-publishing the same ID is idempotent, and an interrupted publish completes on rerun. [Arena](../design/arena.md#publication-and-closing) describes publication contents and case splits.
+`prepare` pins a sealed private D1 generation (run `uv run bench collect` if it is missing or stale). Review the `inspect` output before publishing. Publishing is idempotent and resumes after interruption ([Arena](../design/arena.md#publication-and-closing)).
 
 ### Private Voting
 
-```bash
-uv run bench arena prepare writing-zh private
-uv run bench arena inspect <publication-id>
-uv run bench arena publish private <publication-id>
-```
+Use target `private` with the same `prepare`, `inspect`, and `publish` flow for held-out, transcript, or non-`public_voting` families.
 
-Use the private store for held-out and transcript-derived cases and families without `public_voting`. Inspect with `bench arena status private` and `bench arena votes private <family>`.
+```bash
+uv run bench arena status private
+uv run bench arena votes private writing-zh
+```
 
 ### Setting Up a Vote Store
 
-`web/wrangler.toml` names each target's database and `web/migrations/` holds its schema. Create a missing database, record its `database_id` under `[[env.<target>.d1_databases]]`, apply migrations (CI applies production migrations on deploy, while staging is applied manually), pipe each target's `secrets.required` keys directly into Wrangler (using the Turnstile secret matching `TURNSTILE_SITEKEY`, plus Access identity secrets on private targets), and deploy a branch to staging when testing:
+Record each `database_id` under `[[env.<target>.d1_databases]]` in `web/wrangler.toml`. CI runs `web/migrations/` on production deploy (staging is manual). Pipe generated keys or redirect secret files into Wrangler for each target's `secrets.required` keys (Turnstile matching `TURNSTILE_SITEKEY`, plus Access identity secrets on private targets).
 
 ```bash
 pnpm --filter web exec wrangler d1 create assistant-bench-arena-staging
@@ -112,11 +128,9 @@ pnpm build
 pnpm --filter web exec wrangler deploy --env staging
 ```
 
-Rotate `ACTOR_KEY` or `IP_TAG_KEY` only on a leak, since rotating them signs browsers out, reorders pairs, or resets network tags.
+Rotate `ACTOR_KEY` or `IP_TAG_KEY` only after a leak. Rotation signs browsers out, reorders pairs, or resets network tags.
 
 ### Moderation
-
-Copy opaque network tags and browser IDs from `bench arena votes` listings, then pass exactly one of `--ip-tag`, `--actor`, or repeatable `--vote` to `exclude` or `restore`:
 
 ```bash
 uv run bench arena votes production writing-zh
@@ -126,7 +140,7 @@ uv run bench arena exclude production writing-zh --reason <text> --ip-tag <tag>
 uv run bench arena restore production writing-zh --vote <id> --vote <id>
 ```
 
-[Arena](../design/arena.md#moderation) describes exclusion scope and review signals.
+Copy opaque network tags or browser IDs from `votes`, and pass one selector (`--vote` may be repeated) to `exclude` or `restore` ([Arena](../design/arena.md#moderation)).
 
 ## Closing a Round
 
@@ -135,4 +149,4 @@ uv run bench close writing-zh
 uv run bench close writing-zh --snapshot <snapshot-id>
 ```
 
-Close a voted family from its current vote pool or replay a sealed snapshot with `--snapshot <id>`, or close a `tests` or `checkers` family from its collected generation. Commit `reports/<family>/<round>.json` through a PR. [Reports](../design/reports.md#closing-a-round) describes the frozen evidence.
+Close voted families from live votes or `--snapshot`, or `tests` and `checkers` from collected generations. Commit `reports/<family>/<round>.json` via PR ([Reports](../design/reports.md#closing-a-round)).

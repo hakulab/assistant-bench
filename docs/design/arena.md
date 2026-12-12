@@ -1,95 +1,108 @@
 # Arena
 
-The arena shows blind pairs of outputs from a family scored by votes and records each choice. The [module map](architecture.md#module-map) identifies the `bench` side's implementation boundaries, and `web/worker/` holds the voting Worker that [TypeScript](../conventions/typescript.md#the-voting-worker) describes.
+The arena scores families by blind pairwise votes and records each choice. See the [module map](architecture.md#module-map) for `bench` boundaries and [TypeScript](../conventions/typescript.md#the-voting-worker) for the voting Worker in `web/worker/`.
 
 ## Publication and Closing
 
-The `bench` process publishes outputs to a vote store and reads votes back through Cloudflare's D1 REST API. [Running](../guide/running.md#voting) covers credentials and the publication procedure. `web/wrangler.toml` names the account and each target's database.
+`bench` publishes outputs and reads votes via Cloudflare's D1 REST API ([Running](../guide/running.md#voting)). Production votes on public and synthetic cases when `public_voting` is set, and private D1 holds all other cases.
 
-Production votes on the public and synthetic cases of a family that sets `public_voting`. Every other case is voted in the private cloud store. `bench close` combines both stores. `prepare` pins the family's sealed output collection and reconstructs its recorded family, cases, and system names, keeps the listed systems' outputs for the selected target, and stages the normalized publication in private D1. A production preparation requires `public_voting`. `inspect` reconstructs the prepared publication and renders its instruction, checklist, passing outputs under system names, and failing or ungraded outputs with gates from the pinned collection. Reviewing this listing and publishing its exact ID approves it.
+`prepare` pins the sealed collection, reconstructs family, cases, and listed systems for the target, and stages normalized rows in private D1 (`public_voting` required for production). `inspect` shows instructions, checklists, passing outputs under system names, and failing or ungraded outputs with gates. Publishing that exact ID approves it.
 
-- **Identities.** The publication ID digests the publication's content, including its target, without the ID. Every prepared read reconstructs the normalized rows and verifies this digest. Staging accepts production publications, and a private publication can only enter the private store. A case's key digests its instruction and checklist, and an output's key digests its family, job, and trial, so republishing unchanged outputs keeps their keys and the votes on them. Duplicate cases are refused before partitioning them between stores.
-- **Task verdicts.** A task output's tests set its verdict even after its agent errored, so an errored solution whose tests passed can join voted pairs, one whose tests failed loses its settled comparisons, and one whose tests never ran is ungraded and sits out of every comparison. The system's pass rate counts them by the [test pass rate](ranking.md#test-pass-rates) rule.
-- **Content.** Only passing outputs carry content, since only they can form a voted pair. Every output carries its verdict, length, and content digest, which settle the comparisons no one votes on. HTML content is the unchanged eligible document extracted during collection, its digest covers that document, and its text length is null.
-- **Publishing** refuses a private case in a production publication. Preparation inserts cases and outputs idempotently, verifies their complete content identity, and records immutable collection and case provenance. Publishing stages the reviewed projection in the selected store and derives each system pair's eligible cases before activation. It activates the publication only once every row and eligible comparison is staged, so an interrupted run completes on a rerun and an already active ID changes nothing.
+- **Identities.** Publication IDs digest content and target without the ID, verified on prepared reads. Case keys digest instruction and checklist, and output keys digest family, job, and trial to keep votes across republishes. Duplicate cases fail before partitioning. Staging accepts production targets, and private publications enter private D1 only.
+- **Task verdicts.** Tests set task verdicts even after agent errors. Passing outputs can join voted pairs, failed outputs lose settled comparisons, and ungraded outputs sit out. Pass rates follow [test pass rate](ranking.md#test-pass-rates).
+- **Content.** Only passing outputs carry content. All outputs store verdict, length, and content digest for settled comparisons. HTML stores the unchanged eligible extracted document with its digest and a `null` text length.
+- **Publishing.** Production refuses private cases. Preparation inserts cases and outputs idempotently, verifies content identity, and records immutable collection and case provenance. Publishing stages rows and eligible pair cases before activation, so reruns finish partial runs and active IDs change nothing.
 
-Preparing an existing publication ID compares every published output's complete canonical record in the new and original collections. Identical records reuse the original preparation and provenance, which the command prints. Different measurements or gates require an explicit regrade or rerun before publishing. Outputs outside that publication do not affect this comparison.
+Preparing an existing publication ID compares every published output's complete canonical record across collections, ignoring outside outputs. Identical records reuse and print original preparation and provenance. Different measurements or gates require an explicit regrade or rerun.
 
-Publish a family's official rounds sequentially because the stores provide independent read views. Each publication stores every published system's canonical `GenerationSpec` alongside its output `pool_digest`, and official publication refuses a conflicting canonical spec under a system ID used by a valid ballot in either store, including ballots in the undo window and excluded ballots that can be restored. Give the changed configuration a distinct system ID before preparing it again. [Systems](systems.md#fingerprints) lists the rules for `GenerationSpec` and `pool_digest` and explains when a task system can keep its ID.
+Publish official rounds sequentially because stores have independent read views. Publications store each published system's canonical `GenerationSpec` and `pool_digest` ([Systems](systems.md#fingerprints)). Official publishing refuses conflicting specs for system IDs with valid ballots in either store, including undo-window and restorable excluded ballots. Assign a distinct ID before preparing again.
 
-`bench close` takes cuts at the same timestamp from production and private D1. Each cut reads inventory, ballots, and exclusions in one SQL statement. The stores have independent read views. When a family no longer allows public voting, its past production votes still count and any remaining active production inventory is ignored. A store with neither active inventory nor eligible ballot history contributes no cut.
+`bench close` cuts both D1 stores at one timestamp, reading inventory, ballots, and exclusions per store in one SQL statement. Disabling `public_voting` preserves past production votes and ignores active production inventory. Stores lacking active inventory and eligible ballot history contribute no cut.
 
-Closing verifies the counts and canonical digest of both cuts before sealing them as content-addressed facts in private D1. A snapshot freezes the category order, closing code revision, and each active publication's collection pin. `--snapshot <id>` recloses a sealed snapshot from its frozen facts.
+Closing verifies cut counts and canonical digests before sealing content-addressed facts in private D1. Snapshots freeze category order, closing code revision, and active collection pins. `--snapshot <id>` recloses from those frozen facts.
 
-- **Ballots.** A vote counts once its [undo window](#vote-api) expires if both original outputs passed on its case and have different content. Each vote follows its publication ID to the original case, category, split, and output metadata. An edit to the instruction or checklist creates a new case key and leaves the old ballots attached to the original question. Excluded and ineligible votes count in `dropped_votes`.
-- **Pooling.** Active cuts must agree on the reference, defects, and shared system labels, and their case and output keys must be disjoint. Each system's canonical fingerprint must match across active and historical evidence. Current labels take precedence for published systems, and retired systems retain a label from their ballots. Browser identities are scoped to their store. Eligible copies of the same submission in both stores count once. Conflicting copies stop closing. Moderation still applies to each store separately.
-- **Settlements and measurements.** Active inventory supplies settled comparisons and pins the output collection used for latency, tokens, and cost. Historical ballots contribute votes and their own tags and lengths.
-- **Report.** Only `bench close` creates a public report from a sealed ballot snapshot. The report counts eligible ballots across both stores after deduplication. Each store's cutoff, the largest vote ID older than the undo window or zero, stays private. Output contents and network tags stay outside both the snapshot and the public report.
+- **Ballots.** Votes count past the [undo window](#vote-api) when both original outputs passed on that case with distinct content, resolving case, category, split, and metadata via publication ID. Editing instructions or checklists creates a new case key, keeping old ballots on the original question. Excluded and ineligible votes enter `dropped_votes`.
+- **Pooling.** Active cuts must share reference, defects, and shared system labels with disjoint case and output keys, and canonical fingerprints must match across all evidence. Published systems use current labels. Retired systems retain their ballot labels. Browser IDs and moderation stay store-scoped. Eligible cross-store duplicates count once, and conflicts stop closing.
+- **Settlements and measurements.** Active inventory supplies settled comparisons and pins the collection for latency, tokens, and cost. Historical ballots supply votes, tags, and lengths.
+- **Report.** Only `bench close` builds public reports from sealed snapshots, counting deduplicated eligible ballots across stores. Store cutoffs (largest vote ID older than the undo window, or zero) stay private. Output contents and network tags stay outside snapshots and reports.
 
 ## Blinding
 
-The browser receives the approved instruction and checklist, the case's category, the two outputs' text or diff, and a random pair ID. HTML pairs omit output strings and derive two authenticated preview URLs from the pair ID and side. System names, fingerprints, output keys, timings, and per-system counts never leave the Worker, and its error responses carry only fixed messages. Output content can still identify its author, so reviewing a publication's listing must check the exact content the page shows.
+A blinded pair contains the approved instruction, checklist, category, output text or diff, and a random pair ID. HTML pairs omit output strings and derive two authenticated preview URLs from pair ID and side.
+
+System names, fingerprints, output keys, timings, and per-system counts stay in the Worker, and errors carry fixed messages. Output content can still identify authors, so publication review must verify exact shown content.
 
 ## Pairs and Skips
 
-Balanced coverage chooses what a voter compares, and a keyed per-voter order breaks every tie, so no skip, reload, undo, or retry can draw again.
+Balanced coverage chooses comparisons and a keyed per-voter order breaks all ties, so skipping, reloading, undoing a vote, or retrying preserves the draw.
 
-- **Candidates.** For a browser and family, a candidate is a case of the active publication and an unordered system pair where both systems have a passing output on the case, some pair of those outputs differs in content, and the browser has no vote on that comparison.
-- **Keyed rank.** Each rank is HMAC-SHA-256 under `ACTOR_KEY` over the browser, the family, and the item, which gives each voter a fixed order the voter can neither predict nor change.
-- **Draw.** The candidate system pair with the fewest counted votes in the family wins, ties going to the lowest rank. Within it, the case with the lowest rank wins, then the distinct-content sample pair with the lowest rank, whose lowest bit orders the panes.
-- **Pending pair.** Each browser has one per family. `GET /api/pair` returns it while its publication is active, so a reload or a second tab sees the same pair. It goes when voted, skipped, or replaced by a new publication, and the daily cron deletes one 30 days after its issue.
-- **Skip** keeps the system pair and moves to the next case in the voter's order for it, wrapping around, under a new pair ID, so a late vote on the skipped ID is stale. With no other case, the pair stays. A skip records nothing else, and coverage counts only votes.
+- **Candidates.** Active cases and unordered system pairs where both systems passed with a distinct-content sample pair and no vote from that browser.
+- **Keyed rank.** HMAC-SHA-256 under `ACTOR_KEY` over browser, family, and item fixes an unpredictable per-voter order.
+- **Draw.** Picks the candidate system pair with fewest counted family votes (ties to lowest rank), then lowest-rank case and distinct-content sample pair, ordering panes by its lowest rank bit.
+- **Pending pair.** One per browser per family, returned by `GET /api/pair` across reloads and tabs during the active publication. Cleared on vote, skip, new publication, or daily cron 30 days after issue.
+- **Skip.** Keeps the system pair and cycles to the voter's next case under a fresh pair ID, making late votes on the skipped ID stale. Single-case pairs stay put. Skips store nothing else, and coverage counts only votes.
 
-The system pair is fixed before the voter sees anything, and only a vote releases it, so skipping never reaches a pair holding a recognized system. Undoing and voting again leaves every count where it was, so the next draw repeats.
+Fixing the system pair before display and releasing it only on a vote prevents skipping toward recognized systems. Undoing a vote and casting it again preserves counts and repeats the next draw.
 
-Gate failures and identical outputs settle comparisons without a browser vote. A failing output loses, two failing outputs count as both bad, and identical outputs tie. Every pairing of two systems' samples on a case carries weight 1 / (the product of their sample counts), so one case contributes at most one settled vote per pair of systems. Settled comparisons have no display side.
+Gate failures and identical outputs settle comparisons without a display side. A failure loses to a pass, two failures count as both bad, and identical passing outputs tie. Sample pairings carry weight `1 / (product of sample counts)`, capping each case at one settled vote per system pair.
 
-A publication freezes these output facts, and only a later publication changes them. An undone or excluded vote stays out of the fit.
+Publications freeze these output facts until superseded. Undone and excluded votes stay out of the fit.
 
 ## Vote Store
 
-Production D1 holds public votes. Staging has a separate D1 database for validating publications and runtime changes. Private D1 holds the cases that production cannot publish, prepared publications, and sealed vote snapshots.
+`web/wrangler.toml` names the account and D1 databases, `web/migrations/` defines tables, and `web/worker/` serves each target's vote API.
 
-`web/wrangler.toml` names each target's database, whose tables `web/migrations/` defines, and the voting Worker in `web/worker/` serves each target's vote API from it.
+| Store         | Holds                                                         |
+| ------------- | ------------------------------------------------------------- |
+| Production D1 | Public votes for `public_voting` families                     |
+| Staging D1    | Separate database validating publications and runtime changes |
+| Private D1    | Non-public cases, prepared publications, and sealed snapshots |
 
 ## Private Voting
 
-The private Worker serves the same vote API behind its configured access policy, using the [private publication procedure](../guide/running.md#private-voting). Its D1 database and signing keys persist independently of the execution checkout. Cases retain their actual source and the coarse split `public`, `held-out`, or `private` in the store.
+The private Worker serves the same vote API behind its configured access policy ([private publication procedure](../guide/running.md#private-voting)). Its D1 database and signing keys persist independently of the checkout. Stored cases retain their source and coarse split (`public`, `held-out`, or `private`).
 
 ## Moderation
 
-Each vote row keeps its browser's actor ID, a keyed tag of its network, and `elapsed_ms`, the time the voting Worker measured from issuing the pair to recording the vote. A tag is a digest of the network address under a key only the Worker holds, so `bench arena votes` lists tags as opaque handles and the owner selects one by copying it.
+Each vote stores its actor ID, an opaque keyed network tag ([Admission and Limits](#admission-and-limits)), and `elapsed_ms` from pair issue to recording. `bench arena votes` lists tags as copyable handles.
 
-`exclude` and `restore` each atomically update existing votes selected by family and one tag, one actor, or a list of vote IDs. Excluding skips votes already excluded, preserving their first reason, and reports how many changed. The update covers only votes recorded when it runs, so later votes from the same tag or actor count until excluded too.
+`exclude` and `restore` atomically update recorded votes matching a family plus one tag, one actor, or vote IDs. `exclude` skips already-excluded rows, keeps their first reason, and reports the changed count. Later votes from that tag or actor still count until excluded.
 
-An excluded vote stays in the store and keeps its comparison, so its browser cannot vote that comparison again. The cut, `status`, and round distinguish excluded votes from counted votes, while the browser's vote count includes both and shows no exclusion. An exclusion inside the [undo window](#vote-api) can change which vote is available to undo. A closed report keeps its votes until the next `bench close`, which counts the excluded ones in `dropped_votes`.
+Excluded votes stay stored and prevent that browser from voting on the comparison again. Cuts, `status`, and rounds separate excluded from counted votes. Browser totals include both. Exclusions inside the [undo window](#vote-api) can shift the undoable vote. Closed reports update on the next `bench close`.
 
-Speed, minority preferences, and disagreement with the owner are signals to investigate, and none alone is a reason to exclude. No vote is excluded automatically or for its outcome alone.
+Speed, minority preferences, and owner disagreement are investigation signals only. No vote is excluded automatically or for its outcome alone.
 
 ## Schema Changes
 
-`web/migrations/` holds the arena's schema as Wrangler D1 migration files. `wrangler d1 migrations apply` records each applied file in `d1_migrations` and skips it afterward. The deploy job applies them to production and the operator to staging with the commands in [Running](../guide/running.md#setting-up-a-vote-store), while the Python and Worker tests apply the same files. Each schema change adds the next numbered file, and a merged migration file never changes. A migration must keep the running Worker working, since the deploy job applies it before deploying the code that needs it, and `wrangler rollback` restores code without reverting the schema. Each new migration under `web/migrations/` must also update `src/assistant_bench/schema.py` and `web/worker/schema.ts`, which `tests/test_schema.py` and `web/worker/schema.test.ts` verify against the applied SQL. Migration files are the one exception to the rule against migrations, and they cover the schema alone: each holds the SQL its schema change needs.
+`web/migrations/` holds numbered Wrangler D1 migrations applied via `wrangler d1 migrations apply` and tracked in `d1_migrations`. Deploy updates production, operators update staging ([Running](../guide/running.md#setting-up-a-vote-store)), and Python and Worker tests apply the same files. Merged migrations never change.
+
+Migrations hold schema SQL only (sole exception to the rule against migrations) and must stay compatible with the running Worker because deploy applies SQL before code and `wrangler rollback` keeps the schema. Each schema change adds the next numbered migration and updates `src/assistant_bench/schema.py` and `web/worker/schema.ts`, verified by `tests/test_schema.py` and `web/worker/schema.test.ts`.
 
 ## Vote API
 
-The shared request and response schemas define the routes. These contracts constrain clients and storage:
+- **Pair state.** `votes` counts the browser's family votes, `remaining` counts its candidates, and `undo` holds the latest undoable vote's opaque pair ID or `null`.
+- **HTML previews.** HTML pair state omits `a` and `b`. Previews require actor ownership of that pending pair in the active HTML publication and invalidate on vote, skip, publication change, or undo (which issues new URLs).
+- **Preview isolation.** Responses enforce private `no-store`, no referrer, disabled DNS prefetch, and a sandbox CSP permitting only inline CSS and data images or fonts. Empty-sandbox iframes block JS, forms, external loads, and parent-origin access, keeping native disclosures and document fragments available. Unavailable previews prompt an outer-page reload because Chromium can drop Strict cookies on iframe reloads.
+- **Recording.** Copies pending-pair systems from outputs, records `elapsed_ms` from issue, accepts only publication-listed issues, and clears matching pending receipts in one transaction. A retry with the same choice and issues returns 204. A receipt without a pending pair or matching vote returns `stale_pair`.
+- **Batch voting.** An admitted browser requests 1 to 8 blinded pairs with `POST /api/pair/batch`. It receives any current pair and finishes its open batch before drawing more. Changing publication clears pending receipts for that family. `POST /api/votes/batch` commits up to 8 votes in one transaction with one timestamp, returning ordered `recorded`, `identical`, `stale_pair`, or `invalid_request` results. Review each pair before submitting.
+- **Confirmation.** `POST /api/votes/confirm` checks the browser's vote by pair ID, returning 204 when choice and issue sets match and 409 `stale_pair` otherwise. Browsers check once after network or gateway failure and refresh on mismatch before manual retry.
+- **Undo.** Withdraws the named vote if it is the browser's latest counted vote in the family and less than 10 minutes old. One transaction restores the comparison with original issue time and fresh pair ID, replacing ordinary pending pairs and keeping batch receipts open. Repeat or stale targets return `nothing_to_undo` to trigger a refresh.
+- **Errors.** Responses set `Cache-Control: no-store`, and rate overflows return 429 `rate_limited`. One error hook maps refusals to fixed codes and other failures to 500 `unavailable`. Invocation logs stay off, so Workers Logs record only hook routes and errors, never addresses, tags, cookies, or bodies.
 
-- **Pair state.** `votes` counts the browser's votes in the family, `remaining` its candidates, and `undo` the latest undoable vote's opaque pair ID, or `null` when there is no target.
-- **HTML previews.** HTML pair state omits `a` and `b`. Each preview reads one selected output only while the actor owns that pending pair in the active HTML publication. Voting, skipping, or changing publication invalidates the URL. Undo gives restored previews new URLs. Responses use private no-store caching, no referrer, disabled DNS prefetch, and a sandbox CSP allowing only inline CSS and data images or fonts. The empty-sandbox iframe cannot execute JavaScript, submit forms, load external dependencies, or access its parent's origin. Native disclosures and current-document fragments remain available. Chromium can omit the Strict cookie when reloading the iframe itself, so an unavailable preview instructs the voter to reload the outer voting page.
-- **Recording.** The Worker copies the pending pair's systems from the outputs and measures `elapsed_ms` from the pair's issue. Recording releases any pending receipt for the same browser and comparison in the same transaction. A retry with the same choice and issues answers 204. A receipt without a pending pair or matching vote answers `stale_pair`. The Worker accepts only the issues the publication lists.
-- **Batch voting.** An admitted browser can send a family and a count from 1 to 8 to `POST /api/pair/batch`. The Worker returns pending blinded pairs, including any current pair. A browser finishes its open batch before receiving more batch pairs. Changing the active publication clears pending receipts for that family. Submit the family and up to 8 ordinary vote requests to `POST /api/votes/batch`. Each receipt returns `recorded`, `identical`, `stale_pair`, or `invalid_request` in request order. The accepted votes share a server timestamp and one transaction. Review each pair before submitting. Undo withdraws the latest eligible vote and reissues its pair under a fresh ID.
-- **Confirmation.** `POST /api/votes/confirm` reads the browser's vote matching the pair ID in the original submission. It answers 204 when the choice and issue sets match and 409 `stale_pair` otherwise. The browser checks once after a network or gateway failure on its initial submission. If there is no match, it refreshes the pair before offering a manual retry.
-- **Undo.** The request names a family and a vote's pair ID. The Worker withdraws it if it is still the browser's latest counted vote in the family and was recorded less than 10 minutes ago. The transaction restores the exact comparison with its original issue time and a fresh pair ID, replacing the ordinary pending pair. Remaining batch receipts stay open. A repeat or stale target returns `nothing_to_undo` so the client can refresh before attempting another Undo.
-- **Errors.** Every response carries `Cache-Control: no-store`, and any route answers 429 `rate_limited` past the per-minute request limit. One error hook maps each refusal to its fixed code and anything else to 500 `unavailable`. Invocation logs are off, so Workers Logs hold only what that hook writes, the route and the error, and never an address, tag, cookie, or body.
+Public deployments return `TURNSTILE_SITEKEY` in the admission challenge so one site build serves every environment. Private Workers verify an Access JWT's signature, issuer, audience, expiry, subject, and allowed owner email before any response.
 
-On public deployments, the sitekey comes from the Worker's `TURNSTILE_SITEKEY` var in the 401 body, so one site build serves every environment. The private Worker verifies an Access JWT's signature, issuer, audience, expiry, subject, and allowed owner email before serving any response. Its `/vote/` HTML response creates the configured owner actor if absent and issues the same signed cookie. A private API request without that owner's valid cookie answers 401 `reload_required`, which asks the browser to reload the page without showing Turnstile. The owner's actor does not expire with its original creation time, and its configured opaque ID preserves progress across allowed login addresses and devices.
+Private `/vote/` HTML creates the configured owner actor if absent and sets the signed cookie. Private API calls lacking it return 401 `reload_required` to reload without Turnstile. Owner actors have no age limit, and their configured opaque ID preserves progress across allowed login addresses and devices.
 
 ## Admission and Limits
 
-`web/worker/limits.ts` holds every number below except the per-minute request limit, which the `ratelimits` tables of `web/wrangler.toml` set. Each control prices one lever an abuser has, and none depends on what a vote chose.
+`web/worker/limits.ts` defines the limits below, and `ratelimits` in `web/wrangler.toml` sets the per-minute request limit.
 
-- **A new browser.** One Turnstile solve on `POST /api/actors`, whose siteverify must succeed for the `TURNSTILE_HOSTNAME` var, then at most 5 new browsers per network tag in 24 hours.
-- **Request floods.** A Rate Limiting binding of 60 requests per 60 s, keyed by the browser, or by the network tag before admission.
-- **Forged identities.** The `__Host-bench-actor` cookie, HttpOnly, Secure, SameSite=Strict, and signed with `ACTOR_KEY`, valid for 400 days. POST routes require `Origin` to equal `APP_ORIGIN`, under a 16 KB body limit.
+| Lever             | Control and limit                                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New browsers      | Turnstile solve on `POST /api/actors` (siteverify for `TURNSTILE_HOSTNAME`), max 5 per network tag in 24 hours                                       |
+| Request floods    | Rate Limiting binding of 60 requests per 60 s by browser (or network tag before admission)                                                           |
+| Forged identities | `__Host-bench-actor` cookie (HttpOnly, Secure, SameSite=Strict, `ACTOR_KEY`-signed, 400 days). POST requires `Origin` = `APP_ORIGIN`, 16 KB max body |
 
-The admission insert counts new browsers on the same network tag and returns `daily_limit` once the quota is full. Admitted browsers can vote on every eligible comparison. A network tag is HMAC-SHA-256 under `IP_TAG_KEY` over the IPv4 address or the IPv6 /64. Raw addresses are never stored, in rows or in Workers Logs, and the daily cron clears tags older than 60 days from votes and browsers.
+Admission inserts count new browsers per network tag, returning `daily_limit` when full. Admitted browsers can vote on all eligible comparisons.
+
+Network tags are HMAC-SHA-256 under `IP_TAG_KEY` over IPv4 addresses or IPv6 /64 prefixes. Raw addresses are never stored in rows or Workers Logs, and the daily cron clears tags older than 60 days from votes and browsers.

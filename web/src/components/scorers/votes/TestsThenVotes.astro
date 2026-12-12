@@ -6,23 +6,18 @@ const columns = [terms.failedTests, terms.passRateInterval, terms.solutionCostLa
 ---
 
 <p>
-  A family whose outputs are diffs, as a coding family's are, gives every system the same tasks,
-  each a developer's request and a small repository in a sandbox without network access. Every
-  system works on each task through the same agent, which the board's Run step names, and tests the
-  agent never sees then grade the solution.
+  Each system uses its configured harness on the same repository tasks in an offline sandbox. Hidden
+  tests grade the solution.
 </p>
 <p>
-  The tests settle any pair they separate, so a passing solution beats a failing one without a vote.
-  Two failing solutions count as both bad without a vote, while two passing solutions with identical
-  diffs tie. The rater votes only between two passing solutions whose diffs differ, reading each
-  diff without its commit history, as a reviewer reads a pull request.
+  A passing solution beats a failing one, two failures score both bad, and identical passing diffs
+  tie. Voters judge only distinct passing diffs without commit history.
 </p>
 <p>
-  Settled comparisons together count as at most one vote per task and system pair, with fractional
-  weights when systems have several samples. The tests carry more of the fit when few pairs of
-  passing solutions have votes.
+  Settled comparisons total at most one vote per task and system pair, weighted fractionally across
+  samples. Settlements contribute a larger share of the fit when few passing pairs have votes.
 </p>
 <p>
-  The rest of the board reads as <a href="#votes">Votes</a> describes, apart from these terms:
+  The rest of the board reads as <a href="#votes">Votes</a> describes, with the terms below.
 </p>
 <Glossary heading="Term" entries={columns} />

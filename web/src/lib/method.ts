@@ -67,8 +67,8 @@ const harnesses: Record<NonNullable<FamilyConfig['harness']>, string> = {
 };
 
 function agentRule({ harness }: VotesConfig): string {
-  const agent = harness === undefined ? '' : ` through the ${harnesses[harness]} agent`;
-  return `Every system changes each task's repository${agent}.`;
+  const task = 'Each system modifies the task repository.';
+  return harness === undefined ? task : `${task} The default agent is ${harnesses[harness]}.`;
 }
 
 /** A step whose hint `rule` writes from the family's config. */

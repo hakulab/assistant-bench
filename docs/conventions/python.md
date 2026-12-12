@@ -1,32 +1,28 @@
 # Python
 
-Conventions for Python code and tests that the tooling and the module map don't already state.
-
 ## Architecture
 
-- The [module map](../design/architecture.md#module-map) gives each module's responsibility, and imports stay within the [import layers](../design/architecture.md#import-layers).
-- Build Harbor inputs and results on its own models so schema changes fail validation. Keep agents on `BaseAgent`, `AgentContext`, and the logs directory where possible. The private API overrides and `HostEnvironment`'s `BaseEnvironment` implementation require real Harbor trials when upgrading Harbor.
-- Native adapters preserve SDK conversation items across summaries and read original usage counters. A semantic failure of an accepted request is terminal: `NativeCompletionError` must not regenerate the response.
-- Model each input file the bench owns with a Pydantic model that sets `extra='forbid'`, so a misspelled key fails at load time. Private run state and record types in `state.py` use frozen Pydantic models (`extra='forbid', frozen=True`).
-- Build SQLite and D1 queries with SQLAlchemy Core through `database.py` against the declarative table metadata in `schema.py`, which `tests/test_schema.py` checks 1:1 against the SQL migrations.
-- Branch on a family's scorer with a `match` over its settings model that ends in `case _: assert_never(...)`, so mypy reports each `match` a new scorer misses.
-- Reach the data directory only through `paths.data_dir()`.
+- Follow the [module map](../design/architecture.md#module-map) and [import layers](../design/architecture.md#import-layers).
+- Build Harbor inputs and results on Harbor's models so schema changes fail validation, and use `BaseAgent`, `AgentContext`, and the logs directory where possible. Private overrides and `HostEnvironment`'s `BaseEnvironment` require real Harbor trials on upgrades.
+- Native adapters preserve SDK conversation items across summaries and read original usage counters. A semantic failure on an accepted request is terminal, so `NativeCompletionError` must never regenerate the response.
+- Model bench-owned inputs with Pydantic (`extra='forbid'`), and freeze private run state and records in `state.py`.
+- Build SQLite and D1 queries with SQLAlchemy Core through `database.py` against the table metadata in `schema.py`. Verify migration parity with [test_schema.py](../../tests/test_schema.py).
+- Branch on scorer settings with `match` ending in `case _: assert_never(...)` so mypy flags missed scorers.
+- Access the data directory only through `paths.data_dir()`.
 
 ## Errors
 
-- Raise `messages.InputError` for input an author or operator can fix, naming the item and accepted values. Use `error_lines` for author-facing validation errors, while Pydantic validators raise `ValueError`. Commands let `InputError` and `D1Error` reach the root handler, which prints them and exits with code 1. Other exceptions retain their traceback. `PYTHONDEVMODE=1` also exposes the traceback behind a handled error.
-- Write CLI messages as complete sentences, starting with a capital and ending with a period. Put names, files, and commands in backticks.
-- Let HTTP and Harbor errors propagate so Harbor records them on the trial.
+- Raise `messages.InputError` for fixable input, naming the item and accepted values. Use `error_lines` for author validation errors and `ValueError` in Pydantic validators.
+- Let `InputError` and `D1Error` reach the root handler to print without tracebacks and exit 1, and let HTTP and Harbor errors propagate onto the trial. `PYTHONDEVMODE=1` exposes tracebacks behind handled errors.
+- Write CLI messages as complete sentences with an initial capital and a final period. Put names, files, and commands in backticks.
 
 ## Modules
 
-- Import Harbor's same-named models through their modules, as `tasks.py` does with `task_config.AgentConfig` and `trial_config.AgentConfig`, so each name shows which schema it belongs to.
-- Separate groups of items in a module with `# ── Section Name ──` banners using U+2500, as `catalog.py` and `jobs.py` do.
+- Import same-named Harbor models through their modules so each name identifies its schema.
+- Separate module groups with `# ── Section Name ──` banners using U+2500.
 
 ## Dependencies
 
-- Code follows the strict typing policy in [Development](development.md#dev-shell). Fix a diagnostic at the first-party contract behind it.
-- Pin Harbor to an exact release, since it ships daily dev builds. Give every other dependency a lower bound at the version first locked, and let `uv.lock` pin the rest.
-- Prefer packages already in Harbor's tree.
-
-The development-only `typings/` package supplies partial contracts for dependencies without typing metadata. Cover only APIs the bench uses.
+- Follow strict typing in [Development](development.md#dev-shell) and fix diagnostics at the underlying first-party contract.
+- Pin Harbor to an exact release because it ships daily dev builds. Prefer packages already in Harbor's tree, and give each other dependency a lower bound at its first locked version.
+- Put partial stubs for untyped dependencies in dev-only `typings/`, limited to used APIs.

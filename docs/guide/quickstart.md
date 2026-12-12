@@ -1,18 +1,18 @@
 # Quickstart
 
-Set up a checkout and run the two smoke families.
-
 ## Requirements
 
-- [Nix](https://nixos.org/download) with flakes enabled, which provides the other tools, while uv downloads CPython.
-- On NixOS, [nix-ld](https://github.com/nix-community/nix-ld) enabled through `programs.nix-ld.enable`, as [Development](../conventions/development.md#toolchain-and-pins) explains.
-- A running Docker daemon for task families, whose trials each start a container. A case family's trials run on the host.
-- A model endpoint and API key for families that call models, as [Running](running.md#the-model-endpoint) describes.
-- An authenticated private data repository and private D1 credentials for generation and collection, as [Data](../conventions/data.md#the-data-directory) and [Running](running.md#voting) describe. Public checks need neither.
+| Requirement                                                                  | Scope                                                                                                                                   |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [Nix](https://nixos.org/download) with flakes                                | Toolchain (`uv` downloads CPython)                                                                                                      |
+| [nix-ld](https://github.com/nix-community/nix-ld) (`programs.nix-ld.enable`) | NixOS ([Development](../conventions/development.md#toolchain-and-pins))                                                                 |
+| Running Docker daemon                                                        | Task containers (case trials run on host)                                                                                               |
+| Model endpoint, API key                                                      | Families that call models ([Running](running.md#the-model-endpoint))                                                                    |
+| Authenticated private data repository, private D1 credentials                | Generation and collection ([Data](../conventions/data.md#the-data-directory), [Running](running.md#voting)). Public checks need neither |
 
 ## Setup
 
-Run setup in each new checkout or worktree:
+Run these commands in each checkout or worktree.
 
 ```bash
 nix develop                                     # Dev shell with uv, Node.js, and the hooks
@@ -21,15 +21,15 @@ pnpm install                                    # Site and vote page dependencie
 cp .env.example .env                            # Then fill in the endpoint variables
 ```
 
-If you use [direnv](https://direnv.net), run `direnv allow` once so `.envrc` loads the dev shell whenever you enter the repository.
+With [direnv](https://direnv.net), run `direnv allow` once to auto-load `.envrc`.
 
 ### Site Verification
 
-`pnpm test` installs the matching Chromium headless shell before running the site and voting Worker tests, reusing the browser cache on later runs.
+`pnpm test` installs the matching Chromium headless shell and runs the site and voting Worker tests. Later runs reuse the browser cache.
 
 ## The Smoke Families
 
-`smoke` contains one Harbor task with tests and a reference solution, and `smoke-text` contains two short cases that every system answers:
+The `smoke` task has tests and a reference solution. In `smoke-text`, each selected system answers the same two cases.
 
 ```bash
 # Check the reference solution and do-nothing agent, with no endpoint
@@ -40,8 +40,10 @@ uv run bench systems smoke-text
 uv run bench run --system smoke-text/opus-5.5-high --system smoke-text/gpt-6.2-sol-high
 ```
 
-Pick any two IDs from `bench systems smoke-text` for the generation command. The endpoint must serve both models' routes from [`models.toml`](../../models.toml).
+Choose two listed systems whose [model routes](../../models.toml) your endpoint serves. Each case runs once per selected system. Route canaries can also send requests.
 
-The run makes one request per case and selected system, saves trial artifacts in the private repository, and seals a collected output generation in private D1. Repeating it sends nothing until a case or system is added, and reruns trials with confirmed terminal failures. An uncertain admitted request keeps its trial blocked until inspected.
+Review and merge each private [artifact PR](running.md#running-a-family), then repeat the command to seal the outputs in private D1.
 
-The smoke run validates generation and collection. Public voting uses reviewed publications in the online arena, as [Arena](../design/arena.md) describes. Follow the site's Vote link to vote on an available family. Voting needs two systems with passing, different replies on the same case. Failed gates or identical replies can leave no eligible pair even after both systems run.
+The next run reuses matching completed trials and retries confirmed terminal failures. Inspect uncertain paid requests before retrying.
+
+Use the [private vote store](../design/arena.md) for `smoke-text`. To vote publicly, pick an eligible family on the [vote page](https://bench.hakula.xyz/vote/). A reviewed publication needs two different passing responses to the same case to offer a pair.

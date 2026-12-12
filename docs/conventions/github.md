@@ -1,23 +1,24 @@
 # GitHub
 
-Repository rules for pull requests and issues beyond the general Git workflow.
-
 ## Pull Requests
 
-- Name systems in PRs and issues by the naming and route rules in [Systems](../design/systems.md).
-- After a batch of related PRs merges, make one simplification pass over the merged changes.
-- Attach screenshots directly to the PR and show only synthetic data in them.
+- Name systems in PRs and issues according to [Systems](../design/systems.md).
+- Run one simplification pass after a batch of related PRs merges.
+- Attach screenshots directly to the PR using only synthetic data.
 
 ## Issues
 
-- Give a theme that spans several issues an `epic` parent with native sub-issues, and record an issue that must wait for another with a native blocked-by link.
-- Label an open design question `design`, and close it once `docs/design/` records the decision.
-- Name a milestone for a planned release or delivery outcome. State what will count as complete in its description and assign only issues needed to reach it. A blocked issue still belongs if it gates that outcome.
+- Group multi-issue themes under an `epic` parent via native sub-issues. Record dependencies with native blocked-by links.
+- Label open design questions `design` and close them once `docs/design/` records the decision.
+- Name each milestone for a release or delivery outcome and define completion in its description. Assign only issues needed to reach it, including blocked issues that gate delivery.
 
 ## Project
 
-When the maintainer selects an issue, add it to the `Assistant Bench` project in `hakulab` if needed. Use `Ready` for unblocked, unclaimed work. Check dependencies, linked PRs and active worktrees or sessions before marking an item `Ready` or taking it.
+Add maintainer-selected issues to `hakulab`'s `Assistant Bench` project when needed. Check blockers, linked PRs, and active worktrees or sessions before claiming work or marking it `Ready`. Without project access, include the status change in the handoff.
 
-Set the item to `In Progress` when you start. On handoff, return it to `Ready` if someone can continue or to `Todo` if it must wait. Record the blocker on the issue. If you lack project access, include the pending status change in the handoff.
-
-Close an issue when its acceptance criteria are met. Closing it sets its status to `Done`. Manually setting `Done` can also close the issue.
+| Status        | Use                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------- |
+| `Ready`       | Unblocked, unclaimed work, or a handoff someone else can continue                     |
+| `In Progress` | Active work                                                                           |
+| `Todo`        | Blocked handoff, with blocker recorded on the issue                                   |
+| `Done`        | Acceptance criteria met (closing sets `Done`, and setting `Done` can close the issue) |

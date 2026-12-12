@@ -2,28 +2,26 @@
 
 ## Start Here
 
-- [Quickstart](guide/quickstart.md): prepare a checkout and run smoke checks.
-- [Voting](guide/voting.md): compare outputs on the public or private vote page.
+- [Set up a checkout and run smoke checks](guide/quickstart.md).
+- [Vote on public or private comparisons](guide/voting.md).
 
 ## Use and Operate
 
-- [Running](guide/running.md) covers credentials, generation and collection, budgets, publication, and closing rounds.
-- [Authoring](guide/authoring.md): add families, cases, tasks, and systems.
-- [Data](conventions/data.md): choose where sources and runtime records belong.
+- [Run families, manage budgets, publish comparisons, and close rounds](guide/running.md).
+- [Add families, cases, tasks, and systems](guide/authoring.md).
+- [Locate sources and runtime data](conventions/data.md).
 
 ## Understand Results
 
-- [Systems](design/systems.md): generation identity, harnesses, and route probes.
-- Read the [methodology](https://bench.hakula.xyz/methodology/) to interpret a leaderboard and its uncertainty.
-- [Ranking](design/ranking.md) and [Reports](design/reports.md) explain how to reproduce scores from the evidence frozen in each round.
-- [Writing](design/families/writing.md) and [Coding](design/families/coding.md): measurement goals, source policies, and limitations.
-- [Arena](design/arena.md) and [Site](design/site.md): blind comparisons, publication boundaries, and presentation.
+- [System identity, harnesses, and route probes](design/systems.md).
+- [Scores and uncertainty](https://bench.hakula.xyz/methodology/).
+- Reproduce a round from its [ranking method](design/ranking.md) and [report](design/reports.md).
+- Explore what the [writing](design/families/writing.md) and [coding](design/families/coding.md) families measure.
+- Follow blind comparisons in the [arena](design/arena.md) and their presentation on the [site](design/site.md).
 
 ## Modify the Implementation
 
-Start with [`AGENTS.md`](../AGENTS.md), then the relevant area:
+Start with [`AGENTS.md`](../AGENTS.md) and the conventions for [Development](conventions/development.md), [Testing](conventions/testing.md), [CI](conventions/ci.md), [Python](conventions/python.md), [TypeScript](conventions/typescript.md), and [GitHub](conventions/github.md).
 
-- [Development](conventions/development.md), [Testing](conventions/testing.md), and [CI](conventions/ci.md).
-- [Python](conventions/python.md), [TypeScript](conventions/typescript.md), and [GitHub](conventions/github.md).
-- [Architecture](design/architecture.md): module responsibilities, import layers, and rerun contracts.
-- [Harbor](research/harbor.md): upstream behavior that constrains integration changes.
+- [Modules, import layers, and rerun rules](design/architecture.md).
+- [Harbor integration constraints](research/harbor.md).

@@ -1,45 +1,45 @@
 # Testing
 
-[AGENTS.md](../../AGENTS.md#verification) lists the complete verification commands.
+Verification commands live in [AGENTS.md](../../AGENTS.md#verification).
 
 ## Placement
 
-Python tests mirror package paths under `tests/`. Shared builders and stub endpoints live in `tests/support.py`, imported as `support`, and data fixtures in `tests/fixtures/`. Group a function's tests in its named class, in module order, nesting method classes under their type.
+Python tests mirror package paths under [tests/](../../tests/), with shared builders and stubs in [support.py](../../tests/support.py) (imported as `support`) and data fixtures in [tests/fixtures/](../../tests/fixtures/). Group each function's tests in a matching class in module order, nesting methods under their type.
 
-Vitest tests live beside their modules, with page and built-site tests under `web/src/test/` because Astro treats every file in `pages/` as a route. Build a given site root only once at a time to avoid racing Astro's cache.
+Vitest tests live beside their modules, except page and built-site tests under [web/src/test/](../../web/src/test/), because Astro treats every file in `pages/` as a route. Never build the same site root concurrently, which races Astro's cache.
 
 ## Models and Harbor
 
-Tests isolate the working directory, reports, data cache, and endpoint environment from real runtime state. Use invented fixture names and the `endpoint` fixtures for model requests. D1 tests use local databases or mocked transports. No test may read local credentials or call a real model.
+No test may read local credentials or call a real model. Isolate working directories, reports, caches, and endpoint settings. Use invented fixture names, `endpoint` fixtures for models, and local databases or mocked transports for D1.
 
-Most tests use the synthetic `models` fixture (`tests/fixtures/models.toml`). CLI and committed-system checks also validate the committed `models.toml` catalog. Harbor upgrades require real host and Docker trials, including CLI reuse and inspection of logs for operations Harbor may refuse without failing the job.
+Most tests use [tests/fixtures/models.toml](../../tests/fixtures/models.toml), while CLI and committed-system checks also validate the committed catalog. Harbor upgrades require real host and Docker trials, including CLI reuse and log inspection for operations Harbor refuses without failing the job.
 
-Vote-store fixtures apply `web/migrations/` to disposable databases. Worker tests run the same schema under the `local` environment, and command tests substitute local stores for cloud connections.
+Vote-store fixtures apply [web/migrations/](../../web/migrations/) to disposable databases. Worker tests use the `local` environment, and CLI tests substitute local stores for cloud D1.
 
 ## Cross-Checks and the Report Fixture
 
-The ranking fit is checked against statsmodels, including unanimous wins. Python and site tests share synthetic voted, test-scored, and checker-scored rounds in `tests/fixtures/`, plus `report.schema.json` for cross-language schema checks.
+The ranking fit is cross-checked against statsmodels, including unanimous wins. Python and site tests share synthetic rounds and `report.schema.json` in [tests/fixtures/](../../tests/fixtures/).
 
-When a schema or scoring change makes generated fixtures stale, run `uv run pytest --update-fixtures`, inspect the resulting diff, and commit it with the change. Fixture updates run in one process because other workers would read the files being rewritten.
+Regenerate stale fixtures with `uv run pytest --update-fixtures`, inspect the diff, and commit it. Updates run in one process so workers cannot read files mid-rewrite.
 
 ## Accessibility
 
-`site.test.ts` builds in an isolated root with a closed synthetic round so system pages and hydrated charts are included. It serves the built files and a vote API pair from `web/src/test/arena.ts` through Playwright routes, and aborts every other request. On each page in Chromium, under the light and dark color schemes and after the page's islands hydrate, it runs axe-core's default rules and `target-size`, and fails on any violation, page error, or console error. The vote page is checked on a text pair with its first Issues list open. `PlotFigure.test.tsx` also runs axe-core on a drawn chart in jsdom, which checks its ARIA but not its colors.
+[site.test.ts](../../web/src/test/site.test.ts) runs axe-core (including `target-size`) in Chromium across both themes after hydration, aborting unmocked requests and failing on any violation, page error, or console error. `PlotFigure.test.tsx` checks chart ARIA in jsdom without color rules.
 
 ## Docker Trials
 
-Tests marked `docker` run real Harbor jobs against stub endpoints. Cover oracle and nop validation, the terminal agent, reuse without another request, and tests-only regrading that preserves the solution's identity and diff. Verify request settings and keep keys out of job files.
+`pyproject.toml` deselects `docker` tests by default. Run them with `uv run pytest -m docker` against a running Docker daemon, which builds the smoke task image on first use.
 
-Installed-agent trials download fixed official CLI releases, verify their published checksums, and exercise tool execution, native trajectories, usage, and diff collection. Only their dedicated fixture registers the exact HTTPS GET release and asset paths with the network guard. Model transports remain loopback-only.
+Exercise oracle, nop, and terminal agents with loopback stubs. Verify request settings, reuse without a new request, and regrading that preserves the solution identity and diff. Keep keys out of job files.
 
-`pyproject.toml` deselects Docker tests by default, and Bench Check selects them with `uv run pytest -m docker`. They need a running Docker daemon and build the smoke task's image on first use.
+Installed-agent trials fetch checksum-verified official CLI releases through a fixture that permits only those HTTPS GET paths. Check tool execution, native trajectories, usage, and diff collection.
 
 ## Parallel Runs
 
-Tests must not depend on execution order or another test's state. Bind a listening subprocess to port 0 and report its actual port, since probing and releasing a port races other workers. A timed-out worker can terminate without teardown, so keep its resources isolated.
+Tests must stay independent of order and shared state, isolating resources because timed-out workers can exit without teardown. Bind listening subprocesses to port 0 and report the assigned port. Probing a free port races other workers.
 
-Pass `-n 0` for a targeted run, which otherwise pays every worker's startup, and set `PYTEST_XDIST_AUTO_NUM_WORKERS` to cap the workers on a shared host.
+Pass `-n 0` for targeted runs and set `PYTEST_XDIST_AUTO_NUM_WORKERS` to cap workers on shared hosts.
 
 ## Coverage
 
-`uv run pytest` reports coverage and writes `coverage.xml`, and `pnpm test` measures the site and the voting Worker the same way and writes `coverage/lcov.info`, leaving out the shadcn/ui copies and the test helpers. The Python report leaves out each `case _: assert_never(...)` arm, which mypy proves unreachable. [CI](ci.md#checks) uploads both to Codecov.
+`uv run pytest` writes `coverage.xml`, omitting unreachable `case _: assert_never(...)` arms. `pnpm test` writes `coverage/lcov.info`, omitting shadcn/ui copies and test helpers. [CI](ci.md#checks) uploads both to Codecov.

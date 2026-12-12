@@ -1,35 +1,44 @@
 # Harbor
 
-[Harbor](https://github.com/harbor-framework/harbor) runs agents on tasks in containers, verifies them with each task's tests, and records every trial. The bench pins one release in `pyproject.toml` and drives it through job configs built from Harbor's own pydantic models.
+[Harbor](https://github.com/harbor-framework/harbor) runs agents on containerized tasks, verifies outputs, and records trials. The bench pins one release in `pyproject.toml` and builds configs from Harbor's Pydantic models.
 
 ## Quirks of the Pinned Release
 
 ### Tasks and Reuse
 
-- A task without tests loads only while the verifier is disabled.
-- A task without an `environment/` directory loads through `TaskConfig(path=...)`, since only the commands that scan directories for tasks check for it, and only Docker's own definition check needs an image or a Dockerfile.
-- A diff source reuses a trial only when the task declares a semantic version and every other input is equal. Those inputs include the whole agent config and the job-wide `JobConfig.environment`, which every trial's lock records, so changing a system's concurrency limit or its `system` kwarg, which a table rename does, reruns its trials, and changing the environment reruns every trial of the job whatever the task versions say.
-- Each trial's `lock.json` records its task's digest, the `sha256:` of `Packager.compute_content_hash` over the task's files. A source and target task with the same version but different digests abort the whole job. Harbor reuses, regrades, or reruns the earlier trials by the [bump level](../guide/authoring.md#tasks). A version that differs only in its pre-release or build metadata reruns, which Harbor's own comment calls outside its supported change levels.
-- A Harbor upgrade that changes a `task.toml` default can change the digests without changing task versions and abort the job. [Architecture](../design/architecture.md#reruns) describes rendered task versions.
-- A regrade is a new trial seeded from the source's agent logs, context and artifacts, with symlinks dereferenced. It records its source in `config.source_trial`. Harbor prefers the original trial while its job remains and can regrade it twice, including when `samples` rises after a regrade. It regrades only a source that finished without an error and with a reward.
-- An `AgentTimeoutError` or a non-zero agent exit is recorded on the trial, after which Harbor still collects the artifacts and runs the verifier, so the trial has a reward and an error at once.
-- A source trial that errored is rerun into the new job, while the failed trial stays in its source job.
-- `harbor job resume` reuses the job's `config.json` but runs the current code, so a resumed `Generate` trial still sends the system prompt the job was created with.
-- A reused trial is skipped and stays in its source job, without a copy in the new one.
-- A retry deletes the failed attempt's directory, so only the final attempt of a trial remains.
+- Tasks without tests load only with the verifier disabled. Tasks without `environment/` still load via `TaskConfig(path=...)` because only directory scans check for it and only Docker needs an image or Dockerfile.
+- Harbor's diff reuse requires a semantic task version and matching non-task inputs, including `JobConfig.environment` and the full agent config. Changing `JobConfig.environment` reruns every trial.
+- To enable route-only reuse, the bench adapts `model_name` and `concurrency_group` in a disposable source lock when all remaining agent fields match (see [Architecture](../design/architecture.md#reruns)). Changing the `system` kwarg still reruns that system.
+- Each trial's `lock.json` records the `sha256:` digest of `Packager.compute_content_hash` over the task files. Matching versions with different digests abort the job, which a Harbor upgrade can trigger by changing a `task.toml` default.
+- Harbor picks reuse, regrade, or rerun by [bump level](../guide/authoring.md#tasks). Versions differing only in pre-release or build metadata rerun as unsupported change levels.
+
+| Case                                 | Harbor outcome                                                                                              |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Reused trial                         | Skipped in place inside its source job                                                                      |
+| Regrade                              | New trial (`config.source_trial`) from error-free rewarded source logs, context, and dereferenced artifacts |
+| Repeated regrade                     | Prefers original trial while its job remains, even regrading twice when `samples` rises                     |
+| Errored source                       | Reruns in the new job while the failed trial stays in its source                                            |
+| `AgentTimeoutError` or non-zero exit | Records error, then still collects artifacts and verifies, leaving both error and reward                    |
+| Retry                                | Deletes failed attempt directories, keeping only the final attempt                                          |
+| `harbor job resume`                  | Replays saved `config.json` under current code, keeping a `Generate` trial's original prompt                |
 
 ### Execution and Isolation
 
-- Harbor runs task scripts through bash in the container that runs them, including a separate verifier, so every image needs bash. Alpine fails with exit code 127.
-- A trial reads logs and artifacts in place when an enabled bind mount maps their environment path to the expected host path. Other entries are downloaded, and Harbor logs and ignores a failed transfer.
-- `record_terminal_session` defaults to on and records with asciinema, which a trial cannot install without a network, so the bench turns it off.
-- `config.json` in each job directory records every agent's `kwargs` and `env` in plain text.
+- Task and verifier scripts run through `bash`, so images without it (like Alpine) fail with exit code 127.
+- Trials read logs and artifacts in place when a bind mount maps their environment path to the expected host path. Harbor downloads other entries and ignores failed transfers after logging them.
+- `record_terminal_session` defaults on and requires installing asciinema. The bench disables recording for offline trials.
+- Job `config.json` files store agent `kwargs` and `env` in plain text.
 
 ### Metadata and Transports
 
-- `AgentContext.n_input_tokens` includes the cached tokens counted in `n_cache_tokens`.
-- Harbor reads telemetry consent only from `HARBOR_TELEMETRY`, LiteLLM loads a `.env` above its own install unless `LITELLM_MODE=PRODUCTION`, and importing LiteLLM downloads its cost map unless `LITELLM_LOCAL_MODEL_COST_MAP=true`, so `bench` sets all three in its own environment, which Harbor inherits.
-- terminus-2 stops only after the model repeats `task_complete: true`, so one completed trial makes at least two model calls.
-- terminus-2 adds Anthropic `cache_control` blocks whenever the model name contains `anthropic` or `claude`, so an OpenAI-compatible route for an Anthropic model must accept them.
-- Both `llm_kwargs` and `llm_call_kwargs` reach every LiteLLM completion call.
-- The native client enters through a private Terminus method, so upgrading this integration needs the [real Harbor trials](../conventions/python.md).
+- `AgentContext.n_input_tokens` already includes `n_cache_tokens`.
+- `terminus-2` stops only after two `task_complete: true` replies, requiring at least two model calls per completed trial.
+- `terminus-2` adds Anthropic `cache_control` blocks when the model name contains `anthropic` or `claude`, so OpenAI-compatible routes for those models must accept them.
+- Both `llm_kwargs` and `llm_call_kwargs` reach every LiteLLM call.
+- The native client hooks a private Terminus method, so upgrades require [real Harbor trials](../conventions/python.md).
+
+| Inherited variable                  | Reason `bench` sets it                             |
+| ----------------------------------- | -------------------------------------------------- |
+| `HARBOR_TELEMETRY`                  | Only source Harbor reads for telemetry consent     |
+| `LITELLM_MODE=PRODUCTION`           | Stops LiteLLM from loading a parent `.env`         |
+| `LITELLM_LOCAL_MODEL_COST_MAP=true` | Stops LiteLLM import from downloading its cost map |

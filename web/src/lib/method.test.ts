@@ -61,12 +61,12 @@ describe('methodSteps', () => {
     [
       'diffs under an agent',
       { render: 'diff', harness: 'terminus-2' },
-      "diff: Every system changes each task's repository through the Terminus 2 agent.",
+      'diff: Each system modifies the task repository. The default agent is Terminus 2.',
     ],
     [
       'diffs without an agent',
       { render: 'diff' },
-      "diff: Every system changes each task's repository.",
+      'diff: Each system modifies the task repository.',
     ],
   ] satisfies [string, Partial<VotesConfig>, string][])(
     'names the run of a family that renders %s',
@@ -102,7 +102,7 @@ describe('methodSteps', () => {
       [
         'diff',
         'same tasks for all',
-        "Every system changes each task's repository through the Terminus 2 agent.",
+        'Each system modifies the task repository. The default agent is Terminus 2.',
       ],
       [
         'tests',

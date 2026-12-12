@@ -1,27 +1,40 @@
 # Reports
 
-A report publishes one closed round's aggregates under the recorded configuration keys of its family. The keys distinguish conditions that share a system ID, as described in [Systems](systems.md#retained-trial-identities). [`report.py`](../../src/assistant_bench/report.py) defines the strict Pydantic schema, mirrored by the site's Zod schema. [Testing](../conventions/testing.md#cross-checks-and-the-report-fixture) describes their shared synthetic fixtures. Prettier leaves generated reports and fixtures as their writer formats them.
+Reports publish a closed round's aggregates under recorded configuration keys separating conditions per system ID ([Systems](systems.md#retained-trial-identities)). [`report.py`](../../src/assistant_bench/report.py) defines the strict Pydantic schema mirrored in Zod with shared fixtures ([Testing](../conventions/testing.md#cross-checks-and-the-report-fixture)). Prettier skips generated reports and fixtures.
 
 ## Closing a Round
 
-`uv run bench close <family>` closes a round into `reports/<family>/<round>.json`. A voted family seals cuts of its available production and private votes in private D1. `--snapshot <id>` replays that immutable snapshot with its recorded closing time. A test-scored family aggregates a collected generation with its pinned sources. The round is the UTC closing date. Closing again that day can update its report.
+`uv run bench close <family>` writes `reports/<family>/<round>.json` using the UTC date and updates same-day reports.
 
-Voted closure counts ballots from their original publications and measures outputs from the active cuts' pinned generations. Replay needs no current family, case sources or catalog. Closure requires eligible recorded votes or settled comparisons. A fully settled round can close with zero votes and voters. Several fingerprints under one system ID, or a malformed prior report, fail closure with an explanation.
+- **Voted closure** seals available production and private vote cuts in private D1, counts ballots against original publications, and measures active cuts' pinned generations.
+- **Snapshot replay** (`--snapshot <id>`) reproduces an immutable snapshot at its recorded closing time without current family, case, or catalog state.
+- **Test-scored closure** aggregates a collected generation with pinned sources.
+
+Voted closure requires eligible votes or settled comparisons, allowing zero votes and voters on fully settled rounds. Multiple fingerprints per system ID or malformed prior reports fail closure.
 
 ## Frozen Identity
 
-A historical round freezes every referenced system's public label, output fingerprint, and optional canonical `GenerationSpec` (storing any system prompt as its SHA-256 `prompt_digest`). An unknown fingerprint stays null. Historical identity never depends on today's catalog.
+Each round freezes system labels, output fingerprints (`null` if unknown), and optional canonical `GenerationSpec` with any system prompt stored as its SHA-256 `prompt_digest`, independent of the live catalog.
 
-Voted systems get labels, specs, fingerprints and the reference from the publication the closing cut read. Test-scored systems get labels and specs from the catalog metadata frozen by collection and fingerprints from that generation's outputs. A known pool digest (derived from the recorded `GenerationSpec` when present) that differs from the one an earlier report froze under the same ID fails closure, while display names may change between rounds.
+| Family      | Frozen identity source                                                          |
+| ----------- | ------------------------------------------------------------------------------- |
+| Voted       | Closing cut's publication (labels, specs, fingerprints, reference)              |
+| Test-scored | Collection-frozen catalog (labels, specs) and generation outputs (fingerprints) |
+
+A known pool digest (from the recorded `GenerationSpec` when present) must match prior rounds under the same ID. Display names may change between rounds.
 
 ## Results
 
-The [schema](../../src/assistant_bench/report.py) defines each scorer's aggregates. The grader revision identifies collected checks independently of generation fingerprints.
+[`report.py`](../../src/assistant_bench/report.py) defines scorer aggregates, and grader revisions track checks independently of generation fingerprints. Head-to-head rows hold raw `wins`, `losses`, `ties`, and `both_bad`. Expected-net `win_rate` gives ties half credit and double losses zero ([Ranking](ranking.md)).
 
-In head-to-head rows, `wins`, `losses`, `ties` and `both_bad` are raw counts. Expected net rounds give ties half credit in `win_rate`, while double losses give zero. [Ranking](ranking.md) defines the scores and preliminary markers.
-
-Each round's output inventory determines its measurement denominators. Cost, latency and token aggregates cover completed outputs without errors, and each aggregate is null unless every such output reports its value. A null mean cost records `cost_gap`: `unpriced` when an output with known usage lacks a price, or `unreported` when only outputs without usage lack a cost. A system without completed outputs has no cost gap. Gate-failure rates cover outputs with a verdict, including errored task agents whose tests ran. Defect tags count once per choice on the tagged output. A votes standing carries the [pass rate](ranking.md#test-pass-rates) with its 95% interval when the system's outputs have test rewards, and null otherwise.
+| Metric                                                         | Denominator                                         | Rule                                                                                                                           |
+| -------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Cost, latency, tokens                                          | Error-free completed outputs                        | Null if any omits the metric                                                                                                   |
+| `cost_gap`                                                     | Error-free completed outputs when mean cost is null | `unpriced` if known usage lacks price, `unreported` if only missing-usage outputs lack cost, null with zero completed outputs  |
+| Gate-failure rates                                             | Outputs with a verdict                              | Includes errored task agents whose tests ran                                                                                   |
+| Defect tags                                                    | Choices on the tagged output                        | Once per choice                                                                                                                |
+| Votes [pass rate](ranking.md#test-pass-rates) and 95% interval | All trials of the system, grouped by task           | `null` when the system has no known test rewards. Otherwise, missing rewards count as failures and each task has equal weight. |
 
 ## Publication Boundaries
 
-Reports contain no case ID, instruction, output, route, request ID or session. Their only identifiers are categories, recorded configuration keys, labels and configuration fingerprints. [Architecture](architecture.md#families-and-scorers) describes adding a scorer.
+The published report omits case IDs, instructions, outputs, routes, request IDs, and sessions. See [Architecture](architecture.md#families-and-scorers) to add a scorer.

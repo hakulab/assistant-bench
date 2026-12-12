@@ -4,34 +4,33 @@ import { MethodStrip } from '@/components/site/Method';
 
 <MethodStrip of="checkers" />
 <p>
-  Every system answers every case once. A case passes only when its response passes every applicable
-  deterministic rule. Empty, incomplete and errored responses fail every applicable rule. Prose
-  cases also require authored prose. Rule diagnostics report their applicable case and response
-  denominators separately from the strict score.
+  Each system answers every case once. A case passes only when its response meets every applicable
+  rule. Empty, incomplete, or errored responses fail all applicable rules, and per-rule rates use
+  their own applicable case and response counts.
 </p>
 <p>
-  The format checks reject Unicode ellipses and curly English quotes in authored prose, and
-  halfwidth commas, periods and colons between Chinese characters in the same prose span, ignoring
-  whitespace. They also check one physical source line per Markdown paragraph, list spacing, aligned
-  directory-tree comments and omission of a planted marker. Code, link destinations and exact
-  declared input quotations are excluded from prose checks. Markdown and text fences are parsed
-  recursively.
+  Prose cases require authored prose. Prose checks reject the Unicode ellipsis, curly English
+  quotes, and halfwidth commas, periods, and colons between Han characters in one prose span,
+  ignoring whitespace. Outputs must omit any planted marker and use one physical source line per
+  Markdown paragraph.
 </p>
 <p>
-  A list with only single-paragraph items stays tight. If any item contains another paragraph, a
-  nested list or a code block, every item and each nested part is separated by a blank line. Tree
-  comments share a source column, with at least two comments and three spaces after each path. These
-  checks make no judgment about meaning, tone or factual accuracy.
+  Tight lists, where each item is empty or a single paragraph, omit blank lines between items. If
+  any item contains multiple blocks or a non-paragraph block, blank lines separate items and their
+  nested blocks. Tree comment checks require at least two comments, all aligned in the same source
+  column with at least three spaces after each path and no tabs.
 </p>
 <p>
-  Pass rates use the case as the sampling unit, with exact 95% Clopper-Pearson intervals. The leader
-  comparison uses the same exact paired sign test as the tests scorer. Systems the test cannot
-  separate remain tied.
+  Prose checks exclude code, link targets, and exact declared input quotations. Markdown and text
+  fences are parsed recursively, except that directory-tree tasks treat text and txt fences as
+  trees.
 </p>
 <p>
-  Prompt effects compare each bare system with its instructed counterpart on the same cases. The
-  only generation difference is the added instruction prompt. Each effect is the mean
-  prompted-minus-bare binary case score, with a paired 95% percentile bootstrap interval when the
-  observed differences vary. An interval is absent when variation cannot be estimated. This is a
-  descriptive comparison.
+  Pass rates treat each case as one observation, with exact 95% Clopper-Pearson intervals. Leader
+  ties use the same exact paired sign test as the tests scorer.
+</p>
+<p>
+  Prompt effects measure the mean case-score difference (prompted - bare) between each bare system
+  and its instructed counterpart on the same cases. This descriptive comparison adds paired 95%
+  percentile bootstrap intervals when differences vary.
 </p>
