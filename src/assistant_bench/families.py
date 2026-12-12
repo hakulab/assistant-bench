@@ -21,7 +21,9 @@ from assistant_bench.messages import InputError, code, error_lines, validated_to
 from assistant_bench.paths import FAMILIES_DIR
 
 
-# ── Names and Votes ──
+# --------------------------------------------------------------------------------------------------
+# Names and Votes
+# --------------------------------------------------------------------------------------------------
 
 
 # Python JSON Schema validators accept a final newline with $.
@@ -63,7 +65,9 @@ type Defect = Literal[
 ]
 
 
-# ── Settings ──
+# --------------------------------------------------------------------------------------------------
+# Settings
+# --------------------------------------------------------------------------------------------------
 
 
 def _unique[T: str](values: list[T]) -> list[T]:
@@ -158,9 +162,7 @@ class Gates(BaseModel):
             and self.max_chars is not None
             and self.min_chars > self.max_chars
         ):
-            raise ValueError(
-                f'`min_chars` {self.min_chars} exceeds `max_chars` {self.max_chars}'
-            )
+            raise ValueError(f'`min_chars` {self.min_chars} exceeds `max_chars` {self.max_chars}')
         return self
 
 
@@ -240,7 +242,9 @@ type Settings = Annotated[
 _SETTINGS = TypeAdapter[Settings](Settings)
 
 
-# ── Families and Cases ──
+# --------------------------------------------------------------------------------------------------
+# Families and Cases
+# --------------------------------------------------------------------------------------------------
 
 
 type CaseSource = Literal['synthetic', 'public', 'transcript', 'held-out']
@@ -292,9 +296,7 @@ class Family(BaseModel):
     name: str
     source: Literal['cases', 'tasks']
     settings: Settings
-    source_root: Path = Field(
-        default_factory=lambda: FAMILIES_DIR, exclude=True, repr=False
-    )
+    source_root: Path = Field(default_factory=lambda: FAMILIES_DIR, exclude=True, repr=False)
 
 
 class Case(BaseModel):
@@ -307,9 +309,7 @@ class Case(BaseModel):
     source: CaseSource
     instruction: str
     checklist: list[str] = []
-    checks: CheckContext | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    checks: CheckContext | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class _CaseManifest(BaseModel):
@@ -353,7 +353,9 @@ _CASE_MANIFEST = TypeAdapter(_CaseManifest)
 _TASK_MANIFEST = TypeAdapter(_TaskManifest)
 
 
-# ── Loading ──
+# --------------------------------------------------------------------------------------------------
+# Loading
+# --------------------------------------------------------------------------------------------------
 
 
 def family_names(*, root: Path | None = None) -> list[str]:
@@ -377,15 +379,12 @@ def load_family(name: str, *, root: Path | None = None) -> Family:
     directory = source_root / name
     if not (directory / 'family.toml').is_file():
         raise InputError(
-            f'No family named `{name}`. '
-            f'Choose among {code(family_names(root=source_root))}.'
+            f'No family named `{name}`. Choose among {code(family_names(root=source_root))}.'
         )
 
     has_cases = (directory / 'cases.toml').is_file()
     if has_cases == (directory / 'tasks').is_dir():
-        raise InputError(
-            f'Family `{name}`: expected exactly one of `cases.toml` and `tasks/`.'
-        )
+        raise InputError(f'Family `{name}`: expected exactly one of `cases.toml` and `tasks/`.')
 
     # The first part of each error's path is the scorer's tag.
     settings = validated_toml(
@@ -446,9 +445,7 @@ def _check_source_settings(family: Family) -> None:
         case CheckersSettings():
             raise InputError(f'{prefix}: `checkers` requires a `cases.toml` family.')
         case VotesSettings():
-            gate_keys = [
-                key for key in ('language', 'gates') if key in settings.model_fields_set
-            ]
+            gate_keys = [key for key in ('language', 'gates') if key in settings.model_fields_set]
             if gate_keys:
                 raise InputError(
                     f"{prefix}: a `tasks/` family's tests are its only gate, so remove "
@@ -465,9 +462,7 @@ def _check_source_settings(family: Family) -> None:
             assert_never(settings)
 
     if settings.systems and settings.harness is None:
-        raise InputError(
-            f'{prefix}: a `tasks/` family that lists systems needs `harness`.'
-        )
+        raise InputError(f'{prefix}: a `tasks/` family that lists systems needs `harness`.')
 
 
 def load_cases(family: Family, *, private_root: Path | None = None) -> list[Case]:
@@ -547,11 +542,7 @@ def check_case_entries(
     InputError
         A visible entry is one no family reads.
     """
-    unread = (
-        _unread_case_entries(private_root, families_root)
-        if private_root is not None
-        else []
-    )
+    unread = _unread_case_entries(private_root, families_root) if private_root is not None else []
     if unread:
         raise InputError(
             f'No family reads {code(unread)} under the private source '
@@ -569,9 +560,7 @@ def _unread_case_entries(root: Path, families_root: Path | None) -> list[Path]:
 
     directory = FAMILIES_DIR if families_root is None else families_root
     names = family_names(root=directory)
-    case_families = {
-        name for name in names if (directory / name / 'cases.toml').is_file()
-    }
+    case_families = {name for name in names if (directory / name / 'cases.toml').is_file()}
     task_families = set(names) - case_families
 
     unread: list[Path] = []
@@ -585,16 +574,12 @@ def _unread_case_entries(root: Path, families_root: Path | None) -> list[Path]:
             unread.append(entry)
         else:
             unread.extend(
-                child
-                for child in sorted(entry.iterdir())
-                if child.is_file() and not _hidden(child)
+                child for child in sorted(entry.iterdir()) if child.is_file() and not _hidden(child)
             )
     return unread
 
 
-def _case_entries(
-    family: Family, private_root: Path | None
-) -> Iterator[tuple[str, Case]]:
+def _case_entries(family: Family, private_root: Path | None) -> Iterator[tuple[str, Case]]:
     paths = [family.source_root / family.name / 'cases.toml']
     if private_root is not None:
         paths.append(private_root / f'{family.name}.toml')
@@ -609,9 +594,7 @@ def _case_entries(
             yield f'{path}:cases.{index}', case
 
 
-def _task_entries(
-    family: Family, private_root: Path | None
-) -> Iterator[tuple[str, Case]]:
+def _task_entries(family: Family, private_root: Path | None) -> Iterator[tuple[str, Case]]:
     for root, prefix in _task_roots(family, private_root):
         if not root.is_dir():
             continue
@@ -626,8 +609,7 @@ def _task_case(family: Family, directory: Path, location: str) -> Case:
     config_path = directory / 'task.toml'
     if not config_path.is_file():
         raise InputError(
-            f'Family `{family.name}`: task `{directory.name}` at `{location}` '
-            'has no `task.toml`.'
+            f'Family `{family.name}`: task `{directory.name}` at `{location}` has no `task.toml`.'
         )
 
     manifest = validated_toml(
@@ -657,12 +639,12 @@ def _task_case(family: Family, directory: Path, location: str) -> Case:
             instruction=instruction_path.read_text(),
         )
     except ValidationError as error:
-        raise InputError(
-            error_lines(error, f'Family `{family.name}`: `{location}`')
-        ) from error
+        raise InputError(error_lines(error, f'Family `{family.name}`: `{location}`')) from error
 
 
-# ── Task Paths ──
+# --------------------------------------------------------------------------------------------------
+# Task Paths
+# --------------------------------------------------------------------------------------------------
 
 
 def _task_roots(family: Family, private_root: Path | None) -> list[tuple[Path, str]]:
@@ -673,9 +655,7 @@ def _task_roots(family: Family, private_root: Path | None) -> list[tuple[Path, s
     return roots
 
 
-def task_location(
-    family: Family, task: Path, *, private_root: Path | None = None
-) -> str:
+def task_location(family: Family, task: Path, *, private_root: Path | None = None) -> str:
     """Return the label that a task's own directory reports with."""
     return next(
         f'{prefix}/{task.name}'
@@ -684,9 +664,7 @@ def task_location(
     )
 
 
-def case_task(
-    family: Family, case_id: str, *, private_root: Path | None = None
-) -> Path:
+def case_task(family: Family, case_id: str, *, private_root: Path | None = None) -> Path:
     """Return a task's committed or explicitly selected private source directory."""
     committed = family.source_root / family.name / 'tasks'
     if (committed / case_id).is_dir() or private_root is None:

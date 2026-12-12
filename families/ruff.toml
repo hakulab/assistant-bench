@@ -1,0 +1,3 @@
+extend = "../pyproject.toml"
+# Task versions bind exact file bytes, including formatting.
+line-length = 88

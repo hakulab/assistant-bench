@@ -136,9 +136,7 @@ def publish(repository: PrivateRepository, trial: Trial) -> ArtifactRef:
 
 
 def stage(repository: PrivateRepository, trial: Trial) -> StagedArtifact:
-    (reference,) = repository.client.stage_trials(
-        [MaterializedTrial(trial.job, trial.manifest)]
-    )
+    (reference,) = repository.client.stage_trials([MaterializedTrial(trial.job, trial.manifest)])
     return reference
 
 
@@ -176,9 +174,7 @@ class TestAuditTrial:
             audit_trial(tmp_path, {marker})
         assert output.read_bytes() == content
 
-    def test_refuses_a_known_credential_in_an_empty_directory_name(
-        self, tmp_path: Path
-    ) -> None:
+    def test_refuses_a_known_credential_in_an_empty_directory_name(self, tmp_path: Path) -> None:
         marker = 'sensitive-marker-for-test'
         (tmp_path / 'artifacts' / marker).mkdir(parents=True)
 
@@ -226,17 +222,13 @@ def sample_manifest() -> TrialManifest:
         sorted(
             (
                 FileEntry(path='job/config.json', mode='100644', sha256='a' * 64),
-                FileEntry(
-                    path=f'{prefix}/agent/output.txt', mode='100644', sha256='b' * 64
-                ),
+                FileEntry(path=f'{prefix}/agent/output.txt', mode='100644', sha256='b' * 64),
                 FileEntry(
                     path=f'{prefix}/artifacts/app/answer.txt',
                     mode='100644',
                     sha256='c' * 64,
                 ),
-                FileEntry(
-                    path=f'{prefix}/artifacts/app/link', mode='120000', sha256='d' * 64
-                ),
+                FileEntry(path=f'{prefix}/artifacts/app/link', mode='120000', sha256='d' * 64),
                 FileEntry(path=f'{prefix}/config.json', mode='100644', sha256='e' * 64),
                 FileEntry(path=f'{prefix}/lock.json', mode='100644', sha256='f' * 64),
                 FileEntry(path=f'{prefix}/result.json', mode='100644', sha256='0' * 64),
@@ -272,9 +264,7 @@ class TestTrialManifest:
         ],
         ids=['absolute', 'parent', 'other-trial', 'cache', 'file', 'symlink', 'alias'],
     )
-    def test_directories_cannot_escape_or_collide_with_retained_files(
-        self, directory: str
-    ) -> None:
+    def test_directories_cannot_escape_or_collide_with_retained_files(self, directory: str) -> None:
         manifest = sample_manifest()
         directories = tuple(
             sorted(
@@ -286,9 +276,7 @@ class TestTrialManifest:
         )
 
         with pytest.raises(ValidationError):
-            TrialManifest.model_validate(
-                {**manifest.model_dump(), 'directories': directories}
-            )
+            TrialManifest.model_validate({**manifest.model_dump(), 'directories': directories})
 
     @pytest.mark.parametrize('failure', ['missing', 'repeated', 'unsorted'])
     def test_directories_are_required_unique_and_canonical(self, failure: str) -> None:
@@ -297,9 +285,7 @@ class TestTrialManifest:
         if failure == 'missing':
             del payload['directories']
         elif failure == 'repeated':
-            payload['directories'] = tuple(
-                sorted([*manifest.directories, manifest.directories[0]])
-            )
+            payload['directories'] = tuple(sorted([*manifest.directories, manifest.directories[0]]))
         else:
             payload['directories'] = tuple(reversed(manifest.directories))
 
@@ -311,12 +297,8 @@ class TestTrialManifest:
     def test_artifact_roots_must_be_directories(self, root: str, mode: str) -> None:
         manifest = sample_manifest()
         prefix = f'job/{manifest.trial_name}/{root}'
-        files = [
-            item for item in manifest.files if not item.path.startswith(f'{prefix}/')
-        ]
-        files.append(
-            FileEntry.model_validate({'path': prefix, 'mode': mode, 'sha256': 'a' * 64})
-        )
+        files = [item for item in manifest.files if not item.path.startswith(f'{prefix}/')]
+        files.append(FileEntry.model_validate({'path': prefix, 'mode': mode, 'sha256': 'a' * 64}))
 
         with pytest.raises(ValidationError):
             TrialManifest.model_validate(
@@ -329,15 +311,11 @@ class TestTrialManifest:
     def test_refuses_a_file_below_a_symlink_parent(self) -> None:
         manifest = sample_manifest()
         parent = f'job/{manifest.trial_name}/artifacts/app/link'
-        descendant = FileEntry(
-            path=f'{parent}/outside.txt', mode='100644', sha256='a' * 64
-        )
+        descendant = FileEntry(path=f'{parent}/outside.txt', mode='100644', sha256='a' * 64)
         files = sorted([*manifest.files, descendant], key=lambda item: item.path)
 
         with pytest.raises(ValidationError):
-            TrialManifest.model_validate(
-                {**manifest.model_dump(), 'files': tuple(files)}
-            )
+            TrialManifest.model_validate({**manifest.model_dump(), 'files': tuple(files)})
 
 
 class TestBuildManifest:
@@ -391,9 +369,7 @@ class TestBuildManifest:
         with pytest.raises(InputError, match=message):
             snapshot(trial)
 
-    @pytest.mark.parametrize(
-        'record', ['job', 'config.json', 'lock.json', 'result.json']
-    )
+    @pytest.mark.parametrize('record', ['job', 'config.json', 'lock.json', 'result.json'])
     def test_required_harbor_records_cannot_point_outside_the_job(
         self, trial: Trial, tmp_path: Path, record: str
     ) -> None:
@@ -535,11 +511,7 @@ class TestArtifactRepository:
                 ]
             }
             assert (
-                set(
-                    git(
-                        repository.remote, 'diff', '--name-only', f'{head}^', head
-                    ).splitlines()
-                )
+                set(git(repository.remote, 'diff', '--name-only', f'{head}^', head).splitlines())
                 == expected_paths
             )
             for archive, reference in zip(archives, references, strict=True):
@@ -549,9 +521,9 @@ class TestArtifactRepository:
                 assert restored.manifest == archive.manifest
                 for entry in archive.manifest.files:
                     relative = Path(entry.path).relative_to('job')
-                    assert contents(restored.job / relative) == contents(
-                        archive.job / relative
-                    ), entry.path
+                    assert contents(restored.job / relative) == contents(archive.job / relative), (
+                        entry.path
+                    )
 
         def test_a_mixed_batch_keeps_original_references_and_repeats_without_writes(
             self, repository: PrivateRepository, trial: Trial
@@ -570,13 +542,9 @@ class TestArtifactRepository:
             assert references == repeated
             assert references[0].commit_sha != original.commit_sha
             assert (
-                git(repository.remote, 'rev-parse', 'artifacts/run-a')
-                == references[0].commit_sha
+                git(repository.remote, 'rev-parse', 'artifacts/run-a') == references[0].commit_sha
             )
-            assert (
-                git(repository.remote, 'rev-parse', 'artifacts/run-a^')
-                == original.commit_sha
-            )
+            assert git(repository.remote, 'rev-parse', 'artifacts/run-a^') == original.commit_sha
             assert (
                 git(
                     repository.remote,
@@ -596,15 +564,11 @@ class TestArtifactRepository:
             assert references == ()
             assert git(repository.remote, 'rev-parse', 'main') == repository.revision
 
-        @pytest.mark.parametrize(
-            'conflicting', [False, True], ids=['same', 'different']
-        )
+        @pytest.mark.parametrize('conflicting', [False, True], ids=['same', 'different'])
         def test_refuses_repeated_paths_before_publishing_either_archive(
             self, repository: PrivateRepository, trial: Trial, conflicting: bool
         ) -> None:
-            second = trial.manifest.model_copy(
-                update={'scope': 'other'} if conflicting else {}
-            )
+            second = trial.manifest.model_copy(update={'scope': 'other'} if conflicting else {})
             archives = [
                 MaterializedTrial(trial.job, trial.manifest),
                 MaterializedTrial(trial.job, second),
@@ -673,10 +637,7 @@ class TestArtifactRepository:
             repeated = stage(repository, trial)
 
             assert repeated == reference
-            assert (
-                git(repository.remote, 'rev-parse', 'artifacts/run-a')
-                == reference.commit_sha
-            )
+            assert git(repository.remote, 'rev-parse', 'artifacts/run-a') == reference.commit_sha
             manifest = (
                 git(
                     repository.remote,
@@ -722,9 +683,9 @@ class TestArtifactRepository:
                 stage(repository, trial)
 
             assert sentinel.read_bytes() == b'Leave this external tree unchanged.\n'
-            assert sorted(
-                path.relative_to(outside).as_posix() for path in outside.rglob('*')
-            ) == ['sentinel.txt']
+            assert sorted(path.relative_to(outside).as_posix() for path in outside.rglob('*')) == [
+                'sentinel.txt'
+            ]
             assert git(repository.remote, 'rev-parse', 'main') == before
 
         def test_workspace_git_attributes_cannot_normalize_archived_bytes(
@@ -734,9 +695,7 @@ class TestArtifactRepository:
             (workspace / '.gitattributes').write_text('* text eol=lf\n')
             manifest = snapshot(trial)
 
-            (reference,) = repository.client.stage_trials(
-                [MaterializedTrial(trial.job, manifest)]
-            )
+            (reference,) = repository.client.stage_trials([MaterializedTrial(trial.job, manifest)])
             restored = repository.client.materialize(reference, tmp_path / 'restored')
 
             archived = restored.job / trial.result.trial_name / 'artifacts' / 'app'
@@ -800,8 +759,7 @@ class TestArtifactRepository:
             hooks.mkdir(parents=True)
             hook = hooks / 'pre-commit'
             hook.write_text(
-                f'#!{sys.executable}\n'
-                + (FIXTURES / 'artifacts' / 'commit.py').read_text()
+                f'#!{sys.executable}\n' + (FIXTURES / 'artifacts' / 'commit.py').read_text()
             )
             hook.chmod(0o755)
             monkeypatch.setenv('GIT_TEMPLATE_DIR', str(template))
@@ -833,10 +791,7 @@ class TestArtifactRepository:
             with pytest.raises(InputError):
                 repository.client.stage_trials([MaterializedTrial(trial.job, changed)])
 
-            assert (
-                git(repository.remote, 'rev-parse', 'artifacts/run-a')
-                == reference.commit_sha
-            )
+            assert git(repository.remote, 'rev-parse', 'artifacts/run-a') == reference.commit_sha
 
         @pytest.mark.parametrize('change', ['file', 'directory'])
         def test_rechecks_selected_files_and_directories_after_the_manifest_was_built(
@@ -866,8 +821,7 @@ class TestArtifactRepository:
             monkeypatch.setenv('TEST_PUSH_BARRIER', str(barrier))
             hook = repository.remote / 'hooks' / 'pre-receive'
             hook.write_text(
-                f'#!{sys.executable}\n'
-                + (FIXTURES / 'artifacts' / 'receive.py').read_text()
+                f'#!{sys.executable}\n' + (FIXTURES / 'artifacts' / 'receive.py').read_text()
             )
             hook.chmod(0o755)
             second = TrialManifest.model_validate(
@@ -886,9 +840,7 @@ class TestArtifactRepository:
                 )
 
             with ThreadPoolExecutor(max_workers=2) as writers:
-                batches = list(
-                    writers.map(push, [(trial.manifest, second), (third, fourth)])
-                )
+                batches = list(writers.map(push, [(trial.manifest, second), (third, fourth)]))
 
             references = [reference for batch in batches for reference in batch]
             for reference in references:
@@ -907,9 +859,7 @@ class TestArtifactRepository:
                 ).read_bytes() == (
                     trial.job / trial.result.trial_name / 'agent' / 'output.txt'
                 ).read_bytes()
-            assert git(repository.remote, 'show', 'main:unrelated.txt') == (
-                'Not a case source.'
-            )
+            assert git(repository.remote, 'show', 'main:unrelated.txt') == ('Not a case source.')
 
     class TestEnsurePublication:
         def test_repository_identity_uses_github_casing_without_changing_branch_refs(
@@ -917,19 +867,14 @@ class TestArtifactRepository:
             repository: PrivateRepository,
             trial: Trial,
         ) -> None:
-            configured = replace(
-                repository, client=ArtifactRepository('Example/Private-Data')
-            )
+            configured = replace(repository, client=ArtifactRepository('Example/Private-Data'))
             receipt = stage(configured, trial)
 
             publication = configured.client.ensure_publication('run-a')
 
             assert publication.state == 'OPEN'
             assert configured.client.confirm_publication(publication, [receipt]) is None
-            assert (
-                git(repository.remote, 'rev-parse', 'artifacts/run-a')
-                == receipt.commit_sha
-            )
+            assert git(repository.remote, 'rev-parse', 'artifacts/run-a') == receipt.commit_sha
 
         def test_keeps_staging_pending_until_an_explicit_squash_merge(
             self,
@@ -963,10 +908,7 @@ class TestArtifactRepository:
             with pytest.raises(InputError):
                 repository.client.ensure_publication('run-a')
 
-            assert (
-                git(repository.remote, 'rev-parse', 'artifacts/run-a')
-                == receipt.commit_sha
-            )
+            assert git(repository.remote, 'rev-parse', 'artifacts/run-a') == receipt.commit_sha
             assert git(repository.remote, 'rev-parse', 'main') == repository.revision
             monkeypatch.delenv('TEST_GH_PR_FAILURE')
             assert repository.client.ensure_publication('run-a').state == 'OPEN'
@@ -1026,16 +968,12 @@ class TestArtifactRepository:
             elif fault == 'digest':
                 receipt = receipt.model_copy(update={'manifest_digest': '0' * 64})
             else:
-                receipt = receipt.model_copy(
-                    update={'source_trial_id': 'another-trial'}
-                )
+                receipt = receipt.model_copy(update={'source_trial_id': 'another-trial'})
             if fault in ('bytes', 'mode', 'extra', 'run-extra', 'outside'):
                 git(repository.seed, 'add', '.')
                 git(repository.seed, 'commit', '--quiet', '--amend', '--no-edit')
                 canonical = git(repository.seed, 'rev-parse', 'HEAD')
-                git(
-                    repository.seed, 'push', '--quiet', '--force', 'origin', 'HEAD:main'
-                )
+                git(repository.seed, 'push', '--quiet', '--force', 'origin', 'HEAD:main')
                 path = repository.metadata.with_name('pulls.json')
                 records = json.loads(path.read_text())
                 records[0]['merge_commit_sha'] = canonical
@@ -1059,9 +997,7 @@ class TestArtifactRepository:
                 repository.client, [MaterializedTrial(trial.job, manifest)]
             )
             payload = manifest.model_dump(mode='json')
-            payload['directories'].remove(
-                f'job/{trial.result.trial_name}/artifacts/app'
-            )
+            payload['directories'].remove(f'job/{trial.result.trial_name}/artifacts/app')
             content = f'{json.dumps(payload, indent=2)}\n'.encode()
 
             with pytest.raises(ValidationError):
@@ -1109,9 +1045,7 @@ class TestArtifactRepository:
                 directory = restored.job / trial.result.trial_name / relative
                 assert directory.is_dir() and not directory.is_symlink(), relative
                 assert list(directory.iterdir()) == [], relative
-                assert (
-                    f'job/{trial.result.trial_name}/{relative}' in manifest.directories
-                )
+                assert f'job/{trial.result.trial_name}/{relative}' in manifest.directories
             for relative in manifest.directories:
                 assert (restored.job / Path(relative).relative_to('job')).is_dir()
             assert {
@@ -1132,9 +1066,7 @@ class TestArtifactRepository:
             )
             for field in ['code_revision', 'case_revision']:
                 with pytest.raises(ValidationError):
-                    TrialManifest.model_validate(
-                        {**manifest.model_dump(), field: 'invalid-commit'}
-                    )
+                    TrialManifest.model_validate({**manifest.model_dump(), field: 'invalid-commit'})
 
             (reference,) = reviewed_artifacts(
                 repository.client, [MaterializedTrial(trial.job, manifest)]
@@ -1159,9 +1091,7 @@ class TestArtifactRepository:
         ) -> None:
             outside = tmp_path / 'outside'
             outside.mkdir()
-            (outside / 'sentinel.txt').write_bytes(
-                b'Leave this external tree unchanged.\n'
-            )
+            (outside / 'sentinel.txt').write_bytes(b'Leave this external tree unchanged.\n')
             reference = publish(repository, trial)
             prefix = f'job/{trial.result.trial_name}/artifacts/app'
             additions = {
@@ -1181,9 +1111,7 @@ class TestArtifactRepository:
             payload = trial.manifest.model_dump(mode='json')
             payload['files'] = [
                 entry.model_dump(mode='json')
-                for entry in sorted(
-                    [*trial.manifest.files, *entries], key=lambda item: item.path
-                )
+                for entry in sorted([*trial.manifest.files, *entries], key=lambda item: item.path)
             ]
             content = f'{json.dumps(payload, indent=2)}\n'.encode()
             additions['manifest.json'] = ('100644', content)
@@ -1239,9 +1167,7 @@ class TestArtifactRepository:
             ).read_bytes() == b'Leave this external tree unchanged.\n'
             assert not (tmp_path / 'restored').exists()
 
-        @pytest.mark.parametrize(
-            'failure', ['bytes', 'mode', 'manifest', 'extra', 'missing']
-        )
+        @pytest.mark.parametrize('failure', ['bytes', 'mode', 'manifest', 'extra', 'missing'])
         def test_refuses_remote_trees_that_differ_from_the_recorded_manifest(
             self,
             repository: PrivateRepository,
@@ -1290,18 +1216,10 @@ class TestArtifactRepository:
 
             restored = repository.client.materialize(reference, tmp_path / 'restored')
 
-            link = (
-                restored.job
-                / trial.result.trial_name
-                / 'artifacts'
-                / 'app'
-                / 'external'
-            )
+            link = restored.job / trial.result.trial_name / 'artifacts' / 'app' / 'external'
             assert link.is_symlink()
             assert os.readlink(link) == str(outside)
-            assert (
-                outside.read_bytes() == b'Private sentinel, never archive this file.\n'
-            )
+            assert outside.read_bytes() == b'Private sentinel, never archive this file.\n'
             archived = subprocess.run(
                 ['git', 'archive', reference.commit_sha],
                 cwd=repository.remote,
@@ -1355,9 +1273,7 @@ class TestArtifactRepository:
             assert [command for command in calls if command[:2] == ['gh', 'api']] == [
                 ['gh', 'api', f'repos/{SLUG}']
             ]
-            commands = [
-                command[3:] for command in calls if command[:2] == ['git', '-C']
-            ]
+            commands = [command[3:] for command in calls if command[:2] == ['git', '-C']]
             clones = [command for command in commands if command[0] == 'clone']
             assert len(clones) == 1
             assert '--filter=blob:none' not in clones[0]
@@ -1425,9 +1341,7 @@ class TestArtifactRepository:
             original = collection.read_trials(trial.family, trial.job)
             reference = publish(repository, trial)
             shutil.rmtree(trial.job.parent)
-            restored = ArtifactRepository(SLUG).materialize(
-                reference, tmp_path / 'fresh'
-            )
+            restored = ArtifactRepository(SLUG).materialize(reference, tmp_path / 'fresh')
             prepared = tmp_path / 'prepared' / trial.manifest.job_name
             shutil.copytree(restored.job, prepared, symlinks=True)
             if minor_bump:

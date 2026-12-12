@@ -50,12 +50,8 @@ def canonical_spec_json(spec: GenerationSpec) -> str:
 
 def specs_json(specs: Mapping[str, GenerationSpec] | None) -> str:
     """Return minified, sorted-key JSON encoding a system-to-spec mapping."""
-    payload = {
-        name: spec.model_dump(mode='json') for name, spec in (specs or {}).items()
-    }
-    return json.dumps(
-        payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False
-    )
+    payload = {name: spec.model_dump(mode='json') for name, spec in (specs or {}).items()}
+    return json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
 def pool_digest(spec: GenerationSpec) -> str:
@@ -63,9 +59,7 @@ def pool_digest(spec: GenerationSpec) -> str:
     return hashlib.sha256(canonical_spec_json(spec).encode()).hexdigest()[:16]
 
 
-def resolve_pool_digest(
-    *, spec: GenerationSpec | None, fingerprint: str | None
-) -> str | None:
+def resolve_pool_digest(*, spec: GenerationSpec | None, fingerprint: str | None) -> str | None:
     """Derive the pool digest from `spec` when present, else keep `fingerprint`."""
     if spec is not None:
         return pool_digest(spec)
@@ -90,15 +84,11 @@ def spec_diff(recorded: GenerationSpec, current: GenerationSpec) -> str:
         old = left.get(path, _ABSENT)
         new = right.get(path, _ABSENT)
         if old != new or type(old) is not type(new):
-            changes.append(
-                f'{_format_path(path)}: {_format_value(old)} -> {_format_value(new)}'
-            )
+            changes.append(f'{_format_path(path)}: {_format_value(old)} -> {_format_value(new)}')
     return ', '.join(changes)
 
 
-def spec_diff_detail(
-    recorded: GenerationSpec | None, current: GenerationSpec | None
-) -> str:
+def spec_diff_detail(recorded: GenerationSpec | None, current: GenerationSpec | None) -> str:
     """Return ` (<diff>)` when both specs exist and differ, or an empty string."""
     if recorded is None or current is None:
         return ''

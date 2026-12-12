@@ -42,9 +42,7 @@ def docker_execution(run_context: RunContext, monkeypatch: pytest.MonkeyPatch) -
     """Use the package resources the pinned Harbor child imports."""
     resources = run_context.public_root / 'src' / 'assistant_bench' / 'harnesses'
     monkeypatch.setattr(docker, 'HOST_OVERLAY', resources / 'docker-public.json')
-    monkeypatch.setattr(
-        docker, 'CONTROLLED_HOST_OVERLAY', resources / 'docker-controlled.json'
-    )
+    monkeypatch.setattr(docker, 'CONTROLLED_HOST_OVERLAY', resources / 'docker-controlled.json')
     monkeypatch.setattr(jobs, 'run_job', run_host_job)
 
 
@@ -58,9 +56,7 @@ def installed_downloads(loopback_requests_only: set[tuple[str, str]]) -> None:
                 f'/claude-code-releases/2.1.319/{platform}/claude',
             )
         )
-    downloads.add(
-        ('downloads.claude.ai', '/claude-code-releases/2.1.319/manifest.json')
-    )
+    downloads.add(('downloads.claude.ai', '/claude-code-releases/2.1.319/manifest.json'))
     downloads.add(('api.github.com', '/repos/openai/codex/releases/tags/rust-v0.167.0'))
     for architecture in ('aarch64', 'x86_64'):
         downloads.add(
@@ -86,11 +82,7 @@ def solution_commands(task: Path) -> str:
     """Return the task's solution as newline-terminated terminal input."""
     lines = (task / 'solution' / 'solve.sh').read_text().splitlines()
     return (
-        '\n'.join(
-            line
-            for line in lines
-            if line.strip() and not line.startswith(('#!', 'set -'))
-        )
+        '\n'.join(line for line in lines if line.strip() and not line.startswith(('#!', 'set -')))
         + '\n'
     )
 
@@ -110,9 +102,7 @@ def serve_responses_turns(endpoint: StubEndpoint, commands: str) -> dict[str, An
     """Queue the commands, then a final answer, returning the first reply."""
     endpoint.responses = [
         reasoned_response(reply_text(terminus_completion(commands)), 'resp-tool'),
-        reasoned_response(
-            reply_text(terminus_completion()), 'resp-final', 'final_answer'
-        ),
+        reasoned_response(reply_text(terminus_completion()), 'resp-final', 'final_answer'),
     ]
     return endpoint.responses[0]
 
@@ -247,17 +237,13 @@ def test_terminus_runs_a_voted_task_family_once_and_regrades_a_tests_edit(
         turns * 100,
         turns * 40,
     )
-    assert output.reasoning_tokens == (
-        None if api == 'anthropic-messages' else turns * 25
-    )
+    assert output.reasoning_tokens == (None if api == 'anthropic-messages' else turns * 25)
     timing = TrialResult.model_validate_json(
         TrialPaths(job_dir / output.trial).result_path.read_text()
     ).agent_execution
     assert timing is not None
     assert timing.started_at is not None and timing.finished_at is not None
-    assert output.latency_sec == round(
-        (timing.finished_at - timing.started_at).total_seconds(), 3
-    )
+    assert output.latency_sec == round((timing.finished_at - timing.started_at).total_seconds(), 3)
     assert output.cost_usd == pytest.approx(
         turns * (0.000485 if api == 'anthropic-messages' else 0.00046)
     )
@@ -293,18 +279,12 @@ def test_terminus_runs_a_voted_task_family_once_and_regrades_a_tests_edit(
         }
         assert output.cache_write_tokens == turns * 10
     key = endpoint.key_file.read_text().strip().encode()
-    assert not [
-        path
-        for path in job_dir.rglob('*')
-        if path.is_file() and key in path.read_bytes()
-    ]
+    assert not [path for path in job_dir.rglob('*') if path.is_file() and key in path.read_bytes()]
 
     test = task / 'tests' / 'test.sh'
     test.write_text(test.read_text() + '# A tests-only edit.\n')
     manifest = task / 'task.toml'
-    manifest.write_text(
-        manifest.read_text().replace('version = "1.0.0"', 'version = "1.1.0"')
-    )
+    manifest.write_text(manifest.read_text().replace('version = "1.0.0"', 'version = "1.1.0"'))
     execution.execute(
         run_context,
         jobs.job(
@@ -422,8 +402,7 @@ def test_installed_cli_preserves_native_trace_usage_and_task_diff(
                 failed.value.subgroup(
                     lambda error: (
                         isinstance(error, InputError)
-                        and str(error)
-                        == 'A trial has uncertain accounting and cannot settle.'
+                        and str(error) == 'A trial has uncertain accounting and cannot settle.'
                     )
                 )
                 is not None
@@ -459,16 +438,11 @@ def test_installed_cli_preserves_native_trace_usage_and_task_diff(
     assert output.output_tokens == (None if cancelled else turns * 40)
     assert list(job_dir.rglob('trajectory.json'))
     (attempt,) = [
-        Entry.model_validate_json(value)
-        for value in run_context.state.entries(family.name)
+        Entry.model_validate_json(value) for value in run_context.state.entries(family.name)
     ]
     measured = [usage for usage in attempt.responses if usage is not None]
     assert all(usage.output_tokens == 40 for usage in measured)
     assert len(measured) == turns
     assert attempt.responses.count(None) == int(cancelled)
     key = endpoint.key_file.read_text().strip().encode()
-    assert not [
-        path
-        for path in job_dir.rglob('*')
-        if path.is_file() and key in path.read_bytes()
-    ]
+    assert not [path for path in job_dir.rglob('*') if path.is_file() and key in path.read_bytes()]

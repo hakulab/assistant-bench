@@ -66,9 +66,7 @@ class TestSelectedTasks:
                 ['renamed'],
                 id='renamed-task',
             ),
-            pytest.param(
-                {'docs/guide/authoring.md': 'Documentation'}, [], id='documentation'
-            ),
+            pytest.param({'docs/guide/authoring.md': 'Documentation'}, [], id='documentation'),
             pytest.param({'tests/test_jobs.py': 'Tests'}, [], id='tests'),
             pytest.param({'web/src/index.ts': 'Site'}, [], id='site'),
             pytest.param(
@@ -127,9 +125,7 @@ class TestSelectedTasks:
             '.github/workflows/ci.yml',
         ],
     )
-    def test_checks_every_task_after_a_runtime_change(
-        self, repository: str, path: str
-    ) -> None:
+    def test_checks_every_task_after_a_runtime_change(self, repository: str, path: str) -> None:
         changed = Path(path)
         changed.parent.mkdir(parents=True, exist_ok=True)
         changed.write_text('Changed')
@@ -148,9 +144,7 @@ class TestSelectedTasks:
 
 
 class TestMain:
-    def test_skips_trials_when_the_module_has_no_affected_task(
-        self, repository: str
-    ) -> None:
+    def test_skips_trials_when_the_module_has_no_affected_task(self, repository: str) -> None:
         result = subprocess.run(
             [sys.executable, '-m', 'assistant_bench.ci', repository],
             check=True,

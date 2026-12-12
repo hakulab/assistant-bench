@@ -126,9 +126,7 @@ class TestResponseInput:
 
         async def replay() -> None:
             async with configured.client('openai-responses') as client:
-                await client.responses.create(
-                    model='acme/large', input=restored, store=False
-                )
+                await client.responses.create(model='acme/large', input=restored, store=False)
 
         asyncio.run(replay())
 

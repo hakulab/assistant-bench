@@ -118,14 +118,10 @@ class Generate(BaseAgent):
             if result.complete:
                 _record_usage(context, result.details)
 
-    async def _chat(
-        self, client: AsyncOpenAI, instruction: str, context: AgentContext
-    ) -> None:
+    async def _chat(self, client: AsyncOpenAI, instruction: str, context: AgentContext) -> None:
         assert isinstance(self.options, GenerateOptions)
         assert self.model_name is not None
-        extra_body = (
-            {'reasoning_effort': self.options.effort} if self.options.effort else None
-        )
+        extra_body = {'reasoning_effort': self.options.effort} if self.options.effort else None
 
         raw = await client.chat.completions.with_raw_response.create(
             model=self.model_name,
@@ -147,9 +143,7 @@ class Generate(BaseAgent):
         (self.logs_dir / OUTPUT_FILE).write_text(choice.message.content or '')
         context.metadata = {
             **details,
-            'finish_reason': 'refusal'
-            if choice.message.refusal
-            else choice.finish_reason,
+            'finish_reason': 'refusal' if choice.message.refusal else choice.finish_reason,
             'refusal': choice.message.refusal,
         }
 
@@ -158,11 +152,7 @@ class Generate(BaseAgent):
     ) -> None:
         assert isinstance(self.options, GenerateOptions)
         assert self.model_name is not None
-        extra_body = (
-            {'reasoning': {'effort': self.options.effort}}
-            if self.options.effort
-            else None
-        )
+        extra_body = {'reasoning': {'effort': self.options.effort}} if self.options.effort else None
 
         raw = await client.responses.with_raw_response.create(
             model=self.model_name,

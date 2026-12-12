@@ -28,7 +28,9 @@ AGENT_TIMEOUT_SEC = 3600.0
 WORKSPACE = '/app'
 
 
-# ── Rendering ──
+# --------------------------------------------------------------------------------------------------
+# Rendering
+# --------------------------------------------------------------------------------------------------
 
 
 def render_task_config(name: str, instruction: str) -> task_config.TaskConfig:
@@ -45,9 +47,7 @@ def render_task_config(name: str, instruction: str) -> task_config.TaskConfig:
     settings = config.model_dump_json(exclude_unset=True)
     digest = hashlib.sha256(f'{instruction}\0{settings}'.encode()).hexdigest()
     version = f'{TASK_VERSION}+{digest[:12]}'
-    return config.model_copy(
-        update={'task': package.model_copy(update={'version': version})}
-    )
+    return config.model_copy(update={'task': package.model_copy(update={'version': version})})
 
 
 def render_tasks(family: Family, cases: list[Case], *, root: Path) -> list[Path]:
@@ -73,12 +73,12 @@ def _render_task(family: Family, case: Case, task_dir: Path) -> Path:
     return task_dir
 
 
-# ── Checks ──
+# --------------------------------------------------------------------------------------------------
+# Checks
+# --------------------------------------------------------------------------------------------------
 
 
-def check_tasks(
-    family: Family, tasks: list[Path], *, private_root: Path | None = None
-) -> None:
+def check_tasks(family: Family, tasks: list[Path], *, private_root: Path | None = None) -> None:
     """Check that every task sets what a run needs.
 
     Raises
@@ -89,9 +89,7 @@ def check_tasks(
     """
     problems: list[str] = []
     for task in tasks:
-        location = (
-            f'`{task_location(family, task, private_root=private_root)}/task.toml`'
-        )
+        location = f'`{task_location(family, task, private_root=private_root)}/task.toml`'
         try:
             config = _task_config(task)
         except ValidationError as error:
@@ -100,9 +98,7 @@ def check_tasks(
         problems.extend(_task_problems(config, location))
 
     if problems:
-        raise InputError(
-            f'Family `{family.name}` has tasks to fix:\n' + '\n'.join(problems)
-        )
+        raise InputError(f'Family `{family.name}` has tasks to fix:\n' + '\n'.join(problems))
 
 
 def _task_problems(config: task_config.TaskConfig, location: str) -> list[str]:
@@ -115,10 +111,7 @@ def _task_problems(config: task_config.TaskConfig, location: str) -> list[str]:
             'semantic version, such as `1.0.0`.'
         )
 
-    if (
-        config.verifier.environment_mode
-        is not task_config.VerifierEnvironmentMode.SEPARATE
-    ):
+    if config.verifier.environment_mode is not task_config.VerifierEnvironmentMode.SEPARATE:
         problems.append(f'{location}: set `[verifier] environment_mode = "separate"`.')
     if config.verifier.environment is not None:
         problems.append(
@@ -126,9 +119,7 @@ def _task_problems(config: task_config.TaskConfig, location: str) -> list[str]:
             "uses the task's environment."
         )
     if config.steps:
-        problems.append(
-            f'{location}: remove `[[steps]]`, whose overrides the check cannot prove.'
-        )
+        problems.append(f'{location}: remove `[[steps]]`, whose overrides the check cannot prove.')
     if config.verifier.environment is None and not config.steps:
         plan = resolve_trial_network_plan(
             task_cfg=config,
@@ -187,9 +178,7 @@ def author_vendors(
     authors: dict[str, str] = {}
     problems: list[str] = []
     for task in tasks:
-        location = (
-            f'`{task_location(family, task, private_root=private_root)}/task.toml`'
-        )
+        location = f'`{task_location(family, task, private_root=private_root)}/task.toml`'
         try:
             author = TaskAuthor.model_validate(_task_config(task).metadata)
         except ValidationError as error:
@@ -197,20 +186,19 @@ def author_vendors(
             continue
         if author.vendor not in known:
             problems.append(
-                f'{location}: author vendor `{author.vendor}` is not one of '
-                f'{code(sorted(known))}.'
+                f'{location}: author vendor `{author.vendor}` is not one of {code(sorted(known))}.'
             )
         else:
             authors[task.name] = author.vendor
 
     if problems:
-        raise InputError(
-            f'Family `{family.name}` has authors to fix:\n' + '\n'.join(problems)
-        )
+        raise InputError(f'Family `{family.name}` has authors to fix:\n' + '\n'.join(problems))
     return authors
 
 
-# ── Versions ──
+# --------------------------------------------------------------------------------------------------
+# Versions
+# --------------------------------------------------------------------------------------------------
 
 
 def changed_tasks(
@@ -275,6 +263,4 @@ def _task_version(task_dir: Path) -> str | None:
 
 
 def _task_config(task_dir: Path) -> task_config.TaskConfig:
-    return task_config.TaskConfig.model_validate_toml(
-        (task_dir / 'task.toml').read_text()
-    )
+    return task_config.TaskConfig.model_validate_toml((task_dir / 'task.toml').read_text())

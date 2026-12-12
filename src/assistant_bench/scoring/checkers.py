@@ -41,9 +41,7 @@ def evaluate(context: CheckContext, text: str | None, *, completed: bool) -> Che
     while quote_boundary in source:
         quote_boundary += '\x1e'
     for quote in context.quoted_input:
-        prose_source = prose_source.replace(
-            quote, re.sub(r'[^\n]', quote_boundary, quote)
-        )
+        prose_source = prose_source.replace(quote, re.sub(r'[^\n]', quote_boundary, quote))
     fences = MARKDOWN_FENCES if context.kind == 'directory-tree' else PROSE_FENCES
     documents = _documents(source, fences=fences)
     prose_documents = (
@@ -71,9 +69,7 @@ def evaluate(context: CheckContext, text: str | None, *, completed: bool) -> Che
             case 'han-punctuation':
                 passed = all(_han_punctuation(span) for span in prose)
             case 'curly-quotes':
-                passed = all(
-                    not any(character in span for character in '‘’“”') for span in prose
-                )
+                passed = all(not any(character in span for character in '‘’“”') for span in prose)
             case 'paragraph-lines':
                 passed = all(
                     token.map is None or token.map[1] - token.map[0] == 1
@@ -92,10 +88,7 @@ def evaluate(context: CheckContext, text: str | None, *, completed: bool) -> Che
                 passed = (
                     len(comments) >= 2
                     and len({match.start(2) for match in comments}) == 1
-                    and all(
-                        len(match[1]) >= 3 and '\t' not in match[1]
-                        for match in comments
-                    )
+                    and all(len(match[1]) >= 3 and '\t' not in match[1] for match in comments)
                 )
             case 'forbidden-marker':
                 assert context.forbidden_marker is not None
@@ -159,9 +152,7 @@ def _han_punctuation(span: str) -> bool:
     compact = ''.join(span.split())
     return not any(
         punctuation in ',.:' and _han(before) and _han(after)
-        for before, punctuation, after in zip(
-            compact, compact[1:], compact[2:], strict=False
-        )
+        for before, punctuation, after in zip(compact, compact[1:], compact[2:], strict=False)
     )
 
 

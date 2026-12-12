@@ -107,10 +107,7 @@ RENAME_GUIDE = (
     'or table while other families list it, as `docs/guide/authoring.md#systems` '
     'describes.'
 )
-DRIFTED = (
-    'System `opus-5.5-high` ran under fingerprint `fp-old` but now resolves to '
-    '`{current}`.'
-)
+DRIFTED = 'System `opus-5.5-high` ran under fingerprint `fp-old` but now resolves to `{current}`.'
 MOVED = (
     'Closed reports of `f` froze `opus-5.5-high` under fingerprint `fp-old`, but it '
     'now resolves to `{current}`.'
@@ -168,17 +165,13 @@ def write_spent_attempt(
     insert_attempt_entry(database, job_dir.parent.name, entry)
 
 
-def archive_job(
-    context: RunContext, config: JobConfig, database: SQLiteDatabase
-) -> Path:
+def archive_job(context: RunContext, config: JobConfig, database: SQLiteDatabase) -> Path:
     root = finish_job(config)
     archive_trials(context, root, config.jobs_dir.name, database)
     return root
 
 
-def archive_trials(
-    context: RunContext, root: Path, scope: str, database: SQLiteDatabase
-) -> None:
+def archive_trials(context: RunContext, root: Path, scope: str, database: SQLiteDatabase) -> None:
     rows = database.execute(
         'SELECT id FROM runs WHERE scope = ? AND job = ?', (scope, root.name)
     ).rows
@@ -200,9 +193,7 @@ def archive_trials(
         for path in sorted(root.glob('*/result.json'))
     ]
     for result in results:
-        (root / result.trial_name / 'config.json').write_text(
-            result.config.model_dump_json()
-        )
+        (root / result.trial_name / 'config.json').write_text(result.config.model_dump_json())
         manifest = build_manifest(
             root,
             scope=scope,
@@ -236,10 +227,7 @@ def archive_stale_job(
 ) -> None:
     cases = load_cases(family, private_root=context.private_root)
     tasks = (
-        [
-            case_task(family, case.id, private_root=context.private_root)
-            for case in cases
-        ]
+        [case_task(family, case.id, private_root=context.private_root) for case in cases]
         if family.source == 'tasks'
         else render_tasks(family, cases, root=context.root)
     )
@@ -255,9 +243,7 @@ def archive_stale_job(
     archive_job(context, config, database)
 
 
-def collected_outputs(
-    family: Family, outputs: list[Output], context: RunContext
-) -> Collection:
+def collected_outputs(family: Family, outputs: list[Output], context: RunContext) -> Collection:
     generation = write_outputs(
         family.name,
         outputs,
@@ -276,13 +262,9 @@ def write_closed_report(family: str, frozen: str | None) -> Path:
         REPORT_FIXTURE.read_text().replace('acme-large', 'opus-5.5-high')
     )
     systems = closed.systems | {
-        'opus-5.5-high': closed.systems['opus-5.5-high'].model_copy(
-            update={'fingerprint': frozen}
-        )
+        'opus-5.5-high': closed.systems['opus-5.5-high'].model_copy(update={'fingerprint': frozen})
     }
-    return report.write_report(
-        closed.model_copy(update={'family': family, 'systems': systems})
-    )
+    return report.write_report(closed.model_copy(update={'family': family, 'systems': systems}))
 
 
 @pytest.fixture
@@ -443,18 +425,14 @@ class TestRunCanaries:
         status_failure: bool,
     ) -> None:
         system = make_system()
-        probe = canaries.Probe(
-            system, system, system, JobConfig(job_name='probe-a'), 'protocol'
-        )
+        probe = canaries.Probe(system, system, system, JobConfig(job_name='probe-a'), 'protocol')
         original = InputError('Synthetic canary refusal.')
         status_error = InputError('Synthetic publication status failure.')
         check = Mock(side_effect=original if probe_failure else None, return_value=[])
         status = Mock(
             side_effect=status_error if status_failure else None,
             return_value=(
-                Publication(
-                    run_id='run-a', url='https://example.com/pull/1', state='OPEN'
-                ),
+                Publication(run_id='run-a', url='https://example.com/pull/1', state='OPEN'),
             ),
         )
         monkeypatch.setattr(canaries, 'run', check)
@@ -467,20 +445,14 @@ class TestRunCanaries:
         else:
             cli._run_canaries([probe], cloud)  # pyright: ignore[reportPrivateUsage]
 
-        assert ('https://example.com/pull/1' in capsys.readouterr().out) == (
-            not status_failure
-        )
+        assert ('https://example.com/pull/1' in capsys.readouterr().out) == (not status_failure)
         status.assert_called_once_with(scopes=(), canary_systems=[system.name])
         if probe_failure and status_failure:
-            assert any(
-                'publication status also failed' in note for note in original.__notes__
-            )
+            assert any('publication status also failed' in note for note in original.__notes__)
 
 
 class TestMain:
-    def test_sets_the_environment_harbor_runs_in(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_sets_the_environment_harbor_runs_in(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for name in jobs.HARBOR_ENV:
             monkeypatch.delenv(name)
         monkeypatch.setenv(SDK_HEADERS_VAR, 'x-assistant-header: assistant-value')
@@ -510,9 +482,7 @@ class TestMain:
 
 
 class TestCheck:
-    def test_counts_the_cases_of_a_case_family(
-        self, submitted: list[JobConfig]
-    ) -> None:
+    def test_counts_the_cases_of_a_case_family(self, submitted: list[JobConfig]) -> None:
         result = invoke('check', 'smoke-text')
         assert result.exit_code == 0, result.output
 
@@ -528,9 +498,7 @@ class TestCheck:
         result = invoke('check')
         assert result.exit_code == 0, result.output
 
-        assert result.output == (
-            'Family `f`: 0 valid cases.\nFamily `g`: 0 valid cases.\n'
-        )
+        assert result.output == ('Family `f`: 0 valid cases.\nFamily `g`: 0 valid cases.\n')
         assert submitted == []
 
     def test_checks_a_named_family_once(self, families_dir: Path) -> None:
@@ -707,9 +675,7 @@ class TestCheck:
             pytest.param(
                 ('a',),
                 [
-                    make_output(
-                        case='a', system='oracle', reward=1.0, error='TimeoutError'
-                    ),
+                    make_output(case='a', system='oracle', reward=1.0, error='TimeoutError'),
                     make_output(case='a', system='nop', reward=0.0),
                 ],
                 1,
@@ -720,13 +686,10 @@ class TestCheck:
                 ('a',),
                 [
                     make_output(case='a', system='oracle', reward=1.0),
-                    make_output(
-                        case='a', system='nop', reward=0.0, error='VerifierTimeoutError'
-                    ),
+                    make_output(case='a', system='nop', reward=0.0, error='VerifierTimeoutError'),
                 ],
                 1,
-                'Family `f`: the do-nothing agent errored on `a` '
-                '(`VerifierTimeoutError`).\n',
+                'Family `f`: the do-nothing agent errored on `a` (`VerifierTimeoutError`).\n',
                 id='nop-errored',
             ),
             pytest.param(
@@ -818,9 +781,7 @@ class TestCheck:
 
         assert result.exit_code == 1
         assert [job.jobs_dir.name for job in submitted] == ['f', 'g']
-        assert result.stderr == (
-            'Family `f`: the reference solution failed the tests of `a`.\n'
-        )
+        assert result.stderr == ('Family `f`: the reference solution failed the tests of `a`.\n')
         assert (
             'Family `g`: every reference solution passed its tests, and the '
             'do-nothing agent failed every task.\n'
@@ -850,8 +811,7 @@ class TestCheck:
             pytest.param(
                 'name = "smoke/echo"',
                 'name = "smoke/other"',
-                'Family `smoke`: set `[task] name` to `"smoke/echo"` in '
-                '`tasks/echo/task.toml`.',
+                'Family `smoke`: set `[task] name` to `"smoke/echo"` in `tasks/echo/task.toml`.',
                 id='name-apart-from-its-directory',
             ),
         ],
@@ -880,8 +840,7 @@ class TestCheck:
         [
             pytest.param(
                 True,
-                'Harbor exited with code 5. Browse its trials with '
-                '`harbor view {job}`.\n',
+                'Harbor exited with code 5. Browse its trials with `harbor view {job}`.\n',
                 id='job-started',
             ),
             pytest.param(False, 'Harbor exited with code 5.\n', id='preflight-failed'),
@@ -959,20 +918,15 @@ class TestCheck:
         assert result.stdout == 'Family `smoke-text`: 2 valid cases.\n'
         assert submitted == []
 
-    def test_names_the_file_and_field_of_an_invalid_family(
-        self, families_dir: Path
-    ) -> None:
-        config = write_votes_family(families_dir, ['opus-5.5-high']).with_name(
-            'family.toml'
-        )
+    def test_names_the_file_and_field_of_an_invalid_family(self, families_dir: Path) -> None:
+        config = write_votes_family(families_dir, ['opus-5.5-high']).with_name('family.toml')
         config.write_text(config.read_text().replace('samples = 1', 'samples = 0'))
 
         result = invoke('check', 'f')
 
         assert (result.exit_code, result.output) == (
             1,
-            'Family `f`: `family.toml`: `samples`: Input should be greater than or '
-            'equal to 1.\n',
+            'Family `f`: `family.toml`: `samples`: Input should be greater than or equal to 1.\n',
         )
 
     def test_rejects_a_private_case_that_reuses_a_committed_id(
@@ -1013,8 +967,7 @@ class TestCheck:
         assert (result.exit_code, result.stdout, result.stderr) == (
             1,
             '',
-            'System `opus-5.5-high`: set its `harness` and pinned `version` '
-            'in `family.toml`.\n',
+            'System `opus-5.5-high`: set its `harness` and pinned `version` in `family.toml`.\n',
         )
         assert submitted == []
 
@@ -1047,9 +1000,7 @@ class TestCheck:
         )
         assert submitted == []
 
-    def test_rejects_a_family_listing_an_unknown_system(
-        self, families_dir: Path
-    ) -> None:
+    def test_rejects_a_family_listing_an_unknown_system(self, families_dir: Path) -> None:
         write_votes_family(families_dir, ['opus-5.5-high', 'ghost'])
 
         result = invoke('check', 'f')
@@ -1121,24 +1072,18 @@ class TestRun:
         scenario: str,
     ) -> None:
         write_votes_family(families_dir, ['large'], {'c1': 'message'}, name='f')
-        write_votes_family(
-            families_dir, ['large', 'small'], {'c1': 'message'}, name='g'
-        )
+        write_votes_family(families_dir, ['large', 'small'], {'c1': 'message'}, name='g')
         for name in ('large', 'small'):
             system = make_system(
                 name=name, display_name=f'Acme {name.title()}', max_output_tokens=4096
             )
             resolved[name] = (
-                system.model_copy(update={'price': None})
-                if scenario == 'unpriced'
-                else system
+                system.model_copy(update={'price': None}) if scenario == 'unpriced' else system
             )
         events: list[str] = []
         probes: list[canaries.Probe] = []
 
-        def check(
-            selected: list[canaries.Probe], context: RunContext
-        ) -> list[canaries.Record]:
+        def check(selected: list[canaries.Probe], context: RunContext) -> list[canaries.Record]:
             probes.extend(selected)
             events.append('canaries')
             if scenario == 'refused':
@@ -1163,16 +1108,13 @@ class TestRun:
 
         assert result.exit_code == (1 if scenario == 'refused' else 0), result.output
         assert [probe.original.name for probe in probes] == ['large', 'small']
-        assert events == (
-            ['canaries'] if scenario == 'refused' else ['canaries', 'f', 'g']
-        )
+        assert events == (['canaries'] if scenario == 'refused' else ['canaries', 'f', 'g'])
         ceiling = 'unknown' if scenario == 'unpriced' else '$0.0410'
         for name in ('large', 'small'):
             assert (
                 f'Canary `{name}`: one request with a `2048`-token completion '
                 'allowance '
-                f'including reasoning. Full-context cost ceiling: {ceiling}.'
-                in result.stdout
+                f'including reasoning. Full-context cost ceiling: {ceiling}.' in result.stdout
             )
         assert 'acme/large' not in result.output
 
@@ -1206,9 +1148,7 @@ class TestRun:
 
         assert result.exit_code == 1
         assert (
-            'changed their fingerprints'
-            if guard == 'fingerprint'
-            else 'over its `budget_usd`'
+            'changed their fingerprints' if guard == 'fingerprint' else 'over its `budget_usd`'
         ) in result.stderr
         prepare.assert_not_called()
         probe.assert_not_called()
@@ -1228,17 +1168,13 @@ class TestRun:
         )
         assert submitted == []
 
-    def test_generates_the_listed_systems_on_every_case(
-        self, submitted: list[JobConfig]
-    ) -> None:
+    def test_generates_the_listed_systems_on_every_case(self, submitted: list[JobConfig]) -> None:
         result = invoke('run', 'smoke-text')
         assert result.exit_code == 0, result.output
 
         family = load_family('smoke-text')
         (job,) = submitted
-        assert [agent.kwargs['system'] for agent in job.agents] == (
-            family.settings.systems
-        )
+        assert [agent.kwargs['system'] for agent in job.agents] == (family.settings.systems)
         assert [task.path.name for task in job.tasks if task.path] == [
             case.id for case in load_cases(family)
         ]
@@ -1267,9 +1203,7 @@ class TestRun:
     ) -> None:
         write_votes_family(families_dir, ['opus-5.5-high'])
 
-        result = invoke(
-            'run', 'f', '--system', 'gpt-6.3-astra-high', '--system', 'opus-5.5-high'
-        )
+        result = invoke('run', 'f', '--system', 'gpt-6.3-astra-high', '--system', 'opus-5.5-high')
 
         assert result.exit_code == 2
         assert (
@@ -1294,9 +1228,9 @@ class TestRun:
         result = invoke('run', 'smoke-text')
         assert result.exit_code == 0, result.output
 
-        assert {
-            source.path.name for source in submitted[1].source_jobs if source.path
-        } == {first.name}
+        assert {source.path.name for source in submitted[1].source_jobs if source.path} == {
+            first.name
+        }
         assert planned_actions(submitted[1]) == {
             system: {DiffAction.REUSE if system in named else DiffAction.RERUN}
             for system in load_family('smoke-text').settings.systems
@@ -1331,9 +1265,7 @@ class TestRun:
         }
         assert job.n_concurrent_trials == jobs.N_CONCURRENT_CONTAINERS
         assert not job.verifier.disable
-        assert [task.path for task in job.tasks] == [
-            families_dir / 'f' / 'tasks' / 'echo'
-        ]
+        assert [task.path for task in job.tasks] == [families_dir / 'f' / 'tasks' / 'echo']
 
     def test_runs_after_a_task_family_run_only_the_systems_it_left_out(
         self,
@@ -1422,12 +1354,8 @@ class TestRun:
         )
         assert [agent.kwargs['system'] for agent in filtered.agents] == ['acme-large']
         assert filtered.environment == full.environment
-        assert full.environment.import_path == (
-            'assistant_bench.harnesses.docker:InstalledDocker'
-        )
-        assert [path.name for path in full.environment.extra_docker_compose] == [
-            HOST_OVERLAY.name
-        ]
+        assert full.environment.import_path == ('assistant_bench.harnesses.docker:InstalledDocker')
+        assert [path.name for path in full.environment.extra_docker_compose] == [HOST_OVERLAY.name]
 
     @pytest.mark.parametrize(
         ('change', 'expected'),
@@ -1448,9 +1376,7 @@ class TestRun:
         expected: DiffAction,
     ) -> None:
         system = make_system(route='acme/old', vendor='openai')
-        write_task_family(
-            families_dir, 'echo', systems=(system.name,), author_vendor='openai'
-        )
+        write_task_family(families_dir, 'echo', systems=(system.name,), author_vendor='openai')
         resolved[system.name] = system
         first = invoke('run', 'f')
         assert first.exit_code == 0, first.output
@@ -1487,14 +1413,10 @@ class TestRun:
         minor_bump: bool,
     ) -> None:
         name = 'opus-5.5-high'
-        write_task_family(
-            families_dir, 'echo', systems=(name,), author_vendor='anthropic'
-        )
+        write_task_family(families_dir, 'echo', systems=(name,), author_vendor='anthropic')
         current = load_systems()[name]
         resolved[name] = current.model_copy(
-            update={
-                'generation': current.generation.model_copy(update={'harbor': '0.26.0'})
-            }
+            update={'generation': current.generation.model_copy(update={'harbor': '0.26.0'})}
         )
         assert invoke('run', 'f').exit_code == 0
         old_job = archive_job(cloud, submitted.pop(), private_store)
@@ -1510,9 +1432,7 @@ class TestRun:
 
         assert result.exit_code == 0, result.output
         (job,) = submitted
-        assert [source.path.name for source in job.source_jobs if source.path] == [
-            old_job.name
-        ]
+        assert [source.path.name for source in job.source_jobs if source.path] == [old_job.name]
         assert planned_actions(job) == {name: {DiffAction.RERUN}}
         family = load_family('f')
         roster = resolution.resolve_family_systems(family, resolved)
@@ -1543,9 +1463,7 @@ class TestRun:
         assert result.exit_code == 0, result.output
         assert planned_actions(submitted[0]) == {name: {DiffAction.REGRADE}}
 
-    def test_rejects_a_named_family_without_systems(
-        self, submitted: list[JobConfig]
-    ) -> None:
+    def test_rejects_a_named_family_without_systems(self, submitted: list[JobConfig]) -> None:
         result = invoke('run', 'smoke')
 
         assert (result.exit_code, result.output) == (
@@ -1559,9 +1477,7 @@ class TestRun:
         self, families_dir: Path, submitted: list[JobConfig]
     ) -> None:
         write_votes_family(families_dir, ['opus-5.5-high'], name='f')
-        write_votes_family(
-            families_dir, ['opus-5.5-high', 'kimi-k3.1-pro-high'], name='g'
-        )
+        write_votes_family(families_dir, ['opus-5.5-high', 'kimi-k3.1-pro-high'], name='g')
         write_task_family(families_dir, name='z')
 
         result = invoke('run')
@@ -1585,18 +1501,14 @@ class TestRun:
         self, families_dir: Path, submitted: list[JobConfig]
     ) -> None:
         write_votes_family(families_dir, ['opus-5.5-high'], name='f')
-        write_votes_family(
-            families_dir, ['opus-5.5-high', 'kimi-k3.1-pro-high'], name='g'
-        )
+        write_votes_family(families_dir, ['opus-5.5-high', 'kimi-k3.1-pro-high'], name='g')
 
         result = invoke('run', '--system', 'kimi-k3.1-pro-high')
         assert result.exit_code == 0, result.output
 
         (job,) = submitted
         assert job.jobs_dir.name == 'g'
-        assert [agent.kwargs['system'] for agent in job.agents] == [
-            'kimi-k3.1-pro-high'
-        ]
+        assert [agent.kwargs['system'] for agent in job.agents] == ['kimi-k3.1-pro-high']
 
     @pytest.mark.parametrize(
         ('name', 'hint'),
@@ -1645,9 +1557,7 @@ class TestRun:
         assert 'Artifacts await review at' in result.output
         assert cloud.state.artifact_generation('f').artifacts == ()
         with monkeypatch.context() as pending:
-            prepare = Mock(
-                side_effect=AssertionError('Pending work must stop before preparation.')
-            )
+            prepare = Mock(side_effect=AssertionError('Pending work must stop before preparation.'))
             pending.setattr(cli, '_prepare', prepare)
             waiting = invoke('run', 'f')
             assert waiting.exit_code == 0, waiting.output
@@ -1825,9 +1735,7 @@ class TestRun:
     ) -> None:
         name = 'opus-5.5-high'
         if source == 'tasks':
-            write_task_family(
-                families_dir, 'echo', systems=(name,), author_vendor='anthropic'
-            )
+            write_task_family(families_dir, 'echo', systems=(name,), author_vendor='anthropic')
         else:
             write_votes_family(families_dir, [name], {'c1': 'message'}, name='f')
         family = load_family('f')
@@ -1963,9 +1871,7 @@ class TestRun:
             file.write('budget_usd = 51\n')
         resolved['large'] = SPENDER
         resolved['small'] = make_system(name='small', display_name='Acme Small')
-        write_spent_attempt(
-            data_dir / 'jobs' / 'f' / 'job-1', private_store, 'large', (None,) * 8
-        )
+        write_spent_attempt(data_dir / 'jobs' / 'f' / 'job-1', private_store, 'large', (None,) * 8)
 
         result = invoke('run', 'f', '--system', 'small')
 
@@ -1984,9 +1890,7 @@ class TestRun:
         with (families_dir / 'f' / 'family.toml').open('a') as file:
             file.write('budget_usd = 1\n')
         resolved['large'] = SPENDER
-        resolved['small'] = make_system(
-            name='small', display_name='Acme Small', price=None
-        )
+        resolved['small'] = make_system(name='small', display_name='Acme Small', price=None)
         write_spent_attempt(data_dir / 'jobs' / 'f' / 'job-1', private_store)
 
         result = invoke('run', 'f', '--system', 'small')
@@ -2105,19 +2009,14 @@ class TestRun:
             verifier = config.verifier.model_copy(update={'timeout_sec': 1.0})
             return config.model_copy(update={'verifier': verifier})
 
-        monkeypatch.setattr(
-            'assistant_bench.tasks.render_task_config', with_new_default
-        )
+        monkeypatch.setattr('assistant_bench.tasks.render_task_config', with_new_default)
 
         result = invoke('run', 'smoke-text')
 
         assert (result.exit_code, result.stdout) == (1, '')
         assert result.stderr.startswith('Family `smoke-text` has tasks to bump:\n')
         for case in ('en-greeting', 'zh-greeting'):
-            assert (
-                f'Task `{case}` changed since a trial ran it at version `1.0.0+'
-                in result.stderr
-            )
+            assert f'Task `{case}` changed since a trial ran it at version `1.0.0+' in result.stderr
         assert "Bump each task's `[task] version`" in result.stderr
         assert submitted == []
 
@@ -2143,9 +2042,7 @@ class TestRun:
 class TestAliasSelectors:
     @pytest.fixture
     def prepared(self, families_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
-        context = Mock(
-            spec=RunContext, public_root=families_dir.parent, root=families_dir.parent
-        )
+        context = Mock(spec=RunContext, public_root=families_dir.parent, root=families_dir.parent)
         context.reconcile_publications.return_value = []
         monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(context))
         monkeypatch.setattr(canaries, 'prepare', Mock(return_value=[]))
@@ -2210,8 +2107,7 @@ class TestAliasSelectors:
         prepared.assert_called_once()
         targets = prepared.call_args.args[0]
         assert [
-            (target.family.name, [system.name for system in target.selected])
-            for target in targets
+            (target.family.name, [system.name for system in target.selected]) for target in targets
         ] == expected
 
     @pytest.mark.parametrize(
@@ -2227,8 +2123,7 @@ class TestAliasSelectors:
             ),
             (
                 ['--system', 'writing/acme-large-medium', '--condition', 'prompted'],
-                'No system with condition `prompted` matches '
-                '`writing/acme-large-medium`.',
+                'No system with condition `prompted` matches `writing/acme-large-medium`.',
             ),
             (
                 ['writing', '--condition', 'prompted'],
@@ -2300,9 +2195,7 @@ class TestSpend:
         with (families_dir / 'f' / 'family.toml').open('a') as file:
             file.write('budget_usd = 100\n')
         resolved['large'] = SPENDER
-        resolved['small'] = make_system(
-            name='small', display_name='Acme Small', price=None
-        )
+        resolved['small'] = make_system(name='small', display_name='Acme Small', price=None)
         write_spent_attempt(
             data_dir / 'jobs' / 'f' / 'job-1',
             private_store,
@@ -2376,9 +2269,7 @@ class TestSpend:
             max_output_tokens=200_000,
         )
         for job, system, responses in attempts:
-            write_spent_attempt(
-                data_dir / 'jobs' / 'f' / job, private_store, system, responses
-            )
+            write_spent_attempt(data_dir / 'jobs' / 'f' / job, private_store, system, responses)
 
         result = invoke('spend', 'f')
 
@@ -2443,8 +2334,7 @@ class TestSpend:
 
         assert result.exit_code == 0, result.output
         assert (
-            'over its `budget_usd` of $1.00: `comparison/acme-large-medium` '
-            '(condition `prompted`)'
+            'over its `budget_usd` of $1.00: `comparison/acme-large-medium` (condition `prompted`)'
         ) in result.stdout
 
 
@@ -2482,9 +2372,7 @@ class TestResetCanary:
                 assert attempt is not None
                 claim = private_state.get_claim(recorder.claim_id)
                 parent = private_state.run(claim.run_id)
-                entry = Entry(
-                    **attempt.model_dump(), job=parent.job, price=None, ceiling_usd=None
-                )
+                entry = Entry(**attempt.model_dump(), job=parent.job, price=None, ceiling_usd=None)
                 private_state.record_entry(claim.id, entry.model_dump_json())
                 record = canaries.Record(
                     system=name,
@@ -2531,22 +2419,16 @@ class TestResetCanary:
         result = invoke('reset-canary', 'model_a')
         assert result.exit_code == 0, result.output
 
-        assert (
-            result.output == 'System `model_a`: cleared 2 canary baseline contexts.\n'
-        )
+        assert result.output == 'System `model_a`: cleared 2 canary baseline contexts.\n'
         for name, key, value in pointers:
-            assert private_state.baseline(name, key) == (
-                None if name == 'model_a' else value
-            )
+            assert private_state.baseline(name, key) == (None if name == 'model_a' else value)
         assert {
             table: private_store.execute(f'SELECT * FROM {table} ORDER BY rowid').rows
             for table in tables
         } == history
         repeated = invoke('reset-canary', 'model_a')
         assert repeated.exit_code == 0, repeated.output
-        assert (
-            repeated.output == 'System `model_a`: cleared 0 canary baseline contexts.\n'
-        )
+        assert repeated.output == 'System `model_a`: cleared 0 canary baseline contexts.\n'
         materialize.assert_not_called()
 
     @pytest.mark.usefixtures('alias_catalog')
@@ -2579,20 +2461,14 @@ class TestResetCanary:
                 )
             )
             source = fingerprint(system)
-            record = json.dumps(
-                {'system': system.name, 'source_generate_fingerprint': source}
-            )
+            record = json.dumps({'system': system.name, 'source_generate_fingerprint': source})
             context_key = json.dumps([source, run_id])
             private_state.append_canary(run_id, record)
             assert private_state.establish_baseline(system.name, context_key, run_id)
             records[system.name, context_key] = (record, run_id == 'current')
-        monkeypatch.setattr(
-            cli, 'connect', Mock(return_value=nullcontext(private_store))
-        )
+        monkeypatch.setattr(cli, 'connect', Mock(return_value=nullcontext(private_store)))
 
-        result = invoke(
-            'reset-canary', 'comparison/acme-large-medium', '--condition', 'prompted'
-        )
+        result = invoke('reset-canary', 'comparison/acme-large-medium', '--condition', 'prompted')
 
         assert result.exit_code == 0, result.output
         assert result.stdout == (
@@ -2620,10 +2496,7 @@ class TestResetCanary:
         assert result.exit_code == 2, result.output
         stderr = Text.from_ansi(result.stderr).plain
         assert "Invalid value for 'SYSTEM':" in stderr
-        assert (
-            'Family `comparison` does not list `comparison/acme-large-prompted`.'
-            in stderr
-        )
+        assert 'Family `comparison` does not list `comparison/acme-large-prompted`.' in stderr
 
 
 @pytest.mark.usefixtures('cloud')
@@ -2663,8 +2536,7 @@ class TestCollect:
         resolved['large'] = system
         family = load_family('f')
         tasks = {
-            task.name: task
-            for task in render_tasks(family, load_cases(family), root=cloud.root)
+            task.name: task for task in render_tasks(family, load_cases(family), root=cloud.root)
         }
         for job, case, model in (
             ('job-1', 'c1', 'large-2026'),
@@ -2677,9 +2549,7 @@ class TestCollect:
                 root=cloud.root,
                 sources=cloud.sources(family),
             )
-            (path,) = finish_job(config.model_copy(update={'job_name': job})).glob(
-                '*/result.json'
-            )
+            (path,) = finish_job(config.model_copy(update={'job_name': job})).glob('*/result.json')
             trial = TrialResult.model_validate_json(path.read_text())
             trial.agent_result = AgentContext(metadata={'response_model': model})
             path.write_text(trial.model_dump_json())
@@ -2696,13 +2566,9 @@ class TestCollect:
     def test_reports_an_unknown_task_author_vendor_without_a_traceback(
         self, families_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        write_task_family(
-            families_dir, 'echo', systems=('opus-5.5-high',), author_vendor='unknown'
-        )
+        write_task_family(families_dir, 'echo', systems=('opus-5.5-high',), author_vendor='unknown')
 
-        def collect(
-            family: Family, roster: list[System], context: RunContext
-        ) -> Collection:
+        def collect(family: Family, roster: list[System], context: RunContext) -> Collection:
             return collected_outputs(family, [], context)
 
         monkeypatch.setattr(collection, 'collect', collect)
@@ -2710,9 +2576,7 @@ class TestCollect:
         result = invoke('collect', 'f')
 
         assert result.exit_code == 1
-        assert (
-            '`tasks/echo/task.toml`: author vendor `unknown` is not one of '
-        ) in result.stderr
+        assert ('`tasks/echo/task.toml`: author vendor `unknown` is not one of ') in result.stderr
         assert 'Traceback' not in result.output
 
     def test_reports_each_vendor_pass_rate_with_authors_outside_the_family(
@@ -2746,9 +2610,7 @@ class TestCollect:
             for system in ('opus-5.5-high', 'gpt-6.3-astra-high')
         ]
 
-        def collect(
-            family: Family, roster: list[System], context: RunContext
-        ) -> Collection:
+        def collect(family: Family, roster: list[System], context: RunContext) -> Collection:
             return collected_outputs(family, outputs, context)
 
         monkeypatch.setattr(collection, 'collect', collect)
@@ -2776,9 +2638,7 @@ class TestCollect:
             families_dir, 'one', systems=('opus-5.5-high',), author_vendor='anthropic'
         )
 
-        def collect(
-            family: Family, roster: list[System], context: RunContext
-        ) -> Collection:
+        def collect(family: Family, roster: list[System], context: RunContext) -> Collection:
             return collected_outputs(
                 family,
                 [
@@ -2866,9 +2726,7 @@ class TestCollect:
             for index, output in enumerate(outputs)
         ]
 
-        def collect(
-            family: Family, roster: list[System], context: RunContext
-        ) -> Collection:
+        def collect(family: Family, roster: list[System], context: RunContext) -> Collection:
             return collected_outputs(family, outputs, context)
 
         monkeypatch.setattr(collection, 'collect', collect)
@@ -3093,12 +2951,8 @@ class TestClose:
         ]
         collected_outputs(family, changed, cloud)
         for name in ('load_family', 'load_cases', 'load_systems'):
-            monkeypatch.setattr(
-                cli, name, Mock(side_effect=AssertionError('Live inputs read.'))
-            )
-        monkeypatch.setattr(
-            votes, 'read_cut', Mock(side_effect=AssertionError('Live votes read.'))
-        )
+            monkeypatch.setattr(cli, name, Mock(side_effect=AssertionError('Live inputs read.')))
+        monkeypatch.setattr(votes, 'read_cut', Mock(side_effect=AssertionError('Live votes read.')))
 
         result = invoke('close', 'f', '--snapshot', identity)
 
@@ -3129,25 +2983,17 @@ class TestClose:
         formerly_public = publication.prepare(
             family.model_copy(
                 update={
-                    'settings': family.settings.model_copy(
-                        update={'public_voting': True}
-                    ),
+                    'settings': family.settings.model_copy(update={'public_voting': True}),
                 }
             ),
             cases,
-            [
-                make_trial(case, system)
-                for case in CLOSE_CASES
-                for system in ('large', 'small')
-            ],
+            [make_trial(case, system) for case in CLOSE_CASES for system in ('large', 'small')],
             {'large': 'Public Large', 'small': 'Public Small'},
             target='production',
             system_specs=arena_specs(('large', 'small')),
         )
         stage_and_activate(arena_store, formerly_public, now)
-        record_vote(
-            arena_store, formerly_public, now, actor='reader', age=timedelta(hours=1)
-        )
+        record_vote(arena_store, formerly_public, now, actor='reader', age=timedelta(hours=1))
         record_vote(
             store.database,
             store.published,
@@ -3161,9 +3007,7 @@ class TestClose:
 
         if receipt in ('choice', 'category'):
             assert result.exit_code == 1
-            assert (
-                result.stderr == 'Official vote stores disagree on a ballot receipt.\n'
-            )
+            assert result.stderr == 'Official vote stores disagree on a ballot receipt.\n'
             assert not reports_dir.exists()
             return
 
@@ -3210,9 +3054,7 @@ class TestClose:
         exclusion: str | None,
     ) -> None:
         name, peer = 'opus-5.5-high', 'kimi-k3.1-pro-high'
-        write_task_family(
-            families_dir, 'echo', systems=(name, peer), author_vendor='anthropic'
-        )
+        write_task_family(families_dir, 'echo', systems=(name, peer), author_vendor='anthropic')
         manifest = families_dir / 'f' / 'family.toml'
         private_settings = manifest.read_text()
         if old_target == 'production':
@@ -3223,9 +3065,7 @@ class TestClose:
             {
                 name: current.model_copy(
                     update={
-                        'generation': current.generation.model_copy(
-                            update={'harbor': '0.26.0'}
-                        )
+                        'generation': current.generation.model_copy(update={'harbor': '0.26.0'})
                     }
                 ),
                 peer: systems[peer],
@@ -3247,13 +3087,9 @@ class TestClose:
             root = finish_job(job)
             for trial in root.glob('*/result.json'):
                 recorded = TrialResult.model_validate_json(trial.read_text())
-                workspace = source_host_path(
-                    TrialPaths(trial.parent).artifacts_dir, WORKSPACE
-                )
+                workspace = source_host_path(TrialPaths(trial.parent).artifacts_dir, WORKSPACE)
                 workspace.mkdir(parents=True)
-                (workspace / 'greeting.txt').write_text(
-                    recorded.config.agent.kwargs['system']
-                )
+                (workspace / 'greeting.txt').write_text(recorded.config.agent.kwargs['system'])
             archive_trials(cloud, root, 'f', private_store)
             result = invoke('collect', 'f')
             assert result.exit_code == 0, result.output
@@ -3288,10 +3124,7 @@ class TestClose:
         result = invoke('arena', 'publish', 'private', replacement)
 
         assert result.exit_code == 1, result.output
-        assert (
-            f'system `{name}` under fingerprint `{previous.fingerprint}`'
-            in result.stderr
-        )
+        assert f'system `{name}` under fingerprint `{previous.fingerprint}`' in result.stderr
         assert new.fingerprint in result.stderr
         assert 'docs/guide/authoring.md#systems' in result.stderr
         assert private_store.execute('SELECT publication_id FROM active').rows == active
@@ -3339,9 +3172,7 @@ class TestClose:
         result = invoke('close', 'f', '--snapshot', 'missing')
 
         assert result.exit_code == 1
-        assert (
-            result.stderr == 'Snapshot `missing` is not sealed in the private store.\n'
-        )
+        assert result.stderr == 'Snapshot `missing` is not sealed in the private store.\n'
 
     def test_collects_real_test_trials_before_writing_their_aggregate(
         self,
@@ -3371,9 +3202,7 @@ class TestClose:
         (run,) = resolution.family_systems(family, [system])
         archive_job(
             cloud,
-            jobs.job(
-                family, [run], [task], root=cloud.root, sources=cloud.sources(family)
-            ),
+            jobs.job(family, [run], [task], root=cloud.root, sources=cloud.sources(family)),
             private_store,
         )
 
@@ -3394,8 +3223,7 @@ class TestClose:
         write_task_family(families_dir, 'echo', samples=2)
         settings = families_dir / 'f/family.toml'
         settings.write_text(
-            settings.read_text()
-            + 'systems = ["opus-5.5-high"]\nharness = "terminus-2"\n'
+            settings.read_text() + 'systems = ["opus-5.5-high"]\nharness = "terminus-2"\n'
         )
         task = families_dir / 'f/tasks/echo'
         config = TaskConfig.model_validate_toml((task / 'task.toml').read_text())
@@ -3439,9 +3267,7 @@ class TestClose:
             url='https://example.com/pulls/9',
             state='OPEN',
         )
-        monkeypatch.setattr(
-            RunContext, 'reconcile_publications', Mock(return_value=(pending,))
-        )
+        monkeypatch.setattr(RunContext, 'reconcile_publications', Mock(return_value=(pending,)))
 
         result = invoke('close', 'f')
 
@@ -3451,9 +3277,7 @@ class TestClose:
 
 
 class TestFingerprints:
-    def test_names_an_undefined_family_system_without_a_traceback(
-        self, families_dir: Path
-    ) -> None:
+    def test_names_an_undefined_family_system_without_a_traceback(self, families_dir: Path) -> None:
         write_votes_family(families_dir, ['missing'])
 
         result = invoke('fingerprints')
@@ -3470,9 +3294,7 @@ class TestFingerprints:
             pytest.param(None, None, None, id='no-reports'),
             pytest.param('writing-en', 'writing-en/opus-5.5-high', None, id='restored'),
             pytest.param('writing-en', None, None, id='unrecorded'),
-            pytest.param(
-                'writing-en', 'fp-old', 'writing-en', id='moved-after-a-close'
-            ),
+            pytest.param('writing-en', 'fp-old', 'writing-en', id='moved-after-a-close'),
             pytest.param(
                 'coding-repo',
                 'writing-en/opus-5.5-high',
@@ -3510,9 +3332,7 @@ class TestFingerprints:
                 f'{RENAME_GUIDE}\n',
             )
 
-    def test_names_conflicting_closed_reports_without_a_traceback(
-        self, reports_dir: Path
-    ) -> None:
+    def test_names_conflicting_closed_reports_without_a_traceback(self, reports_dir: Path) -> None:
         write_closed_report('writing-en', 'fp-old')
         later = report.Report.model_validate_json(
             (reports_dir / 'writing-en' / '2026-10-21.json').read_text()
@@ -3522,9 +3342,7 @@ class TestFingerprints:
                 update={'fingerprint': 'fp-new'}
             )
         }
-        report.write_report(
-            later.model_copy(update={'round': '2026-10-22', 'systems': systems})
-        )
+        report.write_report(later.model_copy(update={'round': '2026-10-22', 'systems': systems}))
 
         result = invoke('fingerprints')
 
@@ -3564,9 +3382,7 @@ class TestFingerprints:
         path.write_bytes(archived.encode())
         public = reports_dir.parent
         (public / 'families').symlink_to(FAMILIES_DIR)
-        context = Mock(
-            spec=RunContext, public_root=public, private_root=public / 'private'
-        )
+        context = Mock(spec=RunContext, public_root=public, private_root=public / 'private')
         context.sources.return_value = []
         monkeypatch.setattr(cli, 'open_context', lambda: nullcontext(context))
         monkeypatch.setattr(cli, '_catalog', Mock(return_value=(models, systems)))

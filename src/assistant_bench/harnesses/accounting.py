@@ -121,9 +121,7 @@ class TrialAccounting:
             raise AccountingError('The model request admission was not granted.')
         return request_id
 
-    async def confirm[R: (RequestReceipt, NotDispatched)](
-        self, request_id: str, receipt: R
-    ) -> R:
+    async def confirm[R: (RequestReceipt, NotDispatched)](self, request_id: str, receipt: R) -> R:
         """Store and return the receipt with credential-bearing identifiers removed."""
         if request_id not in self._requests or self._apis[request_id] != receipt.api:
             self._fail('The model receipt does not match an admitted request.')
@@ -136,8 +134,7 @@ class TrialAccounting:
                         ('response_model', receipt.response_model),
                         ('provider_request_id', receipt.provider_request_id),
                     )
-                    if value is not None
-                    and any(secret in value for secret in self._secrets)
+                    if value is not None and any(secret in value for secret in self._secrets)
                 }
             )
         previous = self._requests[request_id]

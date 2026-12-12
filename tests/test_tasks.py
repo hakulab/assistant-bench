@@ -51,9 +51,7 @@ def installed_version(path: Path) -> str:
 
 def planned_actions(job: JobConfig) -> list[tuple[str, DiffAction]]:
     """Return the action Harbor plans for each trial against the family's jobs."""
-    return sorted(
-        (task_name, action) for task_name, _, action in support_planned_actions(job)
-    )
+    return sorted((task_name, action) for task_name, _, action in support_planned_actions(job))
 
 
 def task_family(families_dir: Path, *task_ids: str) -> tuple[Family, list[Path]]:
@@ -94,9 +92,7 @@ class TestRenderTasks:
         )
         assert Task(path, disable_verification=True).instruction == case.instruction
 
-    def test_reruns_an_edited_case_and_reuses_an_unedited_one(
-        self, data_dir: Path
-    ) -> None:
+    def test_reruns_an_edited_case_and_reuses_an_unedited_one(self, data_dir: Path) -> None:
         family = load_family('smoke-text')
         cases = load_cases(family)
         first = finish_job(
@@ -165,9 +161,7 @@ class TestRenderTasks:
         assert output.text == 'Success at the current deadline.'
         assert output.job == 'new-deadline'
 
-    def test_prunes_tasks_for_cases_the_family_no_longer_has(
-        self, data_dir: Path
-    ) -> None:
+    def test_prunes_tasks_for_cases_the_family_no_longer_has(self, data_dir: Path) -> None:
         family = load_family('smoke-text')
         stale = data_dir / 'tasks' / 'smoke-text' / 'en-greeting-v2'
         stale.mkdir(parents=True)
@@ -176,9 +170,10 @@ class TestRenderTasks:
 
         render_tasks(family, load_cases(family), root=data_dir)
 
-        assert sorted(
-            path.name for path in (data_dir / 'tasks' / 'smoke-text').iterdir()
-        ) == ['en-greeting', 'zh-greeting']
+        assert sorted(path.name for path in (data_dir / 'tasks' / 'smoke-text').iterdir()) == [
+            'en-greeting',
+            'zh-greeting',
+        ]
 
 
 class TestCheckTasks:
@@ -190,9 +185,7 @@ class TestCheckTasks:
     @pytest.mark.parametrize(
         ('path', 'value', 'message'),
         [
-            pytest.param(
-                ('task', 'version'), None, 'set `[task] version`.', id='no-version'
-            ),
+            pytest.param(('task', 'version'), None, 'set `[task] version`.', id='no-version'),
             pytest.param(
                 ('task', 'version'),
                 '1.0',
@@ -232,8 +225,7 @@ class TestCheckTasks:
             pytest.param(
                 ('verifier', 'environment'),
                 {'cpus': 1},
-                'remove `[verifier.environment]`, since the verifier uses the '
-                "task's environment.",
+                "remove `[verifier.environment]`, since the verifier uses the task's environment.",
                 id='verifier-environment',
             ),
             pytest.param(
@@ -310,8 +302,7 @@ class TestCheckTasks:
             check_tasks(family, tasks)
 
         assert str(error.value) == (
-            'Family `f` has tasks to fix:\n'
-            '`tasks/again/task.toml`: set `[environment] cpus`.'
+            'Family `f` has tasks to fix:\n`tasks/again/task.toml`: set `[environment] cpus`.'
         )
 
     def test_names_a_local_task(self, data_dir: Path) -> None:
@@ -326,9 +317,7 @@ class TestCheckTasks:
         with pytest.raises(InputError) as error:
             check_tasks(load_family('smoke'), [task], private_root=data_dir / 'cases')
 
-        assert '`cases/smoke/echo/task.toml`: set `[environment] cpus`.' in str(
-            error.value
-        )
+        assert '`cases/smoke/echo/task.toml`: set `[environment] cpus`.' in str(error.value)
 
     def test_names_every_problem_of_a_task(self, families_dir: Path) -> None:
         family, tasks = task_family(families_dir, 'echo')
@@ -344,9 +333,7 @@ class TestCheckTasks:
             '`tasks/echo/task.toml`: set `[environment] memory_mb`.'
         )
 
-    def test_rejects_a_task_toml_that_fails_to_validate(
-        self, families_dir: Path
-    ) -> None:
+    def test_rejects_a_task_toml_that_fails_to_validate(self, families_dir: Path) -> None:
         family, tasks = task_family(families_dir, 'echo')
         break_setting(tasks[0], ('environment', 'cpus'), 'two')
 
@@ -429,9 +416,7 @@ class TestChangedTasks:
         ('edit', 'version', 'expected'),
         [
             pytest.param('', '1.0.0', [], id='unedited'),
-            pytest.param(
-                '# Edited.\n', '1.0.0', [('echo', '1.0.0')], id='edited-without-a-bump'
-            ),
+            pytest.param('# Edited.\n', '1.0.0', [('echo', '1.0.0')], id='edited-without-a-bump'),
             pytest.param('# Edited.\n', '1.0.1', [], id='edited-with-a-bump'),
         ],
     )
@@ -459,9 +444,7 @@ class TestChangedTasks:
         test = tasks[1] / 'tests' / 'test.sh'
         test.write_text(test.read_text() + edit)
         config = tasks[1] / 'task.toml'
-        config.write_text(
-            config.read_text().replace('version = "1.0.0"', f'version = "{version}"')
-        )
+        config.write_text(config.read_text().replace('version = "1.0.0"', f'version = "{version}"'))
 
         changed = changed_tasks(family, tasks[1:], [jobs.job_source(first)])
 

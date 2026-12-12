@@ -37,9 +37,7 @@ class _Head(BaseModel):
 def rest_database(
     handler: Callable[[httpx2.Request], httpx2.Response],
 ) -> RestDatabase:
-    client = httpx2.Client(
-        base_url=API_BASE_URL, transport=httpx2.MockTransport(handler)
-    )
+    client = httpx2.Client(base_url=API_BASE_URL, transport=httpx2.MockTransport(handler))
     return RestDatabase(client, ACCOUNT, DATABASE)
 
 
@@ -88,9 +86,7 @@ class TestFetchAll:
 class TestFetchOne:
     def test_validates_first_row_or_returns_none_when_empty(self) -> None:
         with private_database() as database:
-            insert_missing(
-                database, schema.SourceHeads, [{'scope': 'scope-a', 'revision': 42}]
-            )
+            insert_missing(database, schema.SourceHeads, [{'scope': 'scope-a', 'revision': 42}])
 
             assert fetch_one(
                 database,
@@ -100,9 +96,7 @@ class TestFetchOne:
             assert (
                 fetch_one(
                     database,
-                    select(schema.SourceHeads).where(
-                        schema.SourceHeads.scope == 'missing'
-                    ),
+                    select(schema.SourceHeads).where(schema.SourceHeads.scope == 'missing'),
                     _Head,
                 )
                 is None
@@ -112,9 +106,7 @@ class TestFetchOne:
 class TestFetchScalar:
     def test_validates_first_column_or_returns_none_when_empty_or_null(self) -> None:
         with private_database() as database:
-            insert_missing(
-                database, schema.SourceHeads, [{'scope': 'scope-a', 'revision': 42}]
-            )
+            insert_missing(database, schema.SourceHeads, [{'scope': 'scope-a', 'revision': 42}])
 
             assert (
                 fetch_scalar(
@@ -205,13 +197,10 @@ class TestRestDatabase:
                 400,
                 {
                     'success': False,
-                    'errors': [
-                        {'code': 7500, 'message': 'no such table: votes: SQLITE_ERROR'}
-                    ],
+                    'errors': [{'code': 7500, 'message': 'no such table: votes: SQLITE_ERROR'}],
                     'result': [],
                 },
-                'D1 refused the statement with HTTP 400. '
-                'no such table: votes: SQLITE_ERROR.',
+                'D1 refused the statement with HTTP 400. no such table: votes: SQLITE_ERROR.',
             ),
             (
                 403,

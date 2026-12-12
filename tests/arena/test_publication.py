@@ -52,11 +52,7 @@ def prepare(
     *,
     system_specs: dict[str, GenerationSpec] | None = None,
 ) -> Publication:
-    specs = (
-        system_specs
-        if system_specs is not None
-        else arena_specs(family.settings.systems)
-    )
+    specs = system_specs if system_specs is not None else arena_specs(family.settings.systems)
     return publication.prepare(
         family,
         cases,
@@ -89,9 +85,7 @@ def diff_publication() -> Publication:
         [
             make_trial('fix-parser', 'acme-large', text='--- a/x\n+++ b/x\n+fixed\n'),
             make_trial('fix-parser', 'acme-small', text='--- a/x\n+++ b/x\n+also\n'),
-            make_trial(
-                'fix-parser', 'acme-pro', [Gate.TESTS], text='--- a/x\n+++ b/x\n'
-            ),
+            make_trial('fix-parser', 'acme-pro', [Gate.TESTS], text='--- a/x\n+++ b/x\n'),
         ],
     )
 
@@ -107,9 +101,7 @@ class Interrupted(Exception):
 class RecordingDatabase:
     """Records each statement and delegates it, raising at the first that `fails`."""
 
-    def __init__(
-        self, database: SQLiteDatabase, fails: Callable[[str], bool] = lambda _: False
-    ):
+    def __init__(self, database: SQLiteDatabase, fails: Callable[[str], bool] = lambda _: False):
         self.database = database
         self.fails = fails
         self.statements: list[str] = []
@@ -132,21 +124,13 @@ class TestPrepare:
             make_trial('page', system, text=source.replace('Welcome', system))
             for system in ARENA_SYSTEMS[:2]
         ]
-        outputs[1] = outputs[1].model_copy(
-            update={'text': source.replace('Saturday', 'Sunday')}
-        )
-        outputs.append(
-            make_trial('page', ARENA_SYSTEMS[2], [Gate.HTML], text='raw failure')
-        )
+        outputs[1] = outputs[1].model_copy(update={'text': source.replace('Saturday', 'Sunday')})
+        outputs.append(make_trial('page', ARENA_SYSTEMS[2], [Gate.HTML], text='raw failure'))
 
         published = prepare(family, [case], outputs)
         stage_and_activate(arena_store, published, NOW)
         passing = published.model_copy(
-            update={
-                'outputs': tuple(
-                    row for row in published.outputs if row.verdict == 'pass'
-                )
-            }
+            update={'outputs': tuple(row for row in published.outputs if row.verdict == 'pass')}
         )
         record_vote(arena_store, passing, NOW, actor='reader', age=timedelta(hours=1))
         cut = votes.read_cut(arena_store, family.name, NOW)
@@ -155,14 +139,10 @@ class TestPrepare:
         expected = {output.system: output.text for output in outputs}
         for output in published.outputs:
             assert output.length is None
-            assert output.content == (
-                expected[output.system] if output.verdict == 'pass' else None
-            )
+            assert output.content == (expected[output.system] if output.verdict == 'pass' else None)
         assert cut is not None
         assert cut.inventory.outputs == tuple(
-            publication.OutputFacts.model_validate(
-                output.model_dump(exclude={'content'})
-            )
+            publication.OutputFacts.model_validate(output.model_dump(exclude={'content'}))
             for output in published.outputs
         )
         analysis = votes.voting_input(
@@ -179,12 +159,8 @@ class TestPrepare:
         )
         assert len(analysis.ordinary) == 1
 
-    @pytest.mark.parametrize(
-        'fenced', [False, True], ids=['ineligible', 'uncollected-fence']
-    )
-    def test_refuses_passing_html_that_collection_has_not_made_eligible(
-        self, fenced: bool
-    ) -> None:
+    @pytest.mark.parametrize('fenced', [False, True], ids=['ineligible', 'uncollected-fence'])
+    def test_refuses_passing_html_that_collection_has_not_made_eligible(self, fenced: bool) -> None:
         family = with_settings(make_votes_family(), render='html')
         source = (FIXTURES / 'html' / 'community-event.html').read_text()
         reply = f'```html\n{source}```\n' if fenced else source.replace('</body>', '')
@@ -194,9 +170,7 @@ class TestPrepare:
             prepare(family, [make_case('page')], outputs)
 
     @pytest.mark.parametrize('public_voting', [True, False])
-    def test_partitions_private_cases_and_records_their_split(
-        self, public_voting: bool
-    ) -> None:
+    def test_partitions_private_cases_and_records_their_split(self, public_voting: bool) -> None:
         family = make_votes_family(public_voting=public_voting)
         cases = [
             make_case('open', 'synthetic'),
@@ -204,9 +178,7 @@ class TestPrepare:
             make_case('private', 'transcript'),
             make_case('secret', 'held-out'),
         ]
-        outputs = [
-            make_trial(case.id, system) for case in cases for system in ARENA_SYSTEMS
-        ]
+        outputs = [make_trial(case.id, system) for case in cases for system in ARENA_SYSTEMS]
         names = {publication.case_key(case): case.id for case in cases}
 
         private = publication.prepare(
@@ -222,14 +194,9 @@ class TestPrepare:
         if not public_voting:
             expected |= {'open': 'public', 'quoted': 'public'}
         assert {names[case.key]: case.split for case in private.cases} == expected
-        assert {row.case_key for row in private.outputs} == {
-            case.key for case in private.cases
-        }
+        assert {row.case_key for row in private.outputs} == {case.key for case in private.cases}
         assert private.target == 'private'
-        assert (
-            private.identity()
-            != private.model_copy(update={'target': 'production'}).identity()
-        )
+        assert private.identity() != private.model_copy(update={'target': 'production'}).identity()
 
     def test_refuses_duplicate_cases_across_vote_stores(self) -> None:
         first = make_case('first')
@@ -247,9 +214,7 @@ class TestPrepare:
             make_case('private', 'transcript'),
             make_case('secret', 'held-out'),
         ]
-        outputs = [
-            make_trial(case.id, system) for case in cases for system in ARENA_SYSTEMS
-        ]
+        outputs = [make_trial(case.id, system) for case in cases for system in ARENA_SYSTEMS]
         by_key = {publication.case_key(case): case.id for case in cases}
 
         production = prepare(family, cases, outputs)
@@ -290,9 +255,7 @@ class TestPrepare:
             family,
             [make_case('fix-parser', category='bug-fix')],
             [
-                make_trial(
-                    'fix-parser', 'acme-large', text='--- a/x\n+++ b/x\n+fixed\n'
-                ),
+                make_trial('fix-parser', 'acme-large', text='--- a/x\n+++ b/x\n+fixed\n'),
                 make_trial(
                     'fix-parser',
                     'acme-small',
@@ -343,9 +306,7 @@ class TestPrepare:
                 make_trial('c', 'acme-small'),
                 make_trial('c', 'acme-pro', [Gate.EMPTY], text=''),
                 make_trial('c', 'unlisted'),
-                make_trial(
-                    'c', 'acme-pro', gate_failures=None, error='Timeout', trial='c__err'
-                ),
+                make_trial('c', 'acme-pro', gate_failures=None, error='Timeout', trial='c__err'),
             ],
         )
 
@@ -380,9 +341,7 @@ class TestPrepare:
     ) -> None:
         family = make_votes_family()
         first = [make_case('first'), make_case('second')]
-        outputs = [
-            make_trial(case.id, system) for case in first for system in ARENA_SYSTEMS
-        ]
+        outputs = [make_trial(case.id, system) for case in first for system in ARENA_SYSTEMS]
         before = prepare(family, first, outputs)
         edited = [first[0], make_case('second').model_copy(update={'checklist': []})]
         rerun = make_trial('second', 'acme-pro', trial='second__acme-pro__rerun')
@@ -442,9 +401,7 @@ class TestPrepare:
         ],
         ids=['fingerprint', 'one-passing', 'identical', 'several-models'],
     )
-    def test_refuses_outputs_it_cannot_publish(
-        self, outputs: list[Output], message: str
-    ) -> None:
+    def test_refuses_outputs_it_cannot_publish(self, outputs: list[Output], message: str) -> None:
         with pytest.raises(InputError, match=message):
             prepare(make_votes_family(), [make_case('c')], outputs)
 
@@ -458,9 +415,7 @@ class TestPrepare:
 
         production = prepare(make_votes_family(), cases, outputs)
 
-        assert [case.key for case in production.cases] == [
-            publication.case_key(cases[0])
-        ]
+        assert [case.key for case in production.cases] == [publication.case_key(cases[0])]
 
     def test_refuses_cases_a_voter_could_not_tell_apart(self) -> None:
         twin = make_case('first').model_copy(update={'id': 'twin'})
@@ -613,18 +568,14 @@ class TestRefuseFingerprintConflicts:
     ) -> None:
         system = 'opus-5.5-high'
         recorded_spec = make_spec(system)
-        incoming_spec = make_spec(
-            system, options=recorded_spec.options | {'effort': 'medium'}
-        )
+        incoming_spec = make_spec(system, options=recorded_spec.options | {'effort': 'medium'})
         prior = fingerprinted_publication(system, recorded_spec)
         stage_and_activate(arena_store, prior, NOW)
         record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
 
         incoming = fingerprinted_publication(system, incoming_spec)
         with pytest.raises(FingerprintMismatchError, match='options.effort'):
-            publication.refuse_fingerprint_conflicts(
-                arena_store, incoming, 'production'
-            )
+            publication.refuse_fingerprint_conflicts(arena_store, incoming, 'production')
         with pytest.raises(FingerprintMismatchError, match='options.effort'):
             stage_and_activate(arena_store, incoming, NOW)
         assert rows(arena_store, 'SELECT publication_id FROM active') == [(prior.id,)]
@@ -633,16 +584,12 @@ class TestRefuseFingerprintConflicts:
     def test_refuses_a_changed_fingerprint_for_either_ballot_side(
         self, arena_store: SQLiteDatabase, changed_index: int
     ) -> None:
-        first_specs = {
-            system: make_spec(system, version='1') for system in ARENA_SYSTEMS[:2]
-        }
+        first_specs = {system: make_spec(system, version='1') for system in ARENA_SYSTEMS[:2]}
         first = prepare(
             make_votes_family(),
             [make_case('first')],
             [
-                make_trial(
-                    'first', system, fingerprint=pool_digest(first_specs[system])
-                )
+                make_trial('first', system, fingerprint=pool_digest(first_specs[system]))
                 for system in ARENA_SYSTEMS[:2]
             ],
             system_specs=first_specs,
@@ -651,9 +598,7 @@ class TestRefuseFingerprintConflicts:
         record_vote(arena_store, first, NOW, actor='reader', age=timedelta(hours=1))
         changed_system = first.outputs[changed_index].system
         replacement_specs = {
-            system: make_spec(
-                system, version=('2' if system == changed_system else '1')
-            )
+            system: make_spec(system, version=('2' if system == changed_system else '1'))
             for system in ARENA_SYSTEMS[:2]
         }
         replacement = prepare(
@@ -671,9 +616,7 @@ class TestRefuseFingerprintConflicts:
         )
 
         with pytest.raises(FingerprintMismatchError) as raised:
-            publication.refuse_fingerprint_conflicts(
-                arena_store, replacement, 'production'
-            )
+            publication.refuse_fingerprint_conflicts(arena_store, replacement, 'production')
 
         with pytest.raises(FingerprintMismatchError, match='has voting evidence'):
             stage_and_activate(arena_store, replacement, NOW)
@@ -690,9 +633,7 @@ class TestRefuseFingerprintConflicts:
 
 
 class TestStageAndActivate:
-    def test_stages_and_activates_the_publication(
-        self, arena_store: SQLiteDatabase
-    ) -> None:
+    def test_stages_and_activates_the_publication(self, arena_store: SQLiteDatabase) -> None:
         database = arena_store
         published = text_publication()
 
@@ -704,9 +645,9 @@ class TestStageAndActivate:
         ]
         assert rows(database, 'SELECT count(*) FROM cases') == [(2,)]
         assert rows(database, 'SELECT count(*) FROM outputs') == [(6,)]
-        assert rows(
-            database, "SELECT count(*) FROM outputs WHERE verdict != 'pass'"
-        ) == rows(database, 'SELECT count(*) FROM outputs WHERE content IS NULL')
+        assert rows(database, "SELECT count(*) FROM outputs WHERE verdict != 'pass'") == rows(
+            database, 'SELECT count(*) FROM outputs WHERE content IS NULL'
+        )
 
     def test_stages_only_comparable_cases_once_for_each_system_pair(
         self, arena_store: SQLiteDatabase
@@ -717,9 +658,7 @@ class TestStageAndActivate:
             cases,
             [
                 make_trial('first', 'acme-large', text='Shared.'),
-                make_trial(
-                    'first', 'acme-large', text='Distinct.', trial='first__large__2'
-                ),
+                make_trial('first', 'acme-large', text='Distinct.', trial='first__large__2'),
                 make_trial('first', 'acme-small', text='Shared.'),
                 make_trial(
                     'first',
@@ -751,17 +690,13 @@ class TestStageAndActivate:
             'SELECT low_system, high_system, case_keys '
             'FROM publication_pair_cases ORDER BY low_system, high_system',
         )
-        assert [
-            (low, high, json.loads(keys_json)) for low, high, keys_json in facts
-        ] == [
+        assert [(low, high, json.loads(keys_json)) for low, high, keys_json in facts] == [
             ('acme-large', 'acme-pro', [keys['second']]),
             ('acme-large', 'acme-small', sorted([keys['first'], keys['second']])),
             ('acme-pro', 'acme-small', [keys['second']]),
         ]
 
-    def test_splits_inserts_within_the_parameter_limit(
-        self, arena_store: SQLiteDatabase
-    ) -> None:
+    def test_splits_inserts_within_the_parameter_limit(self, arena_store: SQLiteDatabase) -> None:
         cases = [make_case(f'case-{index}') for index in range(25)]
         published = prepare(
             make_votes_family(),
@@ -777,9 +712,7 @@ class TestStageAndActivate:
         assert inserts.count('outputs') == 8
         assert rows(recording.database, 'SELECT count(*) FROM outputs') == [(75,)]
 
-    def test_changes_nothing_for_the_active_publication(
-        self, arena_store: SQLiteDatabase
-    ) -> None:
+    def test_changes_nothing_for_the_active_publication(self, arena_store: SQLiteDatabase) -> None:
         database = arena_store
         published = text_publication()
         stage_and_activate(database, published, NOW)
@@ -877,9 +810,7 @@ class TestStageAndActivate:
 
         assert rows(arena_store, 'SELECT * FROM active') == []
 
-    def test_refuses_to_activate_incomplete_staging(
-        self, arena_store: SQLiteDatabase
-    ) -> None:
+    def test_refuses_to_activate_incomplete_staging(self, arena_store: SQLiteDatabase) -> None:
         database = arena_store
         published = text_publication()
         publication.stage(database, published, NOW)
@@ -902,10 +833,7 @@ class TestStageAndActivate:
         second = prepare(
             make_votes_family(),
             [make_case('first')],
-            [
-                make_trial('first', system, fingerprint=f'new-{system}')
-                for system in ARENA_SYSTEMS
-            ],
+            [make_trial('first', system, fingerprint=f'new-{system}') for system in ARENA_SYSTEMS],
         )
 
         stage_and_activate(database, second, NOW)
@@ -913,14 +841,10 @@ class TestStageAndActivate:
         assert rows(database, 'SELECT publication_id FROM active') == [(second.id,)]
         assert rows(database, 'SELECT count(*) FROM publications') == [(2,)]
 
-    def test_refuses_private_cases_before_writing(
-        self, arena_store: SQLiteDatabase
-    ) -> None:
+    def test_refuses_private_cases_before_writing(self, arena_store: SQLiteDatabase) -> None:
         database = arena_store
         published = text_publication()
-        cases = tuple(
-            case.model_copy(update={'source': 'transcript'}) for case in published.cases
-        )
+        cases = tuple(case.model_copy(update={'source': 'transcript'}) for case in published.cases)
         draft = published.model_copy(update={'cases': cases})
         private = draft.model_copy(update={'id': draft.identity()})
 
@@ -940,10 +864,7 @@ class TestStageAndActivate:
             stage_and_activate(database, published, NOW)
 
         dumped = dump(database.connection)
-        if (
-            not PUBLICATION_FIXTURE.exists()
-            or PUBLICATION_FIXTURE.read_text() != dumped
-        ):
+        if not PUBLICATION_FIXTURE.exists() or PUBLICATION_FIXTURE.read_text() != dumped:
             stale_fixture(PUBLICATION_FIXTURE, dumped)
 
 

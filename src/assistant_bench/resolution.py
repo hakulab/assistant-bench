@@ -23,10 +23,7 @@ from assistant_bench.messages import InputError, code
 
 def runnable_systems(systems: Mapping[str, System]) -> dict[str, list[System]]:
     """Map each family to its runnable systems as the family runs them."""
-    return {
-        name: resolve_family_systems(load_family(name), systems)
-        for name in family_names()
-    }
+    return {name: resolve_family_systems(load_family(name), systems) for name in family_names()}
 
 
 def resolve_family_systems(
@@ -74,8 +71,7 @@ def listed_systems(
         dict.fromkeys(
             key
             for name in names
-            if (key := aliases[name].model_effort if name in aliases else name)
-            not in systems
+            if (key := aliases[name].model_effort if name in aliases else name) not in systems
         )
     )
     if unknown:
@@ -100,13 +96,10 @@ def listed_systems(
 
         identity = (system.public_id(family.name), system.condition)
         if identity in conditions:
-            raise InputError(
-                f'System `{identity[0]}` repeats the `{identity[1]}` condition.'
-            )
+            raise InputError(f'System `{identity[0]}` repeats the `{identity[1]}` condition.')
         if system.display_name in labels:
             raise InputError(
-                f'Family `{family.name}` repeats the display name '
-                f'`{system.display_name}`.'
+                f'Family `{family.name}` repeats the display name `{system.display_name}`.'
             )
         conditions.add(identity)
         labels.add(system.display_name)
@@ -134,8 +127,7 @@ def bind_systems(family: Family, systems: list[System]) -> list[System]:
                 if (
                     bare.prompt is not None
                     or instructed.prompt is None
-                    or bare.model_dump(include=fields)
-                    != instructed.model_dump(include=fields)
+                    or bare.model_dump(include=fields) != instructed.model_dump(include=fields)
                 ):
                     raise InputError(
                         f'Family `{family.name}`: `{pair.bare}` and '
@@ -172,8 +164,7 @@ def bind_systems(family: Family, systems: list[System]) -> list[System]:
             )
         if harness.installed and system.version is None:
             raise InputError(
-                f'System `{system.name}`: set its `harness` and pinned `version` '
-                'in `family.toml`.'
+                f'System `{system.name}`: set its `harness` and pinned `version` in `family.toml`.'
             )
         if system.prompt is not None and not harness.sends_prompt:
             raise InputError(
@@ -196,8 +187,7 @@ def check_harness(family: Family) -> None:
         return
     if harness not in HARNESSES:
         raise InputError(
-            f'Family `{family.name}`: harness `{harness}` is not one of '
-            f'{code(HARNESSES)}.'
+            f'Family `{family.name}`: harness `{harness}` is not one of {code(HARNESSES)}.'
         )
     if HARNESSES[harness].single_call:
         agents = [name for name, entry in HARNESSES.items() if not entry.single_call]

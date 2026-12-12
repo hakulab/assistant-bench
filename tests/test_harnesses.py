@@ -39,12 +39,8 @@ class TestFingerprint:
         )
         other = make_system(harness=harness, generation=versions)
 
-        assert fingerprint(
-            native.model_copy(update={'generation': changed})
-        ) != fingerprint(native)
-        assert fingerprint(
-            other.model_copy(update={'generation': changed})
-        ) == fingerprint(other)
+        assert fingerprint(native.model_copy(update={'generation': changed})) != fingerprint(native)
+        assert fingerprint(other.model_copy(update={'generation': changed})) == fingerprint(other)
 
     def test_captured_identity_stays_stable_when_the_runtime_changes(
         self, monkeypatch: pytest.MonkeyPatch
@@ -131,9 +127,7 @@ class TestFingerprint:
 
         assert (fingerprint(after) != fingerprint(before)) is changes
 
-    def test_hashes_every_kwarg_the_harness_builds(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_hashes_every_kwarg_the_harness_builds(self, monkeypatch: pytest.MonkeyPatch) -> None:
         system = make_system()
         before = fingerprint(system)
 
