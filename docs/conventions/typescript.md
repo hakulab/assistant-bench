@@ -1,75 +1,43 @@
 # TypeScript
 
-Conventions for the site under `web/` that the tooling doesn't already state.
-
 ## Layout
 
-```text
-web/src/
-├── components/boards/       # The hydrated boards, plus the tables their pages share
-├── components/charts/       # Observable Plot charts and their table twins
-├── components/scorers/      # The scorer registry and each scorer's board, home panel, and methodology section
-├── components/site/         # Shared page composition, navigation, terminology, and static plots
-├── components/ui/           # shadcn/ui copies
-├── components/vote/         # The vote island
-├── content.config.ts        # The families, reports, and public systems collections
-├── env.d.ts                 # The shape of .astro modules for plain TypeScript and ESLint
-├── integrations/voting.ts   # Injects the vote route
-├── layouts/                 # The page shell
-├── lib/                     # Schemas, domain helpers, presentation rules, and vote API client
-├── pages/                   # Public routes only
-├── styles/global.css        # Tokens, fonts, and the shadcn/ui and chart variables
-├── test/                    # The fixture, JSON Schema, chart stub, score track, and vote pair helpers, and the page, built-site, and Wrangler config tests
-└── vote/vote.astro          # The vote page, routed by the integration
-```
+Site sources live in [web/src/](../../web/src/) and the voting Worker in [web/worker/](../../web/worker/).
 
-```text
-web/worker/
-├── access.ts                # Cloudflare Access JWT verification for private voting
-├── actors.ts                # Turnstile admission, signed actor cookies, and daily limits
-├── api.ts                   # Hono route environment types and ApiError
-├── db.ts                    # Compiler-only Kysely query builder and D1 helpers
-├── draw.ts                  # Pure keyed-rank candidate drawing and skip ordering
-├── hmac.ts                  # HMAC-SHA-256 signing and hex encoding
-├── index.ts                 # Worker entrypoint, routing, and cron retention
-├── limits.ts                # Admission, body, undo, and retention constants
-├── pairs.ts                 # Blind pair selection, skips, and batches
-├── previews.ts              # Authenticated HTML preview responses
-├── retention.ts             # Daily pruning of old pending pairs and network tags
-├── schema.ts                # Kysely Database interface mirroring web/migrations/
-├── test/                    # Miniflare setup and Worker test helpers
-└── votes.ts                 # Vote recording, confirmation, batch votes, and undo
-```
+- [web/src/vote/vote.astro](../../web/src/vote/vote.astro) holds the vote page, injected by [voting.ts](../../web/src/integrations/voting.ts) so `pages/` contains public routes only.
+- [web/src/components/scorers/](../../web/src/components/scorers/) holds the scorer registry plus each scorer's board, home panel, and methodology section.
+- [web/src/env.d.ts](../../web/src/env.d.ts) declares `.astro` module shapes for plain TypeScript and ESLint.
+- [web/src/test/](../../web/src/test/) holds shared helpers plus page, built-site, and Wrangler config tests.
 
 ## Comments
 
-Use `/** */` TSDoc for comments on declarations and members so editors show them on hover. Use `//` inside function bodies.
+Use `/** */` TSDoc on declarations and members so editors show hover docs, and `//` inside function bodies.
 
 ## Reports
 
-The site reads committed public families, system labels, and reports. Nothing from the private data directory may enter a build. Keep the strict Pydantic and Zod report schemas in step, including nullability and public identity.
+Build only from committed public families, labels, and reports. Exclude the private data directory. Keep the strict Pydantic and Zod report schemas aligned on nullability and public identity.
 
-Browser validation uses `zod/mini`. Classic Zod probes `eval`, which violates the page CSP, so classic schema construction stays in the content loaders and their schema modules. Other consumers import their types.
+Browser validation uses `zod/mini` because classic Zod probes `eval` and violates the page CSP. Keep classic Zod in content loaders and schema modules, importing only types elsewhere.
 
-Dispatch scorer and render behavior through the shared registries, including methodology links. Family names must not select presentation behavior.
+Dispatch scorer and render behavior, including methodology links, through shared registries. Never branch presentation on family names.
 
 ## Components
 
-- Add shadcn/ui components with `pnpm exec shadcn add <component>` from `web/`, then adjust the committed copy. Preserve keyboard behavior, available-space limits, and control contrast.
-- Prefer component variants and Tailwind utilities, with raw CSS reserved for theme tokens. Shared appearances have one component, variant, or class constant.
-- Keep running text within `measure` and page blocks `stack` apart. Use flex `gap` between stacked blocks because Astro's `display: contents` island wrappers break sibling-margin spacing.
-- Hydrate only interactive components and keep island props serializable. Filters use `useSearchParam`. Choices carrying different datasets use static routes so each page carries only its own data.
+- Add shadcn/ui components via `pnpm exec shadcn add <component>` from `web/`, preserving keyboard behavior, space limits, and contrast when adapting them.
+- Prefer component variants and Tailwind utilities, reserving raw CSS for theme tokens. Give each shared appearance one component, variant, or class constant.
+- Keep prose within `measure` and page blocks `stack` apart. Use flex `gap` because Astro's `display: contents` island wrappers break sibling margins.
+- Hydrate only interactive islands with serializable props. Store filters in `useSearchParam`, and use separate static routes when choices need different datasets.
 
 ## Charts
 
-Use `PlotFigure` and the shared chart primitives for responsive sizing, measured label margins, marks, and axes. Derive point-plot domains consistently and show clipped outliers. Closed rounds use their frozen method, rules, and public identities.
+Use `PlotFigure` and shared chart primitives for responsive sizing, measured label margins, marks, and axes. Derive point-plot domains consistently and show clipped outliers. Closed rounds render their frozen method, rules, and public identities.
 
-Use `logTicks` with the axis mark's `text` option because Plot's default log formatter blanks labels on spans under a decade. Take colors from CSS variables. Recheck lightness, chroma, color-vision separation, and contrast in both themes before changing the series and emphasis hues.
+Pass `logTicks` to log-axis `text` because Plot's default formatter blanks spans under a decade. Take colors from CSS variables, and recheck lightness, chroma, color-vision separation, and contrast in both themes before changing series or emphasis hues.
 
-Every chart needs a table twin with the same values, and tooltips may show only values available there. Static point plots can serve as their own table. [Site](../design/site.md) owns presentation and interaction requirements.
+Give each chart a table with the same values and limit tooltips to those values. Static point plots can serve as their own table. [Site](../design/site.md) owns presentation and interaction rules.
 
 ## The Voting Worker
 
-The client and routes share the API schemas in `lib/arena.ts`. Use `zod/mini` as a namespace import, since its named `z` export retains the full Zod bundle. Keep bindings generated from `web/wrangler.toml` out of version control.
+Share API schemas in `lib/arena.ts` and import `zod/mini` as a namespace because its named `z` export pulls in the full Zod bundle. Leave bindings generated from `web/wrangler.toml` untracked.
 
-Build Worker queries with Kysely through `web/worker/db.ts` against the `Database` interface in `web/worker/schema.ts`, which `web/worker/schema.test.ts` checks for parity against `web/migrations/`. A write that must not interleave with another is one SQL statement or one D1 batch, which D1 executes transactionally. [Arena](../design/arena.md) owns admission, fixed error responses, blinding, and schema evolution. [Site](../design/site.md#the-vote-page) owns the voting interaction.
+Query D1 through Kysely in [db.ts](../../web/worker/db.ts) against [schema.ts](../../web/worker/schema.ts), which [schema.test.ts](../../web/worker/schema.test.ts) checks against the migrations. Keep atomic writes in one SQL statement or D1 batch. See [Arena](../design/arena.md) for admission and retention and [Site](../design/site.md#the-vote-page) for voting interactions.

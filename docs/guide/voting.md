@@ -1,36 +1,32 @@
 # Voting
 
-Open the [vote page](https://bench.hakula.xyz/vote/) and choose a family. Allow cookies so the site can remember your browser. On your first visit, complete the verification if prompted.
+Open the [vote page](https://bench.hakula.xyz/vote/), choose a family, allow cookies, and complete first-visit verification if prompted. Private cases require an allowed identity on the private vote page.
 
-For private cases, sign in to the private vote page with an allowed identity.
-
-Each pair compares two systems' different, passing outputs on one case, and you vote at most once on each comparison. A family ends with No pairs left once you have voted on every comparison it offers. Tap the vote count in the Prompt bar to see how many pairs remain.
+Each pair shows two systems' different passing outputs for one case. Vote at most once per comparison. Select the Prompt bar's vote count to see how many remain. **No pairs left** means you have judged them all.
 
 ## Casting a Vote
 
-Judge outputs A and B against the prompt and What to check, whose criteria the model never saw. The page hides system identities. Choose a verdict, optionally tag issues on each output, then submit.
+Judge outputs A and B against the prompt and **What to check** (criteria the models never saw). The page hides system identities. Choose a verdict, optionally tag issues on each output, and submit.
 
-| Key        | Action                                                                               |
-| ---------- | ------------------------------------------------------------------------------------ |
-| `a` / `b`  | A or B is better                                                                     |
-| `t`        | Tie                                                                                  |
-| `x`        | Both bad                                                                             |
-| `1` to `5` | Toggle the first five issues on output A, in the order the Issues popover lists them |
-| `6` to `0` | Toggle the first five issues on output B                                             |
-| `Enter`    | Submit from the pair background, or activate the focused control                     |
-| `s`        | Skip to another case for the same two systems                                        |
-| `u`        | Undo the last vote and show its pair again                                           |
+| Key                     | Action                                                                 |
+| ----------------------- | ---------------------------------------------------------------------- |
+| `a` / `b`               | Choose A or B as better                                                |
+| `t` / `x`               | Choose Tie or Both bad                                                 |
+| `1` to `5` / `6` to `0` | Toggle issues 1 to 5 on A or B, respectively (in Issues popover order) |
+| `Enter`                 | Submit from the pair background, or activate the focused control       |
+| `s`                     | Skip to another case for the same two systems                          |
+| `u`                     | Undo your latest eligible vote and reopen that pair                    |
 
-Letter and digit shortcuts work while the voting panel has focus. Each new pair focuses the panel. Header controls and open popovers keep their own keyboard behavior.
+Letter and digit shortcuts work while the voting panel has focus. Each new pair focuses the panel, while header controls and open popovers keep their own keyboard behavior.
 
-Each family's Issues menu defines the tags. An issue counts against the output you tag, whatever your verdict.
+Each family's **Issues** menu defines its available tags. Any issue you tag counts against that output regardless of your verdict.
 
-Outputs appear exactly as written. The Render Markdown toggle renders both text panes as Markdown, with raw HTML shown as text and images left unloaded.
+**Render Markdown** formats both text panes, keeps raw HTML as text, and leaves images unloaded. By default the panes show verbatim replies.
 
 ## Changing or Recovering a Vote
 
-Skip moves to another case for the same two systems when one is available. Undo withdraws your latest eligible vote and reopens its pair. You can step back through votes cast in the last 10 minutes.
+**Skip** switches to a different case for the same two systems if one is available. **Undo** withdraws your latest eligible vote and reopens that pair. You can undo multiple eligible votes within 10 minutes of casting them.
 
-Your tabs share a current pair. Reloading restores the tab's draft without submitting it. If another tab has moved on, the page opens the current pair and tells you when it cleared an unsent choice.
+Tabs share your current pair. Reloading restores the tab's draft. If another tab moves on, the page loads the current pair and tells you if it cleared an unsent choice.
 
-After a connection failure, **Retry vote** resends your choice and issue tags. **Retry next pair** means your vote was saved and the next pair still needs to load.
+On connection failure, **Retry vote** resends your choice and issue tags. **Retry next pair** retries loading after the vote is already saved.

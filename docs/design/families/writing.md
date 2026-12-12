@@ -1,47 +1,43 @@
 # Writing
 
-`writing-zh` and `writing-en` measure how each system writes everyday prose in Chinese and in English when it receives the instruction alone, without a system prompt, from technical documents and messages to blog posts, essays, reviews, and fiction. Both are case families ranked through blind pairwise voting. They share the categories, sourcing, and gates below, differing in language and gate bounds.
+`writing-zh` and `writing-en` evaluate Chinese and English prose generated from the prompt alone, with no system prompt, ranked through blind pairwise voting. Both share categories and sourcing. Gate settings vary by language.
 
 ## What the Cases Measure
 
-Most instructions supply the material a reply must use and ask for that material alone, so a vote can weigh fidelity, register, and structure on equal content. Many cases make that material hard to use as given: sources that conflict or have gone stale, a question resting on a false premise, a decisive detail buried in a longer context, or author notes that contradict the code they describe. Their checklists name what the reply must reconcile, correct, or flag.
+Most prompts ask writers to use only the supplied material so voters judge fidelity, register, and structure on equal facts, often with built-in conflicts or traps. Open prompts fix audience, structure, or length bands. Checklists specify every requirement the reply must satisfy or reconcile.
 
-Cases that explain a concept fix the reader and the length, and most leave the content to the model. Fiction, essay, and review instructions specify a point of view or required beats, with length bands where needed. Their checklists follow the brief.
-
-Voters can optionally tag missed requirements, incorrect facts, unclear writing, unsuitable tone, language errors, formulaic prose, and excessive length, in that order. These tags describe the comparison and do not change the vote's weight. Fictional invention is allowed unless it contradicts supplied material or presents invented evidence as fact.
+Optional defect tags describe each output without changing vote weight. The family configuration sets their order. Fictional invention is allowed unless it contradicts supplied material or presents invented evidence as fact.
 
 ## Case Sourcing
 
-Each family has 59 cases: 42 synthetic cases in its committed `cases.toml` and 17 synthetic `held-out` cases in the private repository, about 30% of the family. Held-out cases keep the leaderboard from being fit to the public set. A `transcript` case drawn from the owner's real tasks also belongs in the private repository, as [Data](../../conventions/data.md#data-classes) describes. A committed case derived from such a task keeps only its scenario type.
+Each family holds 59 cases, split into 42 synthetic cases in `cases.toml` and 17 synthetic `held-out` cases (about 30%) in the private repository to prevent overfitting. Real-task `transcript` cases also stay in the private repository per [Data](../../conventions/data.md#data-classes), and any committed derivative keeps only the scenario pattern.
 
-Gemini 4 Argon (`gemini-4-argon-high`) drafts the instructions of the writing cases, committed and held-out, from a brief that gives each case's purpose, traps, and checklist. Another model checks each draft and fixes only factual errors, broken traps, and Markdown problems.
+Gemini 4 Argon (`gemini-4-argon-high`) drafts committed and held-out instructions from structured briefs. A reviewer model fixes only factual errors, broken traps, and Markdown defects.
 
-Chinese cases are written in Chinese and keep code, paths, and commands in their original form. Code-comment cases in `writing-zh` ask for Chinese comments.
+Chinese cases use Chinese prose while preserving code, paths, and commands verbatim. Code-comment cases in `writing-zh` require Chinese comments.
 
 ## Gates
 
-Every collection runs the gates on each output of a trial that finished without an error and records the failed gates in the output's `gate_failures`:
+Collection checks each error-free trial output and records failures in `gate_failures`. Length bounds catch near-empty and runaway outputs outside the requested length bands.
 
-| Gate        | Fails when                                                                         | Setting                          |
-| ----------- | ---------------------------------------------------------------------------------- | -------------------------------- |
-| `empty`     | The output is blank, in which case only `truncated` is also checked                | Always on                        |
-| `truncated` | The endpoint reported a finish reason other than `stop`, or none                   | Always on                        |
-| `length`    | The stripped output has fewer than `min_chars` or more than `max_chars` characters | `[gates] min_chars`, `max_chars` |
-| `language`  | The output's dominant language differs from the family's `language`                | `language`                       |
-| `script`    | The output holds Traditional-only characters that the case instruction lacks       | `[gates] script = "hans"`        |
+| Gate        | Fails when                                                            | Setting                          |
+| ----------- | --------------------------------------------------------------------- | -------------------------------- |
+| `empty`     | Output is blank, in which case only `truncated` also runs             | Always on                        |
+| `truncated` | Endpoint finish reason is missing or not `stop`                       | Always on                        |
+| `length`    | Stripped character count falls below `min_chars` or above `max_chars` | `[gates] min_chars`, `max_chars` |
+| `language`  | Dominant prose language differs from `language`                       | `language`                       |
+| `script`    | Output contains Traditional-only characters absent from the prompt    | `[gates] script = "hans"`        |
 
-The minimums sit below the shortest valid answer in each family, a commit message or a short chat reply, so they reject only near-empty output, and `writing-zh`'s is half of `writing-en`'s, since English takes about two to three times as many characters as Chinese for the same content. The maximums sit well above every length a case asks for, at about 3x the longest zh band and 2.4x the longest en band, so they catch only runaway output that stays under the token cap.
+The `language` gate compares Han characters against Latin words across visible prose and code comments, ignoring code, URLs, and markup. Ties, including outputs with neither, pass.
 
-The language gate compares Han characters with Latin words in visible prose and code comments. Code, URLs, and markup do not determine the prose's language. A tie, including an output with neither, passes.
-
-The script gate works per character, using the CC-CEDICT character sets that zhon ships: a character fails when it is Traditional and never Simplified, unless the instruction also contains it, so an output may quote a Traditional name the case supplies. Because a failure is an automatic loss, the gate never flags a character valid in both scripts. It therefore misses Traditional text written only in such characters, which a phrase-level converter would catch, a gap that narrows with length because longer Traditional text rarely avoids every Traditional-only character.
+The `script` gate checks individual characters using zhon's CC-CEDICT sets. A character fails only when it is strictly Traditional and absent from the prompt, so a reply can quote a Traditional name from the prompt. Shared characters valid in both scripts never fail, meaning Traditional text built solely from shared characters is not caught.
 
 ## Gate Verdicts
 
-The arena reads `gate_failures` from each output in a sealed D1 collection generation, as [Data](../../conventions/data.md#the-data-directory) describes:
+The arena reads `gate_failures` from each output in a sealed D1 collection generation per [Data](../../conventions/data.md#the-data-directory).
 
-| Value      | Meaning                                                                                                               |
-| ---------- | --------------------------------------------------------------------------------------------------------------------- |
-| `[]`       | The output passed every gate and is eligible for an approved public comparison                                        |
-| Gate names | The output failed those gates, which make it an automatic loss in each of its pairs, or both-bad when both sides fail |
-| `null`     | No verdict: a case trial errored, a task was ungraded, or the family's scorer has no gates                            |
+| `gate_failures` | Meaning                                                                     |
+| --------------- | --------------------------------------------------------------------------- |
+| `[]`            | Passed all gates and eligible for approved public comparisons               |
+| Gate names      | Automatic loss in every pair, or both-bad when both outputs fail            |
+| `null`          | A case trial errored, the task was ungraded, or the scorer defines no gates |

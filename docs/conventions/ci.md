@@ -2,48 +2,53 @@
 
 ## Checks
 
-GitHub Actions runs on pushes to `main`, pull requests, and manual dispatch. The shared devkit workflows own Nix checks, Python and Node dependency setup, tests, caching, coverage uploads, and PR preview deployment and cleanup. Project jobs keep the checks and production deployment steps specific to the bench.
+GitHub Actions runs on `main` pushes, PRs, and manual dispatch.
 
-| Job                           | Responsibility                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------ |
-| nix / Nix (Linux)             | Flake checks, including the GitLab Pages pins, and all pre-commit hooks.             |
-| nix / Nix (macOS)             | Native Darwin flake checks and dev shell build on `main` pushes and manual dispatch. |
-| python / Python Check (Linux) | Python tests and Python coverage upload.                                             |
-| node / Node Check (Linux)     | Site and voting Worker tests and web coverage upload.                                |
-| Bench Check                   | Editor types, closed-report fingerprints, Docker trials, and affected coding tasks.  |
-| Web Check                     | Site lint, types, build, voting Worker dry-run bundle, and the `site-dist` artifact. |
-| preview / Deploy Preview      | Publish a static PR preview after Node and Web checks pass.                          |
-| CI Result                     | Wait for all checks and the preview, then fail on any failed or cancelled job.       |
+| Job                           | Responsibility                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| nix / Nix (Linux)             | Flake checks (including Pages pins) and pre-commit hooks                       |
+| nix / Nix (macOS)             | Darwin flake checks and dev shell build on pushes to `main` and manual runs    |
+| python / Python Check (Linux) | Python tests and coverage                                                      |
+| node / Node Check (Linux)     | Web and Worker tests and coverage                                              |
+| Bench Check                   | Editor types, closed-report fingerprints, Docker trials, affected coding tasks |
+| Web Check                     | Site lint, types, build, Worker dry-run bundle, `site-dist`                    |
+| preview / Deploy Preview      | Static PR preview after Node and Web pass                                      |
+| CI Result                     | Fails on any failed or cancelled check or preview                              |
 
-Bench Check reads fingerprints from the checked-out tree and the closed reports under `reports/`, enforcing [Systems](../design/systems.md#fingerprints). Its coding-task selector compares the PR base or previous `main` head with the current tree. Added and renamed tasks are checked, while deleted tasks need no trial. Changes to shared code, configuration, dependencies, or the workflow check every coding task. Manual runs also check every task. The core Docker trials run for every event and use the automatic read-only GitHub token to fetch pinned agent releases.
+Bench Check compares runnable system fingerprints with [closed reports](../design/systems.md#fingerprints). Core Docker trials run on every event, fetching pinned agents with the read-only GitHub token.
 
-The `main` ruleset requires CI Result and both Codecov patch statuses: `codecov/patch` for Python and `codecov/patch/web` for the site. `codecov.yml` scopes them to `src/` and `web/`, sets an 80% changed-line threshold, and waits for both uploads. Python and Node request `id-token: write` for Codecov's OIDC upload, while fork pull requests use tokenless uploads. The shared workflows may receive `CACHIX_AUTH_TOKEN` for their cache.
+The coding-task selector compares the current tree with the PR base or previous `main` head. It checks changed, added, and renamed tasks. Manual runs and shared-code, config, dependency, or workflow edits run every coding task.
 
-List each check job in CI Result's `needs`. Its shared result action inspects the workflow's job results through the Actions API, including matrix jobs cancelled before starting. Waiting for Deploy Preview makes a preview failure part of the gate regardless of when it finishes. Fork and Dependabot previews are skipped because those PRs receive no deploy secrets.
+`main` requires CI Result, `codecov/patch` (`src/`), and `codecov/patch/web` (`web/`). Each patch status requires 80% changed-line coverage in its scope. [Codecov](../../codecov.yml) waits for both uploads.
 
-Set each project's job timeout to several times its measured successful duration, including a full coding-family check. `pnpm test` installs Playwright's Chromium headless shell through the web package's `pretest` script. It uses the browser cache and leaves system-library installation to the host, since runner apt downloads have stalled past the job timeout.
+Python and Node use `id-token: write` for OIDC uploads. Fork PRs upload without a token. Shared workflows accept `CACHIX_AUTH_TOKEN` for caching.
+
+List every check and Deploy Preview in CI Result's `needs`. The result action queries the Actions API to catch matrix jobs cancelled before they start. Fork and Dependabot PRs skip previews because they lack deploy secrets.
+
+Set each project job timeout to several times its measured passing duration, including full coding-family runs.
+
+The web `pretest` script installs Playwright's Chromium headless shell on a cache miss. It relies on host system libraries because apt downloads on runners have exceeded the job timeout.
 
 ## Deploy
 
-`web/wrangler.toml` defines the Worker and database bindings. Worker secrets configured through [Running](../guide/running.md#setting-up-a-vote-store) persist across deploys.
+`web/wrangler.toml` defines Worker and database bindings. Secrets set via [Running](../guide/running.md#setting-up-a-vote-store) persist across deploys.
 
 ### Production
 
-When CI Result passes on the current `main` head, Deploy Voting applies voting D1 migrations and deploys the Worker with Web Check's static site artifact. The job authenticates to Cloudflare for the Worker and its voting database using the `production` environment's credential. [Closing a round](../guide/running.md#closing-a-round) describes how to publish a report.
+After CI Result passes on `main` HEAD, Deploy Voting authenticates with the `production` environment credential, applies voting D1 migrations, and deploys the Worker with `site-dist`. See [Closing a round](../guide/running.md#closing-a-round) to publish a report.
 
 ### GitHub previews
 
-Preview jobs use the repository token. Deploy Preview consumes Web Check's `site-dist` artifact. Static previews have no voting bindings.
+Static `pr-<number>` previews omit voting bindings and send `X-Robots-Tag: noindex`. The repository Cloudflare token publishes previews. The GitHub token maintains the PR comment with the stable preview and per-commit deployment URLs.
 
-- **Deploy Preview** waits for Node and Web checks on same-repository PRs. It calls devkit's shared `workers-preview.yml` workflow to publish an asset-only Worker Preview named `pr-<number>` and maintain a sticky PR comment with the stable preview URL and the commit's deployment URL. Its `workers.dev` URL sends `X-Robots-Tag: noindex`. The `preview-<number>` queue is shared with cleanup, and the action checks that the PR is still open at the event head SHA after joining it.
-- **Preview Cleanup** runs on PR closure through `pull_request` and calls devkit's shared `workers-cleanup.yml` workflow to delete the preview and update the preview comment.
+Deploy Preview (same-repo PRs, consuming `site-dist`) and Preview Cleanup (on PR close) share the `preview-<number>` queue. After joining the queue, Deploy Preview verifies the PR remains open at the event head SHA.
 
 ### GitLab Pages
 
-`.gitlab-ci.yml` includes `.gitlab/ci/pages.yml`, which other project pipelines can also include. Pages needs GitLab 17.11 or later and Premium parallel deployments for MR previews. It builds outside the dev shell using `BENCH_NODE_IMAGE` and `BENCH_PNPM_VERSION`. The flake's `pages-node` and `pages-pnpm` checks keep those pins aligned with the dev shell, as [Development](development.md#toolchain-and-pins) describes.
+`.gitlab/ci/pages.yml` builds outside the dev shell with `BENCH_NODE_IMAGE` and `BENCH_PNPM_VERSION`, checked against the dev shell by `pages-node` and `pages-pnpm` ([Development](development.md#toolchain-and-pins)). MR previews (`mr-<iid>/`, one-week expiry) require GitLab 17.11+ and Premium parallel deployments.
 
-Pages publishes the default branch and a one-week preview under `mr-<iid>/` for each MR. Astro reads the site URL and base path from `CI_PAGES_URL` and repository links from `CI_PROJECT_URL`. Checks run in GitHub Actions. Pages omits the vote page because it needs the voting Worker.
+Pages publishes the default branch and omits the vote page, which needs the Worker. Astro reads the site URL and base path from `CI_PAGES_URL` and repo links from `CI_PROJECT_URL`. Checks run in GitHub Actions.
 
 ## Workflow Steps
 
-Every multiline script uses a literal block and sets `shell: bash` so actionlint can run shellcheck. Multiline step text is one heredoc, and a command's output enters it through a variable set beforehand, since a failed command substitution inside a heredoc does not fail the step under `bash -e`.
+Use literal blocks with `shell: bash` for multiline scripts so `actionlint` runs `shellcheck`. Keep multiline text in one heredoc and pre-assign command outputs to variables, since failed command substitutions inside heredocs do not trip `bash -e`.

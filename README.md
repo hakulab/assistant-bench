@@ -2,20 +2,22 @@
 
 [![CI](https://github.com/hakulab/assistant-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/hakulab/assistant-bench/actions/workflows/ci.yml)
 [![Coverage](https://codecov.io/gh/hakulab/assistant-bench/graph/badge.svg)](https://codecov.io/gh/hakulab/assistant-bench)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Assistant Bench compares AI models and agents on common tasks through blind pairwise voting, automated checks, or both. A system includes the model, effort, harness, and prompt. [Harbor](https://github.com/harbor-framework/harbor) runs the trials.
+Assistant Bench compares AI models and agents through blind pairwise voting and automated checks. [Harbor](https://github.com/harbor-framework/harbor) runs the trials. Each system specifies a model, effort, harness, and prompt.
 
 ## Results and Voting
 
-Browse the [leaderboards](https://bench.hakula.xyz/) or [vote on a blind pair](https://bench.hakula.xyz/vote/). The [methodology](https://bench.hakula.xyz/methodology/) explains how to read each score and its uncertainty.
+Browse the [leaderboards](https://bench.hakula.xyz/), [vote](https://bench.hakula.xyz/vote/), or read the [methodology](https://bench.hakula.xyz/methodology/) for scores and uncertainty.
 
 ## Documentation
 
-- The [voting guide](docs/guide/voting.md) covers keyboard shortcuts, issue tags, and recovering a vote.
-- Follow the [quickstart](docs/guide/quickstart.md) to set up a checkout and run the two smoke families.
-- Browse the [documentation](docs/README.md) for operation, benchmark design, and contributor conventions.
-- Contributors start with [AGENTS.md](AGENTS.md).
+| Page                                   | Topic                                |
+| -------------------------------------- | ------------------------------------ |
+| [Voting](docs/guide/voting.md)         | Shortcuts, issue tags, vote recovery |
+| [Quickstart](docs/guide/quickstart.md) | Checkout setup, smoke families       |
+| [Documentation](docs/README.md)        | Operations, design, conventions      |
+| [AGENTS.md](AGENTS.md)                 | Contributor instructions             |
 
 ## License
 
