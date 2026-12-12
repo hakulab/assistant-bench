@@ -124,7 +124,7 @@ class TrialAccounting:
     async def confirm[R: (RequestReceipt, NotDispatched)](
         self, request_id: str, receipt: R
     ) -> R:
-        """Return the durable receipt with credential-bearing identifiers removed."""
+        """Store and return the receipt with credential-bearing identifiers removed."""
         if request_id not in self._requests or self._apis[request_id] != receipt.api:
             self._fail('The model receipt does not match an admitted request.')
         if isinstance(receipt, RequestReceipt):
