@@ -90,7 +90,9 @@ def spec_diff(recorded: GenerationSpec, current: GenerationSpec) -> str:
         old = left.get(path, _ABSENT)
         new = right.get(path, _ABSENT)
         if old != new or type(old) is not type(new):
-            changes.append(f'{path}: {_format_value(old)} -> {_format_value(new)}')
+            changes.append(
+                f'{_format_path(path)}: {_format_value(old)} -> {_format_value(new)}'
+            )
     return ', '.join(changes)
 
 
@@ -104,15 +106,24 @@ def spec_diff_detail(
     return f' ({diff})' if diff else ''
 
 
-def _flatten(mapping: Mapping[str, Any], prefix: str = '') -> dict[str, Any]:
-    flat: dict[str, Any] = {}
+def _flatten(
+    mapping: Mapping[str, Any], prefix: tuple[str, ...] = ()
+) -> dict[tuple[str, ...], Any]:
+    flat: dict[tuple[str, ...], Any] = {}
     for key, value in mapping.items():
-        path = f'{prefix}.{key}' if prefix else key
+        path = (*prefix, key)
         if isinstance(value, dict) and value:
             flat.update(_flatten(cast(Mapping[str, Any], value), path))
         else:
             flat[path] = value
     return flat
+
+
+def _format_path(path: tuple[str, ...]) -> str:
+    return ''.join(
+        f'.{key}' if key.isidentifier() else f'[{json.dumps(key, ensure_ascii=False)}]'
+        for key in path
+    ).removeprefix('.')
 
 
 def _format_value(value: Any) -> str:
