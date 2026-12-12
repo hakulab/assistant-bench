@@ -92,9 +92,7 @@ def make_round(days: int, taken_at: datetime) -> tuple[Snapshot, list[Output]]:
 
     everyone = list(ROUND_STRENGTHS)
     voted, strays = everyone[:5], everyone[5:7]
-    cases: dict[str, Category] = {
-        f'case-{i:02}': ROUND_CATEGORIES[i % 3] for i in range(30)
-    }
+    cases: dict[str, Category] = {f'case-{i:02}': ROUND_CATEGORIES[i % 3] for i in range(30)}
 
     outputs: list[Output] = []
     facts: list[OutputFacts] = []
@@ -147,10 +145,7 @@ def make_round(days: int, taken_at: datetime) -> tuple[Snapshot, list[Output]]:
     votes_list: list[Vote] = []
 
     def vote(actor: str, case: str, left: str, right: str) -> None:
-        a, b = (
-            passing[case, side][below(len(passing[case, side]))]
-            for side in (left, right)
-        )
+        a, b = (passing[case, side][below(len(passing[case, side]))] for side in (left, right))
         gap = ROUND_STRENGTHS[left] - ROUND_STRENGTHS[right] + 0.1
         draw = rng.random()
         choice: Choice = (
@@ -218,9 +213,7 @@ def make_round(days: int, taken_at: datetime) -> tuple[Snapshot, list[Output]]:
         reference='acme-large',
         systems=ROUND_NAMES,
         defects=PROSE_DEFECTS,
-        cases=tuple(
-            CaseFacts(key=case, category=c, split='public') for case, c in cases.items()
-        ),
+        cases=tuple(CaseFacts(key=case, category=c, split='public') for case, c in cases.items()),
         outputs=tuple(facts),
     )
     cut = Cut(
@@ -304,9 +297,7 @@ def make_analysis(
 ) -> AnalysisInput:
     comparisons = tuple(row.comparison for row in ordinary) + settlements
     resolved: tuple[tuple[str, Category], ...] = (
-        tuple((row.case, 'docs') for row in comparisons)
-        if categories is None
-        else categories
+        tuple((row.case, 'docs') for row in comparisons) if categories is None else categories
     )
     outputs = tuple(
         OutputMeasurement(
@@ -398,8 +389,7 @@ def checker_outputs(omit: str | None = None) -> list[Output]:
             checks=checkers.Checks(
                 revision=checkers.REVISION,
                 rules={
-                    rule: rule != 'ellipsis'
-                    or (index != 0 if system == 'acme' else index != 3)
+                    rule: rule != 'ellipsis' or (index != 0 if system == 'acme' else index != 3)
                     for rule in (CHECKER_RULES if index == 0 else CHECKER_RULES[:1])
                 },
             ),
@@ -410,9 +400,7 @@ def checker_outputs(omit: str | None = None) -> list[Output]:
     ]
 
 
-def close_checkers_round(
-    families_dir: Path, *, omit: str | None = None
-) -> report.Report:
+def close_checkers_round(families_dir: Path, *, omit: str | None = None) -> report.Report:
     write_checkers_family(families_dir)
     outputs = checker_outputs(omit)
 
@@ -455,9 +443,7 @@ def approx(value: JsonValue) -> object:
 
 
 class TestCheckersResults:
-    @pytest.mark.parametrize(
-        'violation', ['category-system', 'category-repeat', 'cost-gap']
-    )
+    @pytest.mark.parametrize('violation', ['category-system', 'category-repeat', 'cost-gap'])
     def test_rejects_inconsistent_aggregates(self, violation: str) -> None:
         payload = json.loads(CHECKERS_REPORT_FIXTURE.read_text())
         results = payload['results']
@@ -498,9 +484,7 @@ class TestReport:
         )
 
         written = closed.model_dump_json(indent=2) + '\n'
-        if not fixture.exists() or json.loads(fixture.read_text()) != approx(
-            json.loads(written)
-        ):
+        if not fixture.exists() or json.loads(fixture.read_text()) != approx(json.loads(written)):
             stale_fixture(fixture, written)
 
     @pytest.mark.parametrize(
@@ -521,23 +505,16 @@ class TestReport:
 
         def within(row: Tally, total: Tally) -> bool:
             slack = 1e-9 * max(1.0, total.effective_votes)
-            return (
-                row.votes <= total.votes
-                and row.effective_votes <= total.effective_votes + slack
-            )
+            return row.votes <= total.votes and row.effective_votes <= total.effective_votes + slack
 
         family = Tally(results.votes, results.effective_votes)
         boards = results.categories
         categories = [Tally(row.votes, row.effective_votes) for row in boards]
-        assert all(
-            within(row, Tally(row.votes, row.votes)) for row in [family, *categories]
-        )
+        assert all(within(row, Tally(row.votes, row.votes)) for row in [family, *categories])
         assert all(within(row, family) for row in categories)
         assert within(tally(categories), family)
         assert len({board.category for board in boards}) == len(boards)
-        assert all(
-            row.votes <= board.votes for board in boards for row in board.standings
-        )
+        assert all(row.votes <= board.votes for board in boards for row in board.standings)
         assert all(row.votes <= results.votes for row in results.standings)
         assert sum(row.votes for row in results.standings) <= 2 * results.votes
 
@@ -555,9 +532,7 @@ class TestReport:
                 mirror.both_bad,
             )
             assert row.wins + row.losses + row.ties + row.both_bad == row.votes
-            assert row.win_rate + mirror.win_rate == pytest.approx(
-                1 - row.both_bad / row.votes
-            )
+            assert row.win_rate + mirror.win_rate == pytest.approx(1 - row.both_bad / row.votes)
 
     def test_requires_an_explicit_timezone_for_the_closing_timestamp(self) -> None:
         payload = json.loads(REPORT_FIXTURE.read_text())
@@ -618,9 +593,7 @@ class TestReport:
     )
     def test_requires_exact_public_identity_metadata(
         self,
-        change: Literal[
-            'missing', 'extra', 'duplicate-label', 'blank-label', 'extra-field'
-        ],
+        change: Literal['missing', 'extra', 'duplicate-label', 'blank-label', 'extra-field'],
     ) -> None:
         payload = json.loads(REPORT_FIXTURE.read_text())
         systems = payload['systems']
@@ -703,9 +676,7 @@ class TestReport:
         ],
         ids=['full', 'early', 'tests', 'checkers'],
     )
-    def test_committed_fixture_validates_against_the_json_schema(
-        self, fixture: Path
-    ) -> None:
+    def test_committed_fixture_validates_against_the_json_schema(self, fixture: Path) -> None:
         schema = Report.model_json_schema(mode='serialization')
 
         jsonschema.validate(json.loads(fixture.read_text()), schema)
@@ -750,9 +721,7 @@ class TestReport:
             row for board in results['categories'] for row in board['standings']
         ]:
             for bound in ('lower', 'upper'):
-                row['pass_rate'][bound] = pytest.approx(
-                    row['pass_rate'][bound], rel=0, abs=1e-12
-                )
+                row['pass_rate'][bound] = pytest.approx(row['pass_rate'][bound], rel=0, abs=1e-12)
         if comparison != json.loads(written):
             stale_fixture(TESTS_REPORT_FIXTURE, written)
 
@@ -777,9 +746,7 @@ class TestCloseTests:
         assert closed.closed_at == utc
         assert closed.closed_at.tzinfo == UTC
 
-    @pytest.mark.parametrize(
-        'frozen', ['fingerprint', None], ids=['kept', 'unrecorded']
-    )
+    @pytest.mark.parametrize('frozen', ['fingerprint', None], ids=['kept', 'unrecorded'])
     def test_keeps_a_frozen_or_unrecorded_fingerprint(self, frozen: str | None) -> None:
         closed = close_frozen(frozen)
 
@@ -816,10 +783,7 @@ class TestCloseTests:
     def test_rejects_a_tests_family_it_cannot_aggregate(
         self, trials: list[dict[str, Any]], message: str
     ) -> None:
-        outputs = [
-            make_output(**{'case': 'echo', 'system': 'large'} | trial)
-            for trial in trials
-        ]
+        outputs = [make_output(**{'case': 'echo', 'system': 'large'} | trial) for trial in trials]
 
         with pytest.raises(InputError, match=message):
             close_smoke(outputs)
@@ -875,9 +839,7 @@ class TestCloseTests:
         (standing,) = closed.results.standings
         assert (standing.mean_cost_usd, standing.cost_gap) == (None, 'unreported')
 
-    def test_bounds_task_means_by_their_exact_interval_over_tasks(
-        self, families_dir: Path
-    ) -> None:
+    def test_bounds_task_means_by_their_exact_interval_over_tasks(self, families_dir: Path) -> None:
         closed = close_tests_round(families_dir)
         results = closed.results
 
@@ -902,18 +864,14 @@ class TestCloseTests:
         closed = close_tests_round(families_dir)
 
         assert closed.results.scorer == 'tests'
-        assert closed.results.decision == report.Decision(
-            leader='acme-pro', tied=['acme-mini']
-        )
+        assert closed.results.decision == report.Decision(leader='acme-pro', tied=['acme-mini'])
 
     def test_rates_each_category_over_its_own_tasks(self, families_dir: Path) -> None:
         closed = close_tests_round(families_dir)
 
         assert closed.results.scorer == 'tests'
         rows = [
-            (board.category, row)
-            for board in closed.results.categories
-            for row in board.standings
+            (board.category, row) for board in closed.results.categories for row in board.standings
         ]
         assert {row.tasks for _, row in rows} == {3}
         assert {
@@ -929,12 +887,8 @@ class TestCloseTests:
             }
         )
 
-    def test_orders_the_categories_as_the_family_declares_them(
-        self, families_dir: Path
-    ) -> None:
-        write_task_family(
-            families_dir, 'a', 'b', categories={'a': 'feature', 'b': 'bug-fix'}
-        )
+    def test_orders_the_categories_as_the_family_declares_them(self, families_dir: Path) -> None:
+        write_task_family(families_dir, 'a', 'b', categories={'a': 'feature', 'b': 'bug-fix'})
         outputs = [make_output(case=case, system='large', reward=1.0) for case in 'ab']
 
         closed = report.close_tests(
@@ -951,9 +905,7 @@ class TestCloseTests:
             'bug-fix',
         ]
 
-    def test_refuses_a_round_until_every_system_has_every_trial(
-        self, families_dir: Path
-    ) -> None:
+    def test_refuses_a_round_until_every_system_has_every_trial(self, families_dir: Path) -> None:
         write_task_family(families_dir, 'a', 'b', samples=2)
         outputs = [
             make_output(case=case, system=system, trial=trial, reward=1.0)
@@ -983,18 +935,14 @@ class TestCloseTests:
     @pytest.fixture
     def configured_family(self, families_dir: Path) -> Family:
         write_task_family(families_dir, 'a')
-        return with_settings(
-            load_family('f'), systems=['large', 'small'], harness='terminus-2'
-        )
+        return with_settings(load_family('f'), systems=['large', 'small'], harness='terminus-2')
 
     def test_ignores_a_retired_system(self, configured_family: Family) -> None:
         cases = load_cases(configured_family, private_root=None)
         names = {'large': 'Large', 'small': 'Small', 'retired': 'Retired'}
         outputs = [make_output(case='a', system=system, reward=1.0) for system in names]
 
-        closed = report.close_tests(
-            configured_family, cases, outputs, AT, system_names=names
-        )
+        closed = report.close_tests(configured_family, cases, outputs, AT, system_names=names)
 
         assert set(closed.systems) == {'large', 'small'}
 
@@ -1032,14 +980,10 @@ class TestCloseCheckers:
         assert results.rules[0].passed_responses == 1
         effect = results.prompt_effects[0]
         assert effect.delta == 0
-        assert (
-            effect.interval is not None
-            and effect.interval.lower < 0 < effect.interval.upper
-        )
+        assert effect.interval is not None and effect.interval.lower < 0 < effect.interval.upper
         payload = closed.model_dump_json()
         assert all(
-            value not in payload
-            for value in ['case-0', 'Hello.', 'Write note', 'input_tokens']
+            value not in payload for value in ['case-0', 'Hello.', 'Write note', 'input_tokens']
         )
 
     def test_close_refuses_a_wholly_missing_system(
@@ -1058,9 +1002,7 @@ class TestCloseCheckers:
             assert callable(stale_fixture)
             stale_fixture(path, written)
 
-    @pytest.mark.parametrize(
-        'gap', ['missing-case', 'duplicate', 'missing-checks', 'old-checker']
-    )
+    @pytest.mark.parametrize('gap', ['missing-case', 'duplicate', 'missing-checks', 'old-checker'])
     def test_closing_refuses_incomplete_or_stale_verdicts(
         self, families_dir: Path, data_dir: Path, gap: str
     ) -> None:
@@ -1156,12 +1098,8 @@ class TestReportedFingerprints:
         with pytest.raises(InputError, match='`acme-large` reuses an identifier'):
             report.reported_fingerprints(closed.family)
 
-    @pytest.mark.parametrize(
-        'invalid', ['family', 'round', 'payload', 'timezone', 'json']
-    )
-    def test_rejects_invalid_history_before_using_its_metadata(
-        self, invalid: str
-    ) -> None:
+    @pytest.mark.parametrize('invalid', ['family', 'round', 'payload', 'timezone', 'json'])
+    def test_rejects_invalid_history_before_using_its_metadata(self, invalid: str) -> None:
         closed = Report.model_validate_json(REPORT_FIXTURE.read_text())
         path = write_report(closed)
         if invalid == 'json':
@@ -1188,9 +1126,7 @@ class TestVotesResults:
         for pair in systems:
             for choice in choices:
                 evidence.append(
-                    make_evidence(
-                        len(evidence), systems=pair, choice=choice, weight=0.25
-                    )
+                    make_evidence(len(evidence), systems=pair, choice=choice, weight=0.25)
                 )
         analysis = make_analysis(tuple(evidence))
 
@@ -1310,10 +1246,7 @@ class TestVotesResults:
         assert standings['b'].defects == {
             defect: 1 if defect == 'tone' else 0 for defect in PROSE_DEFECTS
         }
-        assert (
-            report.VotesResults.model_validate_json(results.model_dump_json())
-            == results
-        )
+        assert report.VotesResults.model_validate_json(results.model_dump_json()) == results
         assert standings['a'].both_bad_rate == 0.5
         assert standings['a'].gate_failure_rate == 0.5
         assert standings['a'].mean_cost_usd == 0.01
@@ -1353,9 +1286,7 @@ class TestVotesResults:
     ) -> None:
         analysis = make_analysis((make_evidence(0), make_evidence(1)))
         outputs = tuple(
-            replace(output, **changes.get(output.case, {}))
-            if output.system == 'b'
-            else output
+            replace(output, **changes.get(output.case, {})) if output.system == 'b' else output
             for output in analysis.outputs
         )
 
@@ -1391,11 +1322,7 @@ class TestVotesResults:
                 case=case,
                 system=system,
                 errored=errored,
-                verdict='ungraded'
-                if reward is None
-                else 'pass'
-                if reward >= 1
-                else 'fail',
+                verdict='ungraded' if reward is None else 'pass' if reward >= 1 else 'fail',
                 reward=reward,
                 input_tokens=None,
                 output_tokens=None,
@@ -1411,9 +1338,7 @@ class TestVotesResults:
         rated = standings['a'].pass_rate
         assert rated is not None
         assert rated.rate == pytest.approx((1 / 3 + 1) / 2)
-        assert (rated.lower, rated.upper) == pytest.approx(
-            clopper_pearson(rated.rate, 2)
-        )
+        assert (rated.lower, rated.upper) == pytest.approx(clopper_pearson(rated.rate, 2))
         assert standings['b'].pass_rate is None
 
     def test_settlement_only_results_rank_without_human_votes(
@@ -1433,16 +1358,12 @@ class TestVotesResults:
         assert all(row.votes == row.decisive_votes == 0 for row in results.standings)
 
     def test_refuses_an_evaluation_without_comparisons(self) -> None:
-        with pytest.raises(
-            InputError, match='^Family `f` has no eligible comparisons\\.$'
-        ):
+        with pytest.raises(InputError, match='^Family `f` has no eligible comparisons\\.$'):
             report.votes_results(make_analysis())
 
     def test_writes_category_boards_in_the_declared_order(self) -> None:
         rows = (make_evidence(0), make_evidence(1))
-        analysis = make_analysis(
-            rows, categories=(('case-0', 'reply'), ('case-1', 'docs'))
-        )
+        analysis = make_analysis(rows, categories=(('case-0', 'reply'), ('case-1', 'docs')))
 
         results = report.votes_results(analysis)
 

@@ -45,7 +45,9 @@ class Database(Protocol):
         ...
 
 
-# ── Core Helpers ──
+# --------------------------------------------------------------------------------------------------
+# Core Helpers
+# --------------------------------------------------------------------------------------------------
 
 
 @cache
@@ -73,9 +75,7 @@ def compile_statement(statement: ClauseElement) -> tuple[str, list[Param]]:
         if isinstance(value, bool):
             value = int(value)
         if value is not None and not isinstance(value, (str, int, float)):
-            raise TypeError(
-                f'Unsupported SQL parameter type {type(value).__name__} for {key!r}.'
-            )
+            raise TypeError(f'Unsupported SQL parameter type {type(value).__name__} for {key!r}.')
         params.append(value)
     return str(compiled), params
 
@@ -98,9 +98,7 @@ def fetch_one[T: BaseModel](
     return model.model_validate(rows[0]) if rows else None
 
 
-def fetch_scalar[T](
-    database: Database, statement: ClauseElement, scalar_type: type[T]
-) -> T | None:
+def fetch_scalar[T](database: Database, statement: ClauseElement, scalar_type: type[T]) -> T | None:
     rows = execute(database, statement).rows
     if not rows:
         return None
@@ -128,7 +126,9 @@ def insert_missing(
         )
 
 
-# ── Adapters ──
+# --------------------------------------------------------------------------------------------------
+# Adapters
+# --------------------------------------------------------------------------------------------------
 
 
 class SQLiteDatabase:
@@ -166,18 +166,14 @@ class RestDatabase:
 
     def execute(self, sql: str, params: Sequence[Param] = ()) -> Result:
         try:
-            response = self._client.post(
-                self._path, json={'sql': sql, 'params': list(params)}
-            )
+            response = self._client.post(self._path, json={'sql': sql, 'params': list(params)})
         except httpx2.TransportError as error:
             raise D1Error(f'D1 could not be reached: {sentence(str(error))}') from error
 
         try:
             payload = _Response.model_validate_json(response.content)
         except ValidationError as error:
-            raise D1Error(
-                f'D1 answered HTTP {response.status_code} without a result.'
-            ) from error
+            raise D1Error(f'D1 answered HTTP {response.status_code} without a result.') from error
 
         if (
             not payload.success
@@ -187,8 +183,7 @@ class RestDatabase:
         ):
             messages = ' '.join(sentence(error.message) for error in payload.errors)
             raise D1Error(
-                f'D1 refused the statement with HTTP {response.status_code}. '
-                f'{messages}'.rstrip()
+                f'D1 refused the statement with HTTP {response.status_code}. {messages}'.rstrip()
             )
 
         statement = payload.result[0]

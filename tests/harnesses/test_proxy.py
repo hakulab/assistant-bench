@@ -122,9 +122,7 @@ class TestConnect:
         body = b'{"model":"acme/large","stream":true,"input":"hello"}'
 
         async def request() -> tuple[bytes, list[dict[str, Any]]]:
-            async with connect(
-                configured, api, 'acme/large', recorder=begun_trial
-            ) as connection:
+            async with connect(configured, api, 'acme/large', recorder=begun_trial) as connection:
                 url = connection.url.replace('host.docker.internal', '127.0.0.1')
                 async with httpx2.AsyncClient() as client:
                     headers = {'Authorization': f'Bearer {connection.token}'}
@@ -161,25 +159,14 @@ class TestConnect:
         ]
         assert saved.outcome == 'completed'
         assert saved.usage == MeasuredUsage.from_details(calls[0])
-        assert all(
-            sent.headers['authorization'] == 'Bearer test-key'
-            for sent in endpoint.requests
-        )
+        assert all(sent.headers['authorization'] == 'Bearer test-key' for sent in endpoint.requests)
         assert all(sent.headers['x-trace'] == 'bench' for sent in endpoint.requests)
-        assert all(
-            sent.headers['x-client-label'] == 'twig' for sent in endpoint.requests
-        )
-        assert all(
-            sent.headers['x-session-token'] == 'seed' for sent in endpoint.requests
-        )
-        assert all(
-            sent.headers['content-type'] == 'application/json'
-            for sent in endpoint.requests
-        )
+        assert all(sent.headers['x-client-label'] == 'twig' for sent in endpoint.requests)
+        assert all(sent.headers['x-session-token'] == 'seed' for sent in endpoint.requests)
+        assert all(sent.headers['content-type'] == 'application/json' for sent in endpoint.requests)
         if api == 'anthropic-messages':
             assert all(
-                sent.headers['anthropic-version']
-                == load_generation().anthropic_api_version
+                sent.headers['anthropic-version'] == load_generation().anthropic_api_version
                 and sent.headers['anthropic-beta'] == 'requested-beta'
                 for sent in endpoint.requests
             )
@@ -233,10 +220,7 @@ class TestConnect:
                     reply = await client.post(
                         url + path,
                         content=body if isinstance(body, str) else json.dumps(body),
-                        headers={
-                            'Authorization': authorization
-                            or f'Bearer {connection.token}'
-                        },
+                        headers={'Authorization': authorization or f'Bearer {connection.token}'},
                     )
                     return reply.status_code
 
@@ -266,9 +250,7 @@ class TestConnect:
         path = _API_PATHS[api]
 
         async def request() -> None:
-            async with connect(
-                configured, api, 'acme/large', recorder=begun_trial
-            ) as connection:
+            async with connect(configured, api, 'acme/large', recorder=begun_trial) as connection:
                 url = connection.url.replace('host.docker.internal', '127.0.0.1')
                 async with httpx2.AsyncClient() as client:
                     reply = await client.post(
@@ -333,9 +315,7 @@ class TestConnect:
             + json.dumps(event, ensure_ascii=False).encode()
             + ending * 2
         )
-        endpoint.stream = [
-            raw[index : index + split] for index in range(0, len(raw), split)
-        ]
+        endpoint.stream = [raw[index : index + split] for index in range(0, len(raw), split)]
         endpoint.gzip = compressed
         endpoint.content_type = content_type
         configured = Endpoint.read(endpoint.env.get, 'openai-responses')
@@ -375,12 +355,8 @@ class TestConnect:
     @pytest.mark.parametrize(
         ('api', 'marker'),
         [
-            pytest.param(
-                'openai-responses', b'response.completed', id='openai-responses'
-            ),
-            pytest.param(
-                'openai-chat-completions', b'[DONE]', id='openai-chat-completions'
-            ),
+            pytest.param('openai-responses', b'response.completed', id='openai-responses'),
+            pytest.param('openai-chat-completions', b'[DONE]', id='openai-chat-completions'),
         ],
     )
     def test_failed_terminal_persistence_never_forwards_terminal_bytes(
@@ -394,9 +370,7 @@ class TestConnect:
     ) -> None:
         if api == 'openai-responses':
             prefix = b': ready\n\n'
-            terminal = json.dumps(
-                {'type': 'response.completed', 'response': response()}
-            ).encode()
+            terminal = json.dumps({'type': 'response.completed', 'response': response()}).encode()
             endpoint.stream = [prefix, b'data: ' + terminal + b'\n\n']
         else:
             endpoint.stream = completion_stream(completion())
@@ -408,9 +382,7 @@ class TestConnect:
         monkeypatch.setattr(State, 'record_receipt', unavailable)
 
         async def request() -> bytes:
-            async with connect(
-                configured, api, 'acme/large', recorder=begun_trial
-            ) as connection:
+            async with connect(configured, api, 'acme/large', recorder=begun_trial) as connection:
                 url = connection.url.replace('host.docker.internal', '127.0.0.1')
                 received = bytearray()
                 async with httpx2.AsyncClient() as client:
@@ -473,9 +445,7 @@ class TestConnect:
     ) -> None:
         stream = message_stream(message())
         null_delta = {'type': 'message_delta', 'delta': None, 'usage': None}
-        stream[-2] = (
-            f'event: message_delta\ndata: {json.dumps(null_delta)}\n\n'.encode()
-        )
+        stream[-2] = f'event: message_delta\ndata: {json.dumps(null_delta)}\n\n'.encode()
         endpoint.stream = stream
         configured = Endpoint.read(endpoint.env.get, 'anthropic-messages')
 
@@ -590,9 +560,7 @@ class TestConnect:
         endpoint.stream = response_stream(response())
         configured = Endpoint.read(endpoint.env.get, 'openai-responses')
 
-        async def fail_prepare(
-            self: web.StreamResponse, request: web.BaseRequest
-        ) -> Any:
+        async def fail_prepare(self: web.StreamResponse, request: web.BaseRequest) -> Any:
             raise failure
 
         monkeypatch.setattr(web.StreamResponse, 'prepare', fail_prepare)
@@ -644,13 +612,10 @@ class TestConnect:
         ).encode()
         midpoint = len(encoded) // 2
         raw = (
-            b'\xef\xbb\xbf'
-            b'data: ' + encoded[:midpoint] + b'\n'
-            b'data: ' + encoded[midpoint:] + boundary
+            b'\xef\xbb\xbf'  # UTF-8 byte order mark.
+            b'data: ' + encoded[:midpoint] + b'\ndata: ' + encoded[midpoint:] + boundary
         )
-        endpoint.stream = [
-            raw[index : index + split] for index in range(0, len(raw), split)
-        ]
+        endpoint.stream = [raw[index : index + split] for index in range(0, len(raw), split)]
         configured = Endpoint.read(endpoint.env.get, 'openai-responses')
 
         async def request() -> bytes:
@@ -686,9 +651,7 @@ class TestConnect:
         prefix = b': keep-alive\n\n'
         trailing = (
             b'data: '
-            + json.dumps(
-                {'type': 'response.completed', 'response': response()}
-            ).encode()
+            + json.dumps({'type': 'response.completed', 'response': response()}).encode()
             + b'\n'
         )
         endpoint.stream = [prefix, trailing]
@@ -770,9 +733,7 @@ class TestConnect:
         configured = Endpoint.read(endpoint.env.get, api)
 
         async def request() -> tuple[httpx2.Response, list[dict[str, Any]]]:
-            async with connect(
-                configured, api, 'acme/large', recorder=begun_trial
-            ) as connection:
+            async with connect(configured, api, 'acme/large', recorder=begun_trial) as connection:
                 url = connection.url.replace('host.docker.internal', '127.0.0.1')
                 async with httpx2.AsyncClient() as client:
                     reply = await client.post(
@@ -824,12 +785,8 @@ class TestConnect:
     ) -> None:
         payload = completion('Hello, 世界.', finish_reason='length')
         payload['model'] = 'test-key'
-        raw = b''.join(
-            frame.replace(b'\n', ending) for frame in completion_stream(payload)
-        )
-        endpoint.stream = [
-            raw[index : index + split] for index in range(0, len(raw), split)
-        ]
+        raw = b''.join(frame.replace(b'\n', ending) for frame in completion_stream(payload))
+        endpoint.stream = [raw[index : index + split] for index in range(0, len(raw), split)]
         configured = Endpoint.read(endpoint.env.get, 'openai-chat-completions')
 
         async def request() -> tuple[bytes, list[dict[str, Any]]]:
@@ -897,9 +854,7 @@ class TestConnect:
         first_chunk = {
             'id': 'chatcmpl-err',
             'model': 'large-2026',
-            'choices': [
-                {'index': 0, 'delta': {'content': 'Hi'}, 'finish_reason': None}
-            ],
+            'choices': [{'index': 0, 'delta': {'content': 'Hi'}, 'finish_reason': None}],
         }
         error_chunk = {'error': {'message': 'Overloaded.'}}
         frames = [

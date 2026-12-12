@@ -16,7 +16,9 @@ _count = TypeAdapter(Annotated[int, Field(strict=True, ge=0)])
 _reported = TypeAdapter(dict[str, Any])
 
 
-# ── Measured Usage ──
+# --------------------------------------------------------------------------------------------------
+# Measured Usage
+# --------------------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -83,7 +85,9 @@ def combined_usage(responses: Sequence[MeasuredUsage | None]) -> MeasuredUsage |
     )
 
 
-# ── Streaming Usage ──
+# --------------------------------------------------------------------------------------------------
+# Streaming Usage
+# --------------------------------------------------------------------------------------------------
 
 
 @dataclass
@@ -118,7 +122,9 @@ def _usage_mapping(usage: BaseModel | Mapping[str, Any] | None) -> Mapping[str, 
     return usage or {}
 
 
-# ── Recording and Parsing ──
+# --------------------------------------------------------------------------------------------------
+# Recording and Parsing
+# --------------------------------------------------------------------------------------------------
 
 
 def measure(api: Api, reported: object) -> dict[str, Any]:
@@ -138,9 +144,7 @@ def record_calls(context: AgentContext, calls: list[dict[str, Any]]) -> None:
     context.metadata = {
         **(context.metadata or {}),
         'calls': calls,
-        'cache_write_unpriced': any(
-            call.get('cache_write_unpriced', False) for call in calls
-        ),
+        'cache_write_unpriced': any(call.get('cache_write_unpriced', False) for call in calls),
     }
     measured = combined_usage([MeasuredUsage.from_details(call) for call in calls])
     if measured is not None:
@@ -165,27 +169,15 @@ def measured_usage(api: Api, reported: object) -> MeasuredUsage | None:
             case 'openai-chat-completions':
                 input_value = reported.get('prompt_tokens')
                 output_value = reported.get('completion_tokens')
-                read_value = _detail(
-                    reported, 'prompt_tokens_details', 'cached_tokens', 0
-                )
-                reasoning_value = _detail(
-                    reported, 'completion_tokens_details', 'reasoning_tokens'
-                )
-                write_value = _detail(
-                    reported, 'prompt_tokens_details', 'cache_write_tokens', 0
-                )
+                read_value = _detail(reported, 'prompt_tokens_details', 'cached_tokens', 0)
+                reasoning_value = _detail(reported, 'completion_tokens_details', 'reasoning_tokens')
+                write_value = _detail(reported, 'prompt_tokens_details', 'cache_write_tokens', 0)
             case 'openai-responses':
                 input_value = reported.get('input_tokens')
                 output_value = reported.get('output_tokens')
-                read_value = _detail(
-                    reported, 'input_tokens_details', 'cached_tokens', 0
-                )
-                reasoning_value = _detail(
-                    reported, 'output_tokens_details', 'reasoning_tokens'
-                )
-                write_value = _detail(
-                    reported, 'input_tokens_details', 'cache_write_tokens', 0
-                )
+                read_value = _detail(reported, 'input_tokens_details', 'cached_tokens', 0)
+                reasoning_value = _detail(reported, 'output_tokens_details', 'reasoning_tokens')
+                write_value = _detail(reported, 'input_tokens_details', 'cache_write_tokens', 0)
             case 'anthropic-messages':
                 input_value = reported.get('input_tokens')
                 output_value = reported.get('output_tokens')
@@ -193,9 +185,7 @@ def measured_usage(api: Api, reported: object) -> MeasuredUsage | None:
                 write_value = reported.get('cache_creation_input_tokens')
                 read_value = read_value if read_value is not None else 0
                 write_value = write_value if write_value is not None else 0
-                reasoning_value = _detail(
-                    reported, 'output_tokens_details', 'thinking_tokens'
-                )
+                reasoning_value = _detail(reported, 'output_tokens_details', 'thinking_tokens')
             case _:
                 assert_never(api)
 
@@ -203,17 +193,11 @@ def measured_usage(api: Api, reported: object) -> MeasuredUsage | None:
         reads = _count.validate_python(read_value)
         writes = _count.validate_python(write_value)
         outputs = _count.validate_python(output_value)
-        reasoning = (
-            _count.validate_python(reasoning_value)
-            if reasoning_value is not None
-            else None
-        )
+        reasoning = _count.validate_python(reasoning_value) if reasoning_value is not None else None
         if api == 'anthropic-messages':
             inputs += reads + writes
             if reported.get('cache_creation') is not None:
-                creation = _reported.validate_python(
-                    reported['cache_creation'], strict=True
-                )
+                creation = _reported.validate_python(reported['cache_creation'], strict=True)
                 ttl_counts = [
                     _count.validate_python(creation.get(key))
                     for key in (
@@ -232,14 +216,14 @@ def measured_usage(api: Api, reported: object) -> MeasuredUsage | None:
             and _count.validate_python(reported['total_tokens']) != inputs + outputs
         ):
             return None
-        return MeasuredUsage(
-            inputs, reads, writes, outputs, reasoning, cache_write_unpriced
-        )
+        return MeasuredUsage(inputs, reads, writes, outputs, reasoning, cache_write_unpriced)
     except ValidationError:
         return None
 
 
-# ── Attempt Record ──
+# --------------------------------------------------------------------------------------------------
+# Attempt Record
+# --------------------------------------------------------------------------------------------------
 
 
 class Attempt(BaseModel):
@@ -256,9 +240,7 @@ class Attempt(BaseModel):
     """`None` for a response without valid usage."""
 
 
-def _detail(
-    reported: Mapping[str, Any], group: str, name: str, default: int | None = None
-) -> Any:
+def _detail(reported: Mapping[str, Any], group: str, name: str, default: int | None = None) -> Any:
     details = reported.get(group)
     if details is None:
         return default

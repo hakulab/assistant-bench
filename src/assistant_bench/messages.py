@@ -54,9 +54,7 @@ def error_lines(error: ValidationError, prefix: str, *, skip: int = 0) -> str:
     return '\n'.join(lines)
 
 
-def validated_toml[T](
-    adapter: TypeAdapter[T], text: str, prefix: str, *, skip: int = 0
-) -> T:
+def validated_toml[T](adapter: TypeAdapter[T], text: str, prefix: str, *, skip: int = 0) -> T:
     """Parse and validate a TOML document, wording its errors with `error_lines`.
 
     Raises

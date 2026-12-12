@@ -8,7 +8,9 @@ class Base(DeclarativeBase):
     """Metadata-only base for Core queries whose subclasses are never instantiated."""
 
 
-# ── Vote Store ──
+# --------------------------------------------------------------------------------------------------
+# Vote Store
+# --------------------------------------------------------------------------------------------------
 
 
 class Publications(Base):
@@ -138,7 +140,9 @@ class BatchPairs(Base):
     position: Mapped[int] = mapped_column(Integer)
 
 
-# ── Private State ──
+# --------------------------------------------------------------------------------------------------
+# Private State
+# --------------------------------------------------------------------------------------------------
 
 
 class SourceHeads(Base):

@@ -99,28 +99,20 @@ class ResponseResult:
             'completed',
             'incomplete',
         ):
-            raise NativeCompletionError(
-                'The Responses API did not return a finished response.'
-            )
+            raise NativeCompletionError('The Responses API did not return a finished response.')
         finish = self.finish_reason
         if finish == 'unexpected_content':
-            raise NativeCompletionError(
-                'The Responses API returned an unexpected function call.'
-            )
+            raise NativeCompletionError('The Responses API returned an unexpected function call.')
         if complete:
             if finish == 'length':
                 raise NativeLengthExceededError(
                     'The Responses API exhausted its completion allowance.', self
                 )
             if finish != 'stop':
-                raise NativeCompletionError(
-                    'The Responses API did not return a complete answer.'
-                )
+                raise NativeCompletionError('The Responses API did not return a complete answer.')
 
 
-def response_input(
-    history: Sequence[Mapping[str, Any]], prompt: str
-) -> ResponseInputParam:
+def response_input(history: Sequence[Mapping[str, Any]], prompt: str) -> ResponseInputParam:
     items: list[dict[str, Any]] = []
     for message in history:
         if ITEMS_KEY in message:

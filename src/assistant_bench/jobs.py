@@ -72,7 +72,9 @@ HARBOR_ENV = {
 }
 
 
-# ── Systems ──
+# --------------------------------------------------------------------------------------------------
+# Systems
+# --------------------------------------------------------------------------------------------------
 
 
 def drifted_systems(
@@ -110,7 +112,9 @@ def drifted_systems(
     )
 
 
-# ── Jobs ──
+# --------------------------------------------------------------------------------------------------
+# Jobs
+# --------------------------------------------------------------------------------------------------
 
 
 def _agent_config(system: System) -> trial_config.AgentConfig:
@@ -379,18 +383,13 @@ def materialize_sources(
         views[result.id] = _SourceView(job, result, config, view_dir)
         jobs.setdefault(result.config.trials_dir, []).append(view_dir)
 
-    paths = {
-        trial_id: view.directory / view.result.trial_name
-        for trial_id, view in views.items()
-    }
+    paths = {trial_id: view.directory / view.result.trial_name for trial_id, view in views.items()}
     for view in views.values():
         _relocate_source(view, tasks[view.result.task_name], paths, jobs)
     return [job_source(view.directory) for view in views.values()]
 
 
-def _align_source_route(
-    path: Path, agents: Mapping[str, trial_config.AgentConfig]
-) -> None:
+def _align_source_route(path: Path, agents: Mapping[str, trial_config.AgentConfig]) -> None:
     lock = TrialLock.model_validate_json(path.read_bytes())
     system = lock.agent.kwargs.get('system')
     if not isinstance(system, str) or (agent := agents.get(system)) is None:
@@ -418,9 +417,7 @@ def _relocate_source(
         if source is not None:
             if source.trial_id is None or source.trial_id not in trials:
                 raise InputError('A regraded trial has no registered source artifact.')
-            source = source.model_copy(
-                update={'type': 'local', 'path': trials[source.trial_id]}
-            )
+            source = source.model_copy(update={'type': 'local', 'path': trials[source.trial_id]})
         return config.model_copy(
             update={
                 'task': config.task.model_copy(update={'path': task}),
@@ -511,15 +508,11 @@ async def diff_job(
         local_sources: list[tuple[SourceJobConfig, Path]] = []
         for source in config.source_jobs:
             if source.type != 'local' or source.path is None:
-                raise InputError(
-                    'Cloud execution sources must be materialized local jobs.'
-                )
+                raise InputError('Cloud execution sources must be materialized local jobs.')
             local_sources.append((source, source.path))
         sources = load_source_trials(local_sources)
     elif config.is_diff:
-        _, sources = await resolve_diff_sources(
-            config.source_jobs, jobs_dir=config.jobs_dir
-        )
+        _, sources = await resolve_diff_sources(config.source_jobs, jobs_dir=config.jobs_dir)
     else:
         sources = []
     return plan, compare_job_trials(plan, sources)
@@ -574,16 +567,12 @@ def run_job(
     """
     harbor = Path(sys.executable).with_name('harbor')
     installed_harnesses: dict[str, str] = {
-        harness.import_path: name
-        for name, harness in HARNESSES.items()
-        if harness.installed
+        harness.import_path: name for name, harness in HARNESSES.items() if harness.installed
     }
     installed: set[tuple[str, str]] = set()
     for agent in config.agents:
         if agent.import_path in installed_harnesses:
-            installed.add(
-                (installed_harnesses[agent.import_path], agent.kwargs['version'])
-            )
+            installed.add((installed_harnesses[agent.import_path], agent.kwargs['version']))
     if installed:
         asyncio.run(check_local_context())
         architecture = subprocess.check_output(
@@ -591,9 +580,7 @@ def run_job(
         ).strip()
         for harness, version in installed:
             artifact(harness, version, architecture)
-    with tempfile.NamedTemporaryFile(
-        'w', suffix='.json', delete_on_close=False
-    ) as file:
+    with tempfile.NamedTemporaryFile('w', suffix='.json', delete_on_close=False) as file:
         file.write(config.model_dump_json())
         file.close()
         command: list[str | Path] = [harbor, 'run', '--config', file.name, '--yes']

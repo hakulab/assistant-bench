@@ -78,9 +78,7 @@ class TestConnect:
 
         def handle(request: httpx2.Request) -> httpx2.Response:
             requests.append(request)
-            return httpx2.Response(
-                200, json={'success': True, 'result': [{'success': True}]}
-            )
+            return httpx2.Response(200, json={'success': True, 'result': [{'success': True}]})
 
         client = httpx2.Client
 
@@ -95,16 +93,12 @@ class TestConnect:
         (request,) = requests
         assert request.headers['Authorization'] == f'Bearer {expected}'
         identifier = PRIVATE_DATABASE if target == 'private' else DATABASE
-        assert request.url.path == (
-            f'/client/v4/accounts/{ACCOUNT}/d1/database/{identifier}/query'
-        )
+        assert request.url.path == (f'/client/v4/accounts/{ACCOUNT}/d1/database/{identifier}/query')
         assert os.environ['CLOUDFLARE_API_TOKEN'] == 'ambient-token'
         assert os.environ['D1_UNRELATED_SETTING'] == 'from-process'
         assert 'D1_ABSENT_SETTING' not in os.environ
 
-    def test_names_the_create_command_for_a_target_without_an_id(
-        self, config: Path
-    ) -> None:
+    def test_names_the_create_command_for_a_target_without_an_id(self, config: Path) -> None:
         with pytest.raises(InputError) as raised, d1.connect('production'):
             pass
 
@@ -147,8 +141,7 @@ class TestConnect:
             pass
 
         assert str(raised.value) == (
-            f'`{variable}` names `{token}`, which cannot be read: '
-            'No such file or directory.'
+            f'`{variable}` names `{token}`, which cannot be read: No such file or directory.'
         )
 
     @pytest.mark.parametrize(
@@ -191,9 +184,7 @@ class TestConnect:
         with pytest.raises(InputError) as raised, d1.connect('staging'):
             pass
 
-        assert str(raised.value) == (
-            f'`{variable}` names `{token}`, which needs {expected}.'
-        )
+        assert str(raised.value) == (f'`{variable}` names `{token}`, which needs {expected}.')
 
     @pytest.mark.parametrize('variable', [d1.TOKEN_FILE_VAR, d1.ENV_FILE_VAR])
     @pytest.mark.parametrize(
@@ -210,11 +201,7 @@ class TestConnect:
         separator: str,
     ) -> None:
         token = f'synthetic-secret{separator}second'
-        content = (
-            f'CLOUDFLARE_API_TOKEN="{token}"\n'
-            if variable == d1.ENV_FILE_VAR
-            else token
-        )
+        content = f'CLOUDFLARE_API_TOKEN="{token}"\n' if variable == d1.ENV_FILE_VAR else token
         path = tmp_path / 'd1-token'
         path.write_text(content)
         monkeypatch.setenv(variable, str(path))

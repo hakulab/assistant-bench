@@ -14,9 +14,7 @@ class TestKnownNames:
         [('check',), ('run',), ('collect',), ('close',), ('arena', 'prepare')],
         ids=['check', 'run', 'collect', 'close', 'arena-prepare'],
     )
-    def test_rejects_a_missing_family_and_names_the_choices(
-        self, command: tuple[str, ...]
-    ) -> None:
+    def test_rejects_a_missing_family_and_names_the_choices(self, command: tuple[str, ...]) -> None:
         choices = ', '.join(f'`{name}`' for name in family_names())
 
         result = runner.invoke(app, [*command, 'nope'], env={'COLUMNS': '200'})

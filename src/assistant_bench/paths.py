@@ -22,9 +22,7 @@ def data_dir() -> Path:
     return Path(base) / 'assistant-bench'
 
 
-def write_atomically(
-    path: Path, content: str | bytes, *, mode: int | None = None
-) -> None:
+def write_atomically(path: Path, content: str | bytes, *, mode: int | None = None) -> None:
     """Replace `path` with `content`, creating its directory if needed.
 
     A reader sees the old file or the new one whole, and an interrupted write

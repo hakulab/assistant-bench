@@ -27,9 +27,7 @@ def shared_tree(root: Path) -> tuple[Path, list[Path]]:
                 for relative in SHARED_FILES
             },
             **{
-                f'families/coding-repo/tasks/{task.name}/task.toml': (
-                    f'name = "{task.name}"\n'
-                )
+                f'families/coding-repo/tasks/{task.name}/task.toml': (f'name = "{task.name}"\n')
                 for task in tasks
             },
         },
@@ -61,15 +59,12 @@ class TestSharedFiles:
 
         assert files == sorted(
             Path(relative)
-            for relative in {*SHARED_FILES, 'tests/nested/helper.py'}
-            - {'solution/solve.sh'}
+            for relative in {*SHARED_FILES, 'tests/nested/helper.py'} - {'solution/solve.sh'}
         )
 
 
 class TestSync:
-    def test_writes_each_missing_or_stale_copy_and_is_idempotent(
-        self, tmp_path: Path
-    ) -> None:
+    def test_writes_each_missing_or_stale_copy_and_is_idempotent(self, tmp_path: Path) -> None:
         coding, tasks = shared_tree(tmp_path)
         current = tasks[0] / SHARED_FILES[0]
         current.parent.mkdir()
@@ -99,9 +94,7 @@ class TestSync:
 
         assert task_assets.sync(tmp_path) == ([], [])
 
-    def test_removes_the_copies_of_a_file_removed_from_shared(
-        self, tmp_path: Path
-    ) -> None:
+    def test_removes_the_copies_of_a_file_removed_from_shared(self, tmp_path: Path) -> None:
         coding, tasks = shared_tree(tmp_path)
         task_assets.sync(tmp_path)
         (coding / 'shared' / 'tests' / 'verify.py').unlink()
@@ -136,13 +129,11 @@ class TestMain:
 
         assert capsys.readouterr().out.splitlines() == [
             *(
-                'Updated shared file '
-                f'`{(task / "tests/test.sh").relative_to(tmp_path)}`.'
+                f'Updated shared file `{(task / "tests/test.sh").relative_to(tmp_path)}`.'
                 for task in tasks
             ),
             *(
-                'Removed stale shared file '
-                f'`{(task / "tests/verify.py").relative_to(tmp_path)}`.'
+                f'Removed stale shared file `{(task / "tests/verify.py").relative_to(tmp_path)}`.'
                 for task in tasks
             ),
         ]

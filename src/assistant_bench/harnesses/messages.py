@@ -48,9 +48,7 @@ class MessageResult:
     @property
     def text(self) -> str:
         return (
-            ''.join(
-                block.text for block in self.message.content if block.type == 'text'
-            )
+            ''.join(block.text for block in self.message.content if block.type == 'text')
             if self.message
             else ''
         )
@@ -58,10 +56,7 @@ class MessageResult:
     @property
     def items(self) -> list[dict[str, Any]]:
         return (
-            [
-                block.model_dump(mode='json', exclude_unset=True)
-                for block in self.message.content
-            ]
+            [block.model_dump(mode='json', exclude_unset=True) for block in self.message.content]
             if self.message
             else []
         )
@@ -72,8 +67,7 @@ class MessageResult:
         if not self.complete or message is None:
             return None
         if any(
-            block.type not in ('text', 'thinking', 'redacted_thinking')
-            for block in message.content
+            block.type not in ('text', 'thinking', 'redacted_thinking') for block in message.content
         ):
             return 'unexpected_content'
         stop = message.stop_reason
@@ -116,9 +110,7 @@ class MessageResult:
                     'The Messages API exhausted its completion allowance.', self
                 )
             if finish != 'stop':
-                raise NativeCompletionError(
-                    'The Messages API did not return a complete answer.'
-                )
+                raise NativeCompletionError('The Messages API did not return a complete answer.')
 
 
 async def request_messages(
@@ -143,9 +135,7 @@ async def request_messages(
                 system=system if system is not None else omit,
                 max_tokens=max_tokens,
                 thinking={'type': 'adaptive'},
-                output_config=_effort.validate_python({'effort': effort})
-                if effort
-                else omit,
+                output_config=_effort.validate_python({'effort': effort}) if effort else omit,
             ) as stream,
             confirm_event_stream('anthropic-messages', stream.response) as tracker,
         ):
@@ -185,9 +175,7 @@ async def request_messages(
             artifact.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
 
 
-def message_input(
-    history: Sequence[Mapping[str, Any]], prompt: str
-) -> list[MessageParam]:
+def message_input(history: Sequence[Mapping[str, Any]], prompt: str) -> list[MessageParam]:
     return _input.validate_python(
         [
             {'role': item['role'], 'content': item.get(ITEMS_KEY, item['content'])}
@@ -225,14 +213,10 @@ class MessagesLLM(NativeLLM):
         except BadRequestError as error:
             body = error.body
             raw_detail = (
-                cast(Mapping[str, object], body).get('error')
-                if isinstance(body, Mapping)
-                else None
+                cast(Mapping[str, object], body).get('error') if isinstance(body, Mapping) else None
             )
             detail: Mapping[str, object] = (
-                cast(Mapping[str, object], raw_detail)
-                if isinstance(raw_detail, Mapping)
-                else {}
+                cast(Mapping[str, object], raw_detail) if isinstance(raw_detail, Mapping) else {}
             )
             if (
                 detail.get('type') == 'invalid_request_error'

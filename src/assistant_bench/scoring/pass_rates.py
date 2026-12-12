@@ -18,11 +18,7 @@ def clopper_pearson(rate: float, tasks: int) -> tuple[float, float]:
     alpha = 1 - CONFIDENCE
     passes = rate * tasks
     lower = stats.beta.ppf(alpha / 2, passes, tasks - passes + 1) if passes else 0.0
-    upper = (
-        stats.beta.ppf(1 - alpha / 2, passes + 1, tasks - passes)
-        if passes < tasks
-        else 1.0
-    )
+    upper = stats.beta.ppf(1 - alpha / 2, passes + 1, tasks - passes) if passes < tasks else 1.0
     return float(lower), float(upper)
 
 

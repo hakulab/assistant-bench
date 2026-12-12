@@ -29,9 +29,7 @@ from support import (
 
 
 class TestInstalled:
-    @pytest.mark.parametrize(
-        'agent_type', [ClaudeCode, Codex], ids=['claude-code', 'codex']
-    )
+    @pytest.mark.parametrize('agent_type', [ClaudeCode, Codex], ids=['claude-code', 'codex'])
     def test_refuses_nonlocal_context_before_installation(
         self,
         logs_dir: Path,
@@ -51,9 +49,7 @@ class TestInstalled:
             'assistant_bench.harnesses.installed.check_local_context',
             AsyncMock(side_effect=ValueError('context refused')),
         )
-        monkeypatch.setattr(
-            'assistant_bench.harnesses.installed.cache.artifact', download
-        )
+        monkeypatch.setattr('assistant_bench.harnesses.installed.cache.artifact', download)
 
         with pytest.raises(ValueError, match='context refused'):
             asyncio.run(agent.install(environment))
@@ -96,11 +92,7 @@ class TestInstalled:
             version='1.2.3',
         )
         payload = message() if harness == 'claude-code' else response()
-        stream = (
-            message_stream(payload)
-            if harness == 'claude-code'
-            else response_stream(payload)
-        )
+        stream = message_stream(payload) if harness == 'claude-code' else response_stream(payload)
         endpoint.streams = [stream, stream]
         agent = agent_type(
             logs_dir=logs_dir,
@@ -137,9 +129,7 @@ class TestInstalled:
             if cancelled:
                 raise asyncio.CancelledError
 
-        def populate(
-            self: HarborClaudeCode | HarborCodex, context: AgentContext
-        ) -> None:
+        def populate(self: HarborClaudeCode | HarborCodex, context: AgentContext) -> None:
             context.n_input_tokens = 999
             context.cost_usd = 999
 
@@ -162,9 +152,7 @@ class TestInstalled:
         assert context.n_input_tokens == (260 if harness == 'claude-code' else 240)
         assert context.n_output_tokens == 80
         assert context.metadata is not None
-        assert context.metadata['cache_write_tokens'] == (
-            20 if harness == 'claude-code' else 0
-        )
+        assert context.metadata['cache_write_tokens'] == (20 if harness == 'claude-code' else 0)
         assert context.metadata['binary_sha256'] == 'binary-digest'
         attempt = recorder.attempt()
         assert attempt is not None
@@ -174,13 +162,10 @@ class TestInstalled:
         assert len(attempt.responses) == 2
         environment.download_dir.assert_awaited_once()
         assert all(
-            request.headers['authorization'] == 'Bearer test-key'
-            for request in endpoint.requests
+            request.headers['authorization'] == 'Bearer test-key' for request in endpoint.requests
         )
 
-    @pytest.mark.parametrize(
-        'agent_type', [ClaudeCode, Codex], ids=['claude-code', 'codex']
-    )
+    @pytest.mark.parametrize('agent_type', [ClaudeCode, Codex], ids=['claude-code', 'codex'])
     def test_options_explicitly_disable_every_environment_fallback(
         self, agent_type: type[ClaudeCode] | type[Codex]
     ) -> None:
@@ -207,9 +192,7 @@ class TestInstalled:
         assert fallbacks <= configured.keys()
         assert options.version == '1.2.3'
 
-    @pytest.mark.parametrize(
-        'agent_type', [ClaudeCode, Codex], ids=['claude-code', 'codex']
-    )
+    @pytest.mark.parametrize('agent_type', [ClaudeCode, Codex], ids=['claude-code', 'codex'])
     def test_defaults_binary_digest_and_resolves_claude_output_limit_env(
         self, logs_dir: Path, agent_type: type[ClaudeCode] | type[Codex]
     ) -> None:
@@ -226,9 +209,7 @@ class TestInstalled:
 
         assert agent.binary_sha256 is None
         if claude:
-            assert agent.resolve_env_vars() == {
-                'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '16384'
-            }
+            assert agent.resolve_env_vars() == {'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '16384'}
 
 
 class TestDiscardSessionKeys:
@@ -260,8 +241,7 @@ class TestDiscardSessionKeys:
             f'38.{digest}.key.tmp.unknown': {'peerToken': peers[0]},
         }
         preserved = {
-            f'sessions/sessions/{name}': json.dumps(value)
-            for name, value in unknown.items()
+            f'sessions/sessions/{name}': json.dumps(value) for name, value in unknown.items()
         } | {
             f'sessions/sessions/39.{digest}.key': '{not-json',
             f'sessions/sessions/40.{digest}.key/readme.txt': 'A directory, kept.\n',
@@ -279,13 +259,8 @@ class TestDiscardSessionKeys:
         with accounted_trial(private_state) as recorder:
             discard_session_keys(logs_dir, recorder)
 
-        assert all(
-            not (logs_dir / 'sessions' / 'sessions' / name).exists()
-            for name in credentials
-        )
-        assert all(
-            (logs_dir / path).read_text() == value for path, value in preserved.items()
-        )
+        assert all(not (logs_dir / 'sessions' / 'sessions' / name).exists() for name in credentials)
+        assert all((logs_dir / path).read_text() == value for path, value in preserved.items())
         remembered = all(peer in recorder.secrets() for peer in peers)
         assert remembered
         with pytest.raises(InputError, match='known credential'):
@@ -325,9 +300,7 @@ class TestDiscardSessionKeys:
                 (logs / 'sessions').symlink_to(external, target_is_directory=True)
             case 'runtime':
                 (logs / 'sessions').mkdir()
-                (logs / 'sessions' / 'sessions').symlink_to(
-                    external, target_is_directory=True
-                )
+                (logs / 'sessions' / 'sessions').symlink_to(external, target_is_directory=True)
             case 'key':
                 directory = logs / 'sessions' / 'sessions'
                 directory.mkdir(parents=True)

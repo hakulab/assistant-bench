@@ -19,7 +19,7 @@
 ## Modules
 
 - Import same-named Harbor models through their modules so each name identifies its schema.
-- Separate module groups with `# ── Section Name ──` banners using U+2500.
+- When cohesive declaration groups need navigation, write a short title comment between two ASCII hyphen rules ending at column 100 with matching indentation and `#` prefix. Keep module purpose in the docstring.
 
 ## Dependencies
 

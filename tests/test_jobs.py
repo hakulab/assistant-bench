@@ -99,13 +99,9 @@ class TestDriftedSystems:
 
         assert drifted == expected
 
-    def test_checks_the_recorded_spec_for_each_retained_trial(
-        self, data_dir: Path
-    ) -> None:
+    def test_checks_the_recorded_spec_for_each_retained_trial(self, data_dir: Path) -> None:
         system = make_system(name='gpt-6-astra-high', effort='high')
-        changed_spec = generation_spec(
-            make_system(name='gpt-6-astra-high', max_output_tokens=128)
-        )
+        changed_spec = generation_spec(make_system(name='gpt-6-astra-high', max_output_tokens=128))
         source = data_dir / 'jobs' / 'f' / 'job-1'
         for trial, spec in [
             ('matching', generation_spec(system)),
@@ -129,9 +125,7 @@ class TestDriftedSystems:
             (system.name, pool_digest(changed_spec), fingerprint(system))
         ]
 
-    def test_returns_each_system_once_per_recorded_fingerprint(
-        self, data_dir: Path
-    ) -> None:
+    def test_returns_each_system_once_per_recorded_fingerprint(self, data_dir: Path) -> None:
         large = make_system()
         small = make_system(name='acme-small', route='acme/small')
         for trial, system in (
@@ -202,8 +196,7 @@ class TestJob:
         job = jobs.job(VOTES, [large, small], [task], root=data_dir, sources=[])
 
         assert [
-            (agent.import_path, agent.model_name, agent.concurrency_group)
-            for agent in job.agents
+            (agent.import_path, agent.model_name, agent.concurrency_group) for agent in job.agents
         ] == [
             ('assistant_bench.harnesses.generate:Generate', 'acme/large', 'acme/large'),
             ('assistant_bench.harnesses.generate:Generate', 'acme/small', 'acme/small'),
@@ -254,9 +247,7 @@ class TestJob:
         }
         assert job.n_concurrent_trials == jobs.N_CONCURRENT_CONTAINERS
         assert not job.verifier.disable
-        assert job.environment == trial_config.EnvironmentConfig(
-            type=EnvironmentType.DOCKER
-        )
+        assert job.environment == trial_config.EnvironmentConfig(type=EnvironmentType.DOCKER)
         assert job.jobs_dir == data_dir / 'jobs' / 'f'
         assert [t.path for t in job.tasks] == [task]
 
@@ -273,15 +264,13 @@ class TestJob:
         first = finish_job(old)
         monkeypatch.setattr('assistant_bench.tasks.AGENT_TIMEOUT_SEC', 3600.0)
 
-        current = jobs.job(
-            family, systems, [task], root=data_dir, sources=[jobs.job_source(first)]
-        )
+        current = jobs.job(family, systems, [task], root=data_dir, sources=[jobs.job_source(first)])
 
         assert Task(task).config.agent.timeout_sec == 120.0
         assert current.agents == old.agents
-        assert [
-            (task_name, action) for task_name, _, action in planned_actions(current)
-        ] == [('f/echo', DiffAction.REUSE)]
+        assert [(task_name, action) for task_name, _, action in planned_actions(current)] == [
+            ('f/echo', DiffAction.REUSE)
+        ]
 
     def test_lists_only_the_trial_proxy_in_a_mixed_harness_job(
         self,
@@ -304,26 +293,17 @@ class TestJob:
             'assistant_bench.harnesses.terminus:Terminus',
         ]
         assert config.agents[0].model_name == 'openai/acme/large'
-        assert (
-            config.environment.import_path
-            == 'assistant_bench.harnesses.docker:InstalledDocker'
-        )
+        assert config.environment.import_path == 'assistant_bench.harnesses.docker:InstalledDocker'
         assert config.environment.extra_docker_compose == [HOST_OVERLAY]
         assert config.agents[0].extra_allowed_hosts == ['host.docker.internal']
         assert config.agents[1].extra_allowed_hosts == []
         assert system.harness == 'codex'
-        assert all(
-            value not in config.model_dump_json() for value in credentials.values()
-        )
+        assert all(value not in config.model_dump_json() for value in credentials.values())
 
-    def test_uses_docker_environment_when_a_job_has_no_systems(
-        self, tmp_path: Path
-    ) -> None:
+    def test_uses_docker_environment_when_a_job_has_no_systems(self, tmp_path: Path) -> None:
         config = jobs.job(VOTES, [], [], root=tmp_path, sources=[])
 
-        assert config.environment == trial_config.EnvironmentConfig(
-            type=EnvironmentType.DOCKER
-        )
+        assert config.environment == trial_config.EnvironmentConfig(type=EnvironmentType.DOCKER)
 
     def test_harbor_reuses_and_regrades_the_original_installed_agent_trials(
         self, families_dir: Path, data_dir: Path
@@ -341,12 +321,8 @@ class TestJob:
                 'version': '0.167.0',
             }
         )
-        archived = finish_job(
-            jobs.job(family, [previous], tasks, root=data_dir, sources=[])
-        )
-        files = {
-            path: path.read_bytes() for path in archived.rglob('*') if path.is_file()
-        }
+        archived = finish_job(jobs.job(family, [previous], tasks, root=data_dir, sources=[]))
+        files = {path: path.read_bytes() for path in archived.rglob('*') if path.is_file()}
         break_setting(tasks[1], ('task', 'version'), '1.1.0')
         selected = [
             system
@@ -357,15 +333,11 @@ class TestJob:
         sources = [jobs.job_source(archived)]
         current = jobs.job(family, selected, tasks, root=data_dir, sources=sources)
 
-        assert {
-            task_name: action for task_name, _, action in planned_actions(current)
-        } == {
+        assert {task_name: action for task_name, _, action in planned_actions(current)} == {
             'f/keep': DiffAction.REUSE,
             'f/regrade': DiffAction.REGRADE,
         }
-        assert {
-            path: path.read_bytes() for path in archived.rglob('*') if path.is_file()
-        } == files
+        assert {path: path.read_bytes() for path in archived.rglob('*') if path.is_file()} == files
 
     def test_diffs_against_the_earlier_jobs_of_the_family(self, data_dir: Path) -> None:
         jobs_dir = data_dir / 'jobs' / 'f'
@@ -407,9 +379,7 @@ class TestJob:
 
 
 class TestCheckJob:
-    def test_checks_each_task_once_independently_of_benchmark_samples(
-        self, data_dir: Path
-    ) -> None:
+    def test_checks_each_task_once_independently_of_benchmark_samples(self, data_dir: Path) -> None:
         earlier = data_dir / 'checks' / 'smoke' / 'job-1'
         earlier.mkdir(parents=True)
         (earlier / 'result.json').touch()
@@ -426,9 +396,7 @@ class TestCheckJob:
         assert job.n_concurrent_trials == jobs.N_CONCURRENT_CONTAINERS
         assert [t.path for t in job.tasks] == [task]
         assert not job.verifier.disable
-        assert job.environment == trial_config.EnvironmentConfig(
-            type=EnvironmentType.DOCKER
-        )
+        assert job.environment == trial_config.EnvironmentConfig(type=EnvironmentType.DOCKER)
         assert job.source_jobs == []
         assert job.jobs_dir == data_dir / 'checks' / 'smoke'
 
@@ -468,9 +436,7 @@ class TestMaterializeSources:
             )
             for result_path in sorted(directory.glob('*/result.json')):
                 result = TrialResult.model_validate_json(result_path.read_bytes())
-                (result_path.parent / 'config.json').write_text(
-                    result.config.model_dump_json()
-                )
+                (result_path.parent / 'config.json').write_text(result.config.model_dump_json())
                 archives.append(
                     MaterializedTrial(
                         directory,
@@ -540,8 +506,7 @@ class TestMaterializeSources:
             )
 
             assert Counter(
-                (task_name, action)
-                for task_name, _, action in planned_actions(current, sources)
+                (task_name, action) for task_name, _, action in planned_actions(current, sources)
             ) == {
                 ('f/again', DiffAction.REUSE): 2,
                 ('f/echo', expected): 2,
@@ -580,9 +545,7 @@ class TestPendingTrials:
         tasks = [case_task(family, task_id) for task_id in ('again', 'echo')]
         first = finish_job(jobs.job(family, systems, tasks, root=data_dir, sources=[]))
         break_setting(tasks[1], ('task', 'version'), '1.1.0')
-        job = jobs.job(
-            family, systems, tasks, root=data_dir, sources=[jobs.job_source(first)]
-        )
+        job = jobs.job(family, systems, tasks, root=data_dir, sources=[jobs.job_source(first)])
         assert [action for _, _, action in planned_actions(job)] == [
             DiffAction.REUSE,
             DiffAction.REGRADE,
@@ -602,9 +565,7 @@ class TestPendingTrials:
 
 class TestRunJob:
     @staticmethod
-    def stub_harbor(
-        directory: Path, monkeypatch: pytest.MonkeyPatch, exit_code: int
-    ) -> Path:
+    def stub_harbor(directory: Path, monkeypatch: pytest.MonkeyPatch, exit_code: int) -> Path:
         """Install a recording Harbor CLI beside the fake interpreter."""
         harbor = directory / 'harbor'
         shutil.copyfile(FIXTURES / 'recording-harbor.sh', harbor)
@@ -701,9 +662,7 @@ class TestRunJob:
         run = Mock(wraps=subprocess.run)
         monkeypatch.setattr(subprocess, 'run', run)
 
-        with (
-            pytest.raises(subprocess.CalledProcessError) if exit_code else nullcontext()
-        ):
+        with pytest.raises(subprocess.CalledProcessError) if exit_code else nullcontext():
             jobs.run_job(job, log=log)
 
         terminal = capfd.readouterr()
@@ -728,9 +687,7 @@ class TestRunJob:
         real_open = os.open
         opened: list[tuple[Path, int, int]] = []
 
-        def record_open(
-            path: str | bytes | os.PathLike[str], flags: int, mode: int = 0o777
-        ) -> int:
+        def record_open(path: str | bytes | os.PathLike[str], flags: int, mode: int = 0o777) -> int:
             opened.append((Path(os.fsdecode(path)), flags, mode))
             return real_open(path, flags, mode)
 

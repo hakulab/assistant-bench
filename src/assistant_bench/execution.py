@@ -56,7 +56,9 @@ _EXECUTION_ENV_VARS = (
 )
 
 
-# ── Execution ──
+# --------------------------------------------------------------------------------------------------
+# Execution
+# --------------------------------------------------------------------------------------------------
 
 
 class ExecutionInput(BaseModel):
@@ -120,14 +122,16 @@ def execute(
             if failure is None:
                 raise
             failure.add_note(f'Artifact publication also failed: {error}')
-    if not context.state.complete_run(
+    if not context.state.complete_run(run.id) and not context.state.pending_claims_authorized(
         run.id
-    ) and not context.state.pending_claims_authorized(run.id):
+    ):
         raise InputError('The execution has unsettled work and cannot complete.')
     return run
 
 
-# ── Harbor Plugin ──
+# --------------------------------------------------------------------------------------------------
+# Harbor Plugin
+# --------------------------------------------------------------------------------------------------
 
 
 class ExecutionPlugin(BaseJobPlugin):
@@ -142,9 +146,7 @@ class ExecutionPlugin(BaseJobPlugin):
         )
         self._repository = ArtifactRepository(os.environ[REPOSITORY_VAR])
         self._claims: dict[str, Claim] = {}
-        self._recorders: dict[
-            UUID, tuple[TrialAccounting, Token[TrialAccounting | None]]
-        ] = {}
+        self._recorders: dict[UUID, tuple[TrialAccounting, Token[TrialAccounting | None]]] = {}
         self._regrades: set[str] = set()
         self._job_dir: Path | None = None
 
@@ -176,8 +178,7 @@ class ExecutionPlugin(BaseJobPlugin):
                     and change.source is not None
                     and source_trial.trial_id == change.source.id
                     and source_trial.path == change.source.trial_dir
-                    and target.model_copy(update={'source_trial': source_trial})
-                    == configured
+                    and target.model_copy(update={'source_trial': source_trial}) == configured
                 )
             if not matches:
                 raise InputError('Harbor changed a planned trial before admission.')
@@ -195,9 +196,7 @@ class ExecutionPlugin(BaseJobPlugin):
                     revision,
                 )
                 if not self._state.claim_attempt(claim):
-                    raise InputError(
-                        'Another execution already owns a planned paid slot.'
-                    )
+                    raise InputError('Another execution already owns a planned paid slot.')
                 self._claims[configured.trial_name] = claim
         except BaseException as error:
             _cancel_unstarted(self._state, self._input.run.id, error)
@@ -205,9 +204,7 @@ class ExecutionPlugin(BaseJobPlugin):
         job.on_trial_started(self._started)
         job.on_trial_ended(self._ended)
 
-    def _claim(
-        self, config: TrialConfig, case: str, ordinal: int, revision: int
-    ) -> Claim:
+    def _claim(self, config: TrialConfig, case: str, ordinal: int, revision: int) -> Claim:
         system = str(config.agent.kwargs['system'])
         fingerprint = str(config.agent.kwargs['fingerprint'])
         return Claim(
@@ -247,17 +244,13 @@ class ExecutionPlugin(BaseJobPlugin):
             harness = harness_for_import_path(event.config.agent.import_path)
             if harness is not None and harness.sanitize_logs is not None:
                 assert self._job_dir is not None
-                harness.sanitize_logs(
-                    self._job_dir / event.trial_name / 'agent', recorder
-                )
+                harness.sanitize_logs(self._job_dir / event.trial_name / 'agent', recorder)
             claim = self._claims[event.trial_name]
             attempt = recorder.attempt()
             if attempt is None:
                 await self._publish(event, recorder.secrets())
                 if not self._state.cancel_claim(claim.id):
-                    raise InputError(
-                        'A trial that never started could not release its claim.'
-                    )
+                    raise InputError('A trial that never started could not release its claim.')
                 return
             accounting = self._input.accounting[claim.system]
             entry = Entry(
@@ -283,9 +276,7 @@ class ExecutionPlugin(BaseJobPlugin):
         known = set(secrets)
         known.add(self._credential)
         for agent in event.config.agent.env:
-            if any(
-                word in agent.upper() for word in ('TOKEN', 'SECRET', 'PASSWORD', 'KEY')
-            ):
+            if any(word in agent.upper() for word in ('TOKEN', 'SECRET', 'PASSWORD', 'KEY')):
                 known.add(event.config.agent.env[agent])
         if key_file := os.environ.get(KEY_FILE_VAR):
             known.add(Path(key_file).read_text().strip())

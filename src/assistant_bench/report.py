@@ -61,7 +61,9 @@ SWAPPED: dict[Choice, Choice] = {
 }
 
 
-# ── Shared Schema ──
+# --------------------------------------------------------------------------------------------------
+# Shared Schema
+# --------------------------------------------------------------------------------------------------
 
 
 class _Model(BaseModel):
@@ -77,9 +79,7 @@ class PublicSystem(_Model):
     fingerprint: str | None
     """Configuration provenance, unknown when null."""
 
-    spec: GenerationSpec | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    spec: GenerationSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     """Canonical generation spec frozen for this round, when recorded."""
 
     @field_validator('display_name')
@@ -116,7 +116,9 @@ class PassRate(_Model):
     upper: Share
 
 
-# ── Votes Method ──
+# --------------------------------------------------------------------------------------------------
+# Votes Schema
+# --------------------------------------------------------------------------------------------------
 
 
 class ExpectedNetMethod(_Model):
@@ -125,9 +127,6 @@ class ExpectedNetMethod(_Model):
 
 
 NET_METHOD = ExpectedNetMethod(kind='expected_net', l2_penalty=ranking.L2_PENALTY)
-
-
-# ── Votes Schema ──
 
 
 class Standing(_Model):
@@ -231,7 +230,9 @@ class VotesResults(_Model):
         return self
 
 
-# ── Tests Schema ──
+# --------------------------------------------------------------------------------------------------
+# Tests Schema
+# --------------------------------------------------------------------------------------------------
 
 
 class TestsStanding(_Model):
@@ -255,9 +256,7 @@ class TestsStanding(_Model):
 
     @model_validator(mode='after')
     def validate_cost_gap(self) -> TestsStanding:
-        _validate_cost_gap(
-            self.cost_gap, self.mean_cost_usd, self.trials - self.errored
-        )
+        _validate_cost_gap(self.cost_gap, self.mean_cost_usd, self.trials - self.errored)
         return self
 
 
@@ -286,9 +285,7 @@ class TestsResults(_Model):
 
     @model_validator(mode='after')
     def validate_rates(self) -> TestsResults:
-        if any(
-            (row.pass_hat_k is None) != (self.samples == 1) for row in self.standings
-        ):
+        if any((row.pass_hat_k is None) != (self.samples == 1) for row in self.standings):
             raise ValueError('pass^k is present exactly when tasks run several times.')
 
         _validate_decision(self.decision, self.standings)
@@ -296,7 +293,9 @@ class TestsResults(_Model):
         return self
 
 
-# ── Checkers Schema ──
+# --------------------------------------------------------------------------------------------------
+# Checkers Schema
+# --------------------------------------------------------------------------------------------------
 
 
 class CheckersStanding(_Model):
@@ -311,9 +310,7 @@ class CheckersStanding(_Model):
 
     @model_validator(mode='after')
     def validate_cost_gap(self) -> CheckersStanding:
-        _validate_cost_gap(
-            self.cost_gap, self.mean_cost_usd, self.responses - self.errored
-        )
+        _validate_cost_gap(self.cost_gap, self.mean_cost_usd, self.responses - self.errored)
         return self
 
 
@@ -372,14 +369,15 @@ class CheckersResults(_Model):
         systems = {row.system for row in self.standings}
         _validate_categories(self.categories, systems)
         if any(row.system not in systems for row in self.rules) or any(
-            pair.bare not in systems or pair.prompted not in systems
-            for pair in self.prompt_effects
+            pair.bare not in systems or pair.prompted not in systems for pair in self.prompt_effects
         ):
             raise ValueError('Diagnostics and effects must name standing systems.')
         return self
 
 
-# ── Reports ──
+# --------------------------------------------------------------------------------------------------
+# Reports
+# --------------------------------------------------------------------------------------------------
 
 
 type Results = Annotated[
@@ -403,9 +401,7 @@ class Report(_Model):
         if any(not system.strip() for system in referenced):
             raise ValueError('System identifiers must contain text.')
         if set(self.systems) != referenced:
-            raise ValueError(
-                'Public metadata must match every referenced system exactly.'
-            )
+            raise ValueError('Public metadata must match every referenced system exactly.')
 
         names = [system.display_name for system in self.systems.values()]
         if len(set(names)) != len(names):
@@ -415,9 +411,7 @@ class Report(_Model):
             case VotesResults() as results:
                 unranked = results.unranked
                 for board in results.categories:
-                    _validate_memberships(
-                        [row.system for row in board.standings], board.unranked
-                    )
+                    _validate_memberships([row.system for row in board.standings], board.unranked)
             case TestsResults() | CheckersResults():
                 unranked = []
             case _:
@@ -432,9 +426,7 @@ def _validate_cost_gap(
     cost_gap: CostGap | None, mean_cost_usd: float | None, finished: int
 ) -> None:
     if (cost_gap is None) != (mean_cost_usd is not None or finished == 0):
-        raise ValueError(
-            'A cost gap is present exactly when finished trials lack a mean cost.'
-        )
+        raise ValueError('A cost gap is present exactly when finished trials lack a mean cost.')
 
 
 def _validate_categories(
@@ -452,11 +444,7 @@ def _validate_decision(
 ) -> None:
     systems = {row.system for row in standings}
     leader, tied = decision.leader, decision.tied
-    if (
-        leader not in systems
-        or len(set(tied)) != len(tied)
-        or not set(tied) <= systems - {leader}
-    ):
+    if leader not in systems or len(set(tied)) != len(tied) or not set(tied) <= systems - {leader}:
         raise ValueError('The decision must name standing systems once.')
 
 
@@ -537,13 +525,9 @@ def close_checkers(
     assert isinstance(family.settings, CheckersSettings)
     roster = family.settings.systems
     cases = {case.id: case for case in source_cases}
-    outputs = [
-        output for output in outputs if output.case in cases and output.system in roster
-    ]
+    outputs = [output for output in outputs if output.case in cases and output.system in roster]
     counts = Counter((output.system, output.case) for output in outputs)
-    if not cases or any(
-        counts[system, case] != 1 for system in roster for case in cases
-    ):
+    if not cases or any(counts[system, case] != 1 for system in roster for case in cases):
         raise InputError(
             'Every configured system needs exactly one response to every current '
             'case before closing.'
@@ -630,8 +614,7 @@ def close_checkers(
         decision=_pass_rate_decision(standings, shares),
         rules=diagnostics,
         prompt_effects=[
-            prompt_effect(pair.bare, pair.prompted, shares)
-            for pair in family.settings.pairs
+            prompt_effect(pair.bare, pair.prompted, shares) for pair in family.settings.pairs
         ],
     )
     return _report(
@@ -721,9 +704,7 @@ def _report(
                 f'System `{system}` changed its published fingerprint{detail}.'
             )
 
-        public[system] = PublicSystem(
-            display_name=names[system], fingerprint=digest, spec=spec
-        )
+        public[system] = PublicSystem(display_name=names[system], fingerprint=digest, spec=spec)
 
     return Report(
         family=family,
@@ -740,9 +721,7 @@ def write_report(report: Report) -> Path:
     return path
 
 
-def reported_fingerprints(
-    family: str, *, root: Path | None = None
-) -> dict[str, str | None]:
+def reported_fingerprints(family: str, *, root: Path | None = None) -> dict[str, str | None]:
     """Map each system a closed report of the family names to the fingerprint it froze.
 
     A system maps to null when no report recorded its fingerprint.
@@ -753,8 +732,7 @@ def reported_fingerprints(
         Two closed reports froze different fingerprints under one system.
     """
     return {
-        system: digest
-        for system, (digest, _) in _reported_identities(family, root=root).items()
+        system: digest for system, (digest, _) in _reported_identities(family, root=root).items()
     }
 
 
@@ -764,17 +742,14 @@ def _reported_identities(
     frozen: dict[str, tuple[str | None, GenerationSpec | None]] = {}
     for report in _closed(family, REPORTS_DIR if root is None else root):
         for system, metadata in report.systems.items():
-            digest = resolve_pool_digest(
-                spec=metadata.spec, fingerprint=metadata.fingerprint
-            )
+            digest = resolve_pool_digest(spec=metadata.spec, fingerprint=metadata.fingerprint)
             known = frozen.get(system)
             if digest is None:
                 frozen.setdefault(system, (None, None))
             elif known is not None and known[0] is not None and known[0] != digest:
                 detail = spec_diff_detail(known[1], metadata.spec)
                 raise FingerprintMismatchError(
-                    f'System `{system}` reuses an identifier across '
-                    f'fingerprints{detail}.'
+                    f'System `{system}` reuses an identifier across fingerprints{detail}.'
                 )
             else:
                 recorded_spec = (
@@ -798,14 +773,14 @@ def _closed(family: str, root: Path) -> list[Report]:
     for path in sorted((root / family).glob('*.json')):
         report = _read_report(path)
         if report.family != family or report.round != path.stem:
-            raise InputError(
-                f'Report `{path.name}` does not match its family and round path.'
-            )
+            raise InputError(f'Report `{path.name}` does not match its family and round path.')
         reports.append(report)
     return reports
 
 
-# ── Votes Inputs ──
+# --------------------------------------------------------------------------------------------------
+# Votes Inputs
+# --------------------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -861,7 +836,9 @@ class AnalysisInput:
     """Votes left out of `ordinary`, including excluded ones."""
 
 
-# ── Votes Results ──
+# --------------------------------------------------------------------------------------------------
+# Votes Results
+# --------------------------------------------------------------------------------------------------
 
 
 def votes_results(analysis: AnalysisInput) -> VotesResults:
@@ -869,9 +846,7 @@ def votes_results(analysis: AnalysisInput) -> VotesResults:
     votes = [
         replace(
             row,
-            comparison=row.comparison._replace(
-                weight=1.0, both_bad=row.choice == 'both_bad'
-            ),
+            comparison=row.comparison._replace(weight=1.0, both_bad=row.choice == 'both_bad'),
         )
         for row in analysis.ordinary
     ]
@@ -936,9 +911,7 @@ def _standing(
     defects = Counter(
         defect
         for vote in votes
-        for side, tagged in zip(
-            vote.systems, (vote.defects_a, vote.defects_b), strict=True
-        )
+        for side, tagged in zip(vote.systems, (vote.defects_a, vote.defects_b), strict=True)
         if side == system
         for defect in tagged
     )
@@ -984,9 +957,7 @@ def _head_to_head(votes: list[HumanEvidence]) -> list[HeadToHead]:
             losses=tally['b'],
             ties=tally['tie'],
             both_bad=tally['both_bad'],
-            win_rate=sum(
-                ranking.LEFT_SCORE[choice] * count for choice, count in tally.items()
-            )
+            win_rate=sum(ranking.LEFT_SCORE[choice] * count for choice, count in tally.items())
             / tally.total(),
         )
         for (system, opponent), tally in sorted(tallies.items())
@@ -1029,9 +1000,7 @@ def _categories(
         standings: list[CategoryStanding] = []
         for system, point in points.items():
             mine = [row for row in category_votes[name] if system in row.systems]
-            standings.append(
-                CategoryStanding(system=system, score=point, votes=len(mine))
-            )
+            standings.append(CategoryStanding(system=system, score=point, votes=len(mine)))
 
         vote_count = len(category_votes[name])
         boards.append(
@@ -1047,7 +1016,9 @@ def _categories(
     return boards
 
 
-# ── Tests Results ──
+# --------------------------------------------------------------------------------------------------
+# Tests Results
+# --------------------------------------------------------------------------------------------------
 
 
 def _require_every_trial(
@@ -1109,9 +1080,7 @@ def _tests_results(
                     for system, count, rate in rows
                 ],
             )
-            for category, rows in _category_pass_rates(
-                standings, shares, categories, declared
-            )
+            for category, rows in _category_pass_rates(standings, shares, categories, declared)
         ],
         decision=_pass_rate_decision(standings, shares),
     )
@@ -1198,7 +1167,9 @@ def _pass_rate(shares: Iterable[float]) -> PassRate:
     return PassRate(rate=rate, lower=lower, upper=upper)
 
 
-# ── Aggregates ──
+# --------------------------------------------------------------------------------------------------
+# Aggregates
+# --------------------------------------------------------------------------------------------------
 
 
 class _FinishedMetrics(NamedTuple):
@@ -1253,8 +1224,7 @@ def _cost_gap(finished: Sequence[Output | OutputMeasurement]) -> CostGap | None:
     if not unknown:
         return None
     if any(
-        output.input_tokens is not None and output.output_tokens is not None
-        for output in unknown
+        output.input_tokens is not None and output.output_tokens is not None for output in unknown
     ):
         return 'unpriced'
     return 'unreported'

@@ -55,9 +55,7 @@ class TestExtractHtml:
             'wrong-language',
         ],
     )
-    def test_refuses_replies_without_one_complete_html_document(
-        self, reply: str
-    ) -> None:
+    def test_refuses_replies_without_one_complete_html_document(self, reply: str) -> None:
         assert extract_html(reply) is None
 
     @pytest.mark.parametrize(
@@ -92,9 +90,7 @@ class TestExtractHtml:
             'wrong-doctype',
         ],
     )
-    def test_refuses_repeated_reordered_or_non_html_boundaries(
-        self, source: str
-    ) -> None:
+    def test_refuses_repeated_reordered_or_non_html_boundaries(self, source: str) -> None:
         assert extract_html(source) is None
 
     @pytest.mark.parametrize(
@@ -119,9 +115,7 @@ class TestExtractHtml:
         ],
     )
     @pytest.mark.parametrize('closed', [True, False], ids=['closed', 'unclosed'])
-    def test_ignores_fake_boundaries_in_html_text_states(
-        self, fake: str, closed: bool
-    ) -> None:
+    def test_ignores_fake_boundaries_in_html_text_states(self, fake: str, closed: bool) -> None:
         source = DOCUMENT.replace('</body>', fake + ('</body>' if closed else ''))
 
         assert extract_html(source) == (source if closed else None)
@@ -169,9 +163,7 @@ class TestExtractHtml:
             'noscript-navigation',
         ],
     )
-    def test_refuses_navigation_and_network_hints_after_html_parsing(
-        self, markup: str
-    ) -> None:
+    def test_refuses_navigation_and_network_hints_after_html_parsing(self, markup: str) -> None:
         source = DOCUMENT.replace('<h1>Welcome</h1>', markup)
 
         assert extract_html(source) is None
@@ -195,9 +187,7 @@ class TestExtractHtml:
 
         assert extract_html(source) == source
 
-    @pytest.mark.parametrize(
-        'element', ['animate', 'set', 'animateMotion', 'animateTransform']
-    )
+    @pytest.mark.parametrize('element', ['animate', 'set', 'animateMotion', 'animateTransform'])
     @pytest.mark.parametrize('uppercase', [False, True], ids=['canonical', 'uppercase'])
     def test_refuses_svg_declarative_mutations_of_validated_fragment_links(
         self, element: str, uppercase: bool

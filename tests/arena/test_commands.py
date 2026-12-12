@@ -47,9 +47,7 @@ def invoke(*args: str) -> Result:
 
 def collected() -> list[Output]:
     return [
-        make_trial(case, system, finish_reason='stop')
-        for case in CATEGORIES
-        for system in SYSTEMS
+        make_trial(case, system, finish_reason='stop') for case in CATEGORIES for system in SYSTEMS
     ]
 
 
@@ -196,9 +194,7 @@ def context(
         },
     )
     root = tmp_path / 'execution'
-    private = private_repository.client.source(
-        private_repository.revision, root / 'private'
-    )
+    private = private_repository.client.source(private_repository.revision, root / 'private')
     result = RunContext(
         root=root,
         public_root=public,
@@ -214,9 +210,7 @@ def context(
     return result
 
 
-def collect(
-    context: RunContext, outputs: list[Output], *, case_revision: str | None = None
-) -> str:
+def collect(context: RunContext, outputs: list[Output], *, case_revision: str | None = None) -> str:
     return write_outputs(
         'writing-f',
         outputs,
@@ -247,9 +241,7 @@ class TestKnownFamily:
         result = invoke(*args)
 
         assert result.exit_code == 2
-        assert 'No family named `writing-x`. Choose among `writing-f`.' in (
-            result.stderr
-        )
+        assert 'No family named `writing-x`. Choose among `writing-f`.' in (result.stderr)
         assert store[1] == []
 
 
@@ -270,9 +262,7 @@ class TestPrepare:
 
         assert result.exit_code == 0, result.output
         database, _ = store
-        metadata = database.execute(
-            'SELECT publication_id FROM publication_preparations'
-        ).rows
+        metadata = database.execute('SELECT publication_id FROM publication_preparations').rows
         identity = str(metadata[0]['publication_id'])
         pinned = publication.preparation(database, identity)
         assert pinned is not None and pinned.collection_id == generation
@@ -292,19 +282,15 @@ class TestPrepare:
         assert invoke('prepare', 'writing-f', 'production').exit_code == 0
         database, _ = store
         identity = str(
-            database.execute(
-                'SELECT publication_id FROM publication_preparations'
-            ).rows[0]['publication_id']
+            database.execute('SELECT publication_id FROM publication_preparations').rows[0][
+                'publication_id'
+            ]
         )
         pinned = publication.preparation(database, identity)
         published = publication.read_prepared(database, identity)
         publication.activate(database, identity, NOW)
-        identifier = record_vote(
-            database, published, NOW, actor='reader', age=timedelta(hours=1)
-        )
-        (private_repository.seed / 'unrelated.txt').write_text(
-            'A new unrelated source revision.\n'
-        )
+        identifier = record_vote(database, published, NOW, actor='reader', age=timedelta(hours=1))
+        (private_repository.seed / 'unrelated.txt').write_text('A new unrelated source revision.\n')
         revision = commit_all(private_repository.seed, 'Update unrelated source')
         git(private_repository.seed, 'push', '--quiet', 'origin', 'main')
         fresh = collect(
@@ -345,9 +331,9 @@ class TestPrepare:
         assert invoke('prepare', 'writing-f', 'production').exit_code == 0
         database, _ = store
         identity = str(
-            database.execute(
-                'SELECT publication_id FROM publication_preparations'
-            ).rows[0]['publication_id']
+            database.execute('SELECT publication_id FROM publication_preparations').rows[0][
+                'publication_id'
+            ]
         )
         pinned = publication.preparation(database, identity)
         outputs = collected()
@@ -372,10 +358,7 @@ class TestPublish:
 
         assert first.exit_code == second.exit_code == 0, first.output
         assert targets == ['private', 'staging', 'private', 'staging']
-        assert (
-            f'Published `writing-f` to `staging`: publication `{prepared}`'
-            in first.stdout
-        )
+        assert f'Published `writing-f` to `staging`: publication `{prepared}`' in first.stdout
         assert 'already active' in second.stdout
         assert database.execute('SELECT publication_id FROM active').rows == [
             {'publication_id': prepared}
@@ -426,9 +409,7 @@ class TestPublish:
         arena_store: SQLiteDatabase,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        connect_stores(
-            monkeypatch, {'private': private_store, 'production': arena_store}
-        )
+        connect_stores(monkeypatch, {'private': private_store, 'production': arena_store})
         first_private = prepare_target(private_store, family, 'private')
         publication.activate(private_store, first_private.id, NOW)
         first_production = prepare_target(private_store, family, 'production')
@@ -436,9 +417,7 @@ class TestPublish:
         second_production = prepare_target(
             private_store, family, 'production', fingerprint_prefix='new'
         )
-        second_private = prepare_target(
-            private_store, family, 'private', fingerprint_prefix='new'
-        )
+        second_private = prepare_target(private_store, family, 'private', fingerprint_prefix='new')
 
         prod_result = invoke('publish', 'production', second_production.id)
         priv_result = invoke('publish', 'private', second_private.id)
@@ -459,9 +438,7 @@ class TestPublish:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         with arena_database() as staging_store:
-            connect_stores(
-                monkeypatch, {'private': private_store, 'staging': staging_store}
-            )
+            connect_stores(monkeypatch, {'private': private_store, 'staging': staging_store})
             prior_private = prepare_target(private_store, family, 'private')
             publication.activate(private_store, prior_private.id, NOW)
             record_vote(
@@ -486,9 +463,7 @@ class TestPublish:
                 actor='tester',
                 age=timedelta(hours=1),
             )
-            incoming = prepare_target(
-                private_store, family, 'production', fingerprint_prefix='new'
-            )
+            incoming = prepare_target(private_store, family, 'production', fingerprint_prefix='new')
 
             result = invoke('publish', 'staging', incoming.id)
 
@@ -504,15 +479,11 @@ class TestPublish:
         arena_store: SQLiteDatabase,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        connect_stores(
-            monkeypatch, {'private': private_store, 'production': arena_store}
-        )
+        connect_stores(monkeypatch, {'private': private_store, 'production': arena_store})
         prior = prepare_target(private_store, family, 'private')
         publication.activate(private_store, prior.id, NOW)
         record_vote(private_store, prior, NOW, actor='reader', age=timedelta(hours=1))
-        incoming = prepare_target(
-            private_store, family, 'production', fingerprint_prefix='new'
-        )
+        incoming = prepare_target(private_store, family, 'production', fingerprint_prefix='new')
 
         result = invoke('publish', 'production', incoming.id)
 
@@ -528,23 +499,17 @@ class TestPublish:
         arena_store: SQLiteDatabase,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        connect_stores(
-            monkeypatch, {'private': private_store, 'production': arena_store}
-        )
+        connect_stores(monkeypatch, {'private': private_store, 'production': arena_store})
         prior = prepare_target(private_store, family, 'production')
         stage_and_activate(arena_store, prior, NOW)
         record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
-        incoming = prepare_target(
-            private_store, family, 'production', fingerprint_prefix='new'
-        )
+        incoming = prepare_target(private_store, family, 'production', fingerprint_prefix='new')
 
         result = invoke('publish', 'production', incoming.id)
 
         assert result.exit_code == 1
         assert 'voting evidence in `production`' in result.stderr
-        assert arena_store.execute('SELECT id FROM publications').rows == [
-            {'id': prior.id}
-        ]
+        assert arena_store.execute('SELECT id FROM publications').rows == [{'id': prior.id}]
         assert arena_store.execute('SELECT publication_id FROM active').rows == [
             {'publication_id': prior.id}
         ]
@@ -556,15 +521,11 @@ class TestPublish:
         arena_store: SQLiteDatabase,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        connect_stores(
-            monkeypatch, {'private': private_store, 'production': arena_store}
-        )
+        connect_stores(monkeypatch, {'private': private_store, 'production': arena_store})
         prior = prepare_target(private_store, family, 'production')
         stage_and_activate(arena_store, prior, NOW)
         record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
-        incoming = prepare_target(
-            private_store, family, 'private', fingerprint_prefix='new'
-        )
+        incoming = prepare_target(private_store, family, 'private', fingerprint_prefix='new')
 
         result = invoke('publish', 'private', incoming.id)
 
@@ -589,9 +550,7 @@ class TestStatus:
         assert result.stdout.startswith(
             f'Family `writing-f`: publication `{published.id}` active since '
         )
-        assert 'with 2 cases and 4 outputs. 1 counted vote from 1 voter,' in (
-            result.stdout
-        )
+        assert 'with 2 cases and 4 outputs. 1 counted vote from 1 voter,' in (result.stdout)
 
     @pytest.mark.parametrize(
         ('args', 'code', 'message'),
@@ -659,9 +618,7 @@ class TestListVotes:
             'spam\n'
         )
 
-    @pytest.mark.parametrize(
-        'args', [(), ('--ip-tag', 'unknown')], ids=['summary', 'selector']
-    )
+    @pytest.mark.parametrize('args', [(), ('--ip-tag', 'unknown')], ids=['summary', 'selector'])
     @pytest.mark.usefixtures('family')
     def test_says_when_no_vote_matches(
         self, store: tuple[SQLiteDatabase, list[str]], args: tuple[str, ...]
@@ -695,12 +652,8 @@ class TestExclude:
 
 
 class TestRestore:
-    def test_restores_the_selected_votes_and_reports_the_count(
-        self, voted: SQLiteDatabase
-    ) -> None:
-        result = invoke(
-            'restore', 'production', 'writing-f', '--vote', '1', '--vote', '2'
-        )
+    def test_restores_the_selected_votes_and_reports_the_count(self, voted: SQLiteDatabase) -> None:
+        result = invoke('restore', 'production', 'writing-f', '--vote', '1', '--vote', '2')
 
         assert result.exit_code == 0, result.output
         assert result.stdout == 'Restored 1 vote of `writing-f` in `production`.\n'

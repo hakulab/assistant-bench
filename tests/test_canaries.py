@@ -45,9 +45,7 @@ from support import (
 )
 
 
-def benchmark(
-    system: System, root: Path, *, previous: JobConfig | None = None
-) -> JobConfig:
+def benchmark(system: System, root: Path, *, previous: JobConfig | None = None) -> JobConfig:
     family = load_family('smoke-text')
     sources: list[tuple[SourceJobConfig, Path]] = []
     if previous is not None:
@@ -62,9 +60,7 @@ def benchmark(
     )
 
 
-def prepare_probe(
-    system: System, root: Path, *, source_root: Path = REPO_ROOT
-) -> canaries.Probe:
+def prepare_probe(system: System, root: Path, *, source_root: Path = REPO_ROOT) -> canaries.Probe:
     (probe,) = canaries.prepare(
         [(benchmark(system, root), {system.name: system})],
         root=root,
@@ -74,9 +70,7 @@ def prepare_probe(
 
 
 def _read_records(system: str, state: State) -> list[canaries.Record]:
-    return [
-        canaries.Record.model_validate_json(value) for value in state.records(system)
-    ]
+    return [canaries.Record.model_validate_json(value) for value in state.records(system)]
 
 
 @pytest.fixture
@@ -138,9 +132,7 @@ class TestProbe:
         def test_uses_the_actual_probe_allowance_and_dearest_input_rate(
             self, price: Price | None, expected: float | None, tmp_path: Path
         ) -> None:
-            system = make_system(
-                price=price, context_window=100_000, max_output_tokens=10_000
-            )
+            system = make_system(price=price, context_window=100_000, max_output_tokens=10_000)
             probe = prepare_probe(system, tmp_path)
 
             ceiling = probe.ceiling_usd
@@ -188,9 +180,7 @@ class TestPrepare:
         assert all(probe.config.agents[0].n_concurrent == 1 for probe in probes)
         assert [config.model_dump_json() for config in configs] == frozen
 
-    def test_probes_distinct_family_conditions_with_the_same_key(
-        self, tmp_path: Path
-    ) -> None:
+    def test_probes_distinct_family_conditions_with_the_same_key(self, tmp_path: Path) -> None:
         family = load_family('smoke-text')
         other = family.model_copy(update={'name': 'other'})
         cases = load_cases(family)[:1]
@@ -345,9 +335,7 @@ class TestPrepare:
             ('extra_instructions', ['Answer in one sentence.']),
             (
                 'user_agent',
-                UserAgentConfig.model_validate(
-                    {'name': 'nop', 'bridge': {'kind': 'acp'}}
-                ),
+                UserAgentConfig.model_validate({'name': 'nop', 'bridge': {'kind': 'acp'}}),
             ),
         ],
         ids=[
@@ -389,9 +377,7 @@ class TestPrepare:
         assert first.source_generate == second.source_generate
         assert first.protocol_digest != second.protocol_digest
 
-    def test_protocol_is_stable_across_independent_process_hash_seeds(
-        self, tmp_path: Path
-    ) -> None:
+    def test_protocol_is_stable_across_independent_process_hash_seeds(self, tmp_path: Path) -> None:
         system = make_system()
         config = benchmark(system, tmp_path)
 
@@ -581,10 +567,7 @@ class TestRun:
         assert not record.success
         assert secret not in record.model_dump_json()
         assert secret not in entry.model_dump_json()
-        assert (
-            run_context.state.baseline(probe.original.name, canaries.context_key(probe))
-            is None
-        )
+        assert run_context.state.baseline(probe.original.name, canaries.context_key(probe)) is None
         assert run_context.state.artifact_generation('canaries').artifacts == ()
         assert len(endpoint.requests) == len(host_jobs) == 1
 
@@ -592,9 +575,7 @@ class TestRun:
         self, tmp_path: Path, run_context: RunContext, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         probe = prepare_probe(make_system(), tmp_path)
-        launch = Mock(
-            side_effect=AssertionError('An unrecorded run started paid work.')
-        )
+        launch = Mock(side_effect=AssertionError('An unrecorded run started paid work.'))
         monkeypatch.setattr(jobs, 'run_job', launch)
         monkeypatch.setattr(
             run_context.state,
@@ -649,9 +630,7 @@ class TestRun:
         with pytest.raises(InputError, match='Primary execution failure.') as error:
             canaries.run([probe], run_context)
 
-        assert (
-            'Canary record also failed: Record write failed.' in error.value.__notes__
-        )
+        assert 'Canary record also failed: Record write failed.' in error.value.__notes__
 
     @pytest.mark.parametrize('failure', ['interrupt', 'harbor-error'])
     def test_keeps_a_failed_outcome_on_its_run_when_another_run_arrives(
@@ -734,8 +713,7 @@ class TestRun:
         canaries.run([prepare_probe(first, tmp_path)], run_context)
 
         assert [
-            record.response_models
-            for record in _read_records(first.name, run_context.state)
+            record.response_models for record in _read_records(first.name, run_context.state)
         ] == [
             ['first-2026'],
             ['first-2026'],
@@ -744,8 +722,7 @@ class TestRun:
         assert other.system == second.name
         assert other.response_models == ['second-2026']
         assert all(
-            record.system == first.name
-            for record in _read_records(first.name, run_context.state)
+            record.system == first.name for record in _read_records(first.name, run_context.state)
         )
         entries = read_ledger('canaries', run_context.state)
         assert [entry.system for entry in entries].count(first.name) == 2
@@ -791,17 +768,13 @@ class TestRun:
         assert host_jobs == [probe.config]
         assert record.success
         assert record.output == 'READY'
-        assert record.original_identity == SystemIdentity.model_validate(
-            original.model_dump()
-        )
+        assert record.original_identity == SystemIdentity.model_validate(original.model_dump())
         assert record.source_generate_fingerprint == fingerprint(probe.source_generate)
         assert record.actual_probe_fingerprint == fingerprint(probe.actual)
         assert record.actual_probe_identity.max_output_tokens == 2048
         assert record.usage is not None
         assert record.usage.output_tokens == 40
-        assert record.usage.reasoning_tokens == (
-            None if api == 'anthropic-messages' else 25
-        )
+        assert record.usage.reasoning_tokens == (None if api == 'anthropic-messages' else 25)
         assert _read_records(original.name, run_context.state) == [record]
         (entry,) = read_ledger('canaries', run_context.state)
         assert isinstance(entry, Entry)
@@ -852,9 +825,7 @@ class TestRun:
         elif api == 'openai-responses':
             endpoint.response = response(
                 status='incomplete' if failure == 'incomplete' else 'completed',
-                incomplete_reason='max_output_tokens'
-                if failure == 'incomplete'
-                else None,
+                incomplete_reason='max_output_tokens' if failure == 'incomplete' else None,
                 refusal='No.' if failure == 'refusal' else None,
             )
         else:
@@ -887,18 +858,12 @@ class TestRun:
 
         review_publications(run_context)
         endpoint.status = 200
-        endpoint.stream = (
-            message_stream(message('READY')) if api == 'anthropic-messages' else None
-        )
-        endpoint.response = (
-            response('READY') if api == 'openai-responses' else completion('READY')
-        )
+        endpoint.stream = message_stream(message('READY')) if api == 'anthropic-messages' else None
+        endpoint.response = response('READY') if api == 'openai-responses' else completion('READY')
         (succeeded,) = canaries.run([prepare_probe(system, tmp_path)], run_context)
 
         assert succeeded.success
-        assert [
-            record.success for record in _read_records(system.name, run_context.state)
-        ] == [
+        assert [record.success for record in _read_records(system.name, run_context.state)] == [
             False,
             True,
         ]
@@ -953,22 +918,17 @@ class TestRun:
                 canaries.run([current], run_context)
             assert model not in str(error.value)
             assert 'large-2026' not in str(error.value)
-            assert (
-                '`bench reset-canary <family>/<model-effort> --condition <condition>`'
-                in str(error.value)
+            assert '`bench reset-canary <family>/<model-effort> --condition <condition>`' in str(
+                error.value
             )
         else:
             canaries.run([current], run_context)
 
         assert len(endpoint.requests) == len(host_jobs) == 2
         assert [
-            r.usage.input_tokens
-            for r in _read_records(system.name, run_context.state)
-            if r.usage
+            r.usage.input_tokens for r in _read_records(system.name, run_context.state) if r.usage
         ] == [baseline_tokens, tokens]
-        assert _read_records(system.name, run_context.state)[-1].response_models == [
-            model
-        ]
+        assert _read_records(system.name, run_context.state)[-1].response_models == [model]
 
     @pytest.mark.parametrize('changed', ['source', 'protocol'])
     def test_starts_a_new_baseline_when_source_or_protocol_changes(
@@ -989,9 +949,7 @@ class TestRun:
             system = system.model_copy(update={'prompt': 'Answer briefly.'})
             probe = prepare_probe(system, tmp_path)
         else:
-            probe = replace(
-                prepare_probe(system, tmp_path), protocol_digest='different-protocol'
-            )
+            probe = replace(prepare_probe(system, tmp_path), protocol_digest='different-protocol')
 
         (current,) = canaries.run([probe], run_context)
 
@@ -1052,9 +1010,7 @@ class TestRun:
             canaries.run([prepare_probe(system, tmp_path)], run_context)
 
         assert len(endpoint.requests) == len(host_jobs) == 3
-        assert all(
-            record.success for record in _read_records(system.name, run_context.state)
-        )
+        assert all(record.success for record in _read_records(system.name, run_context.state))
 
     def test_records_every_selected_probe_before_refusing_the_run(
         self,
@@ -1071,16 +1027,11 @@ class TestRun:
         with pytest.raises(InputError, match='canary probe failed'):
             canaries.run(probes, run_context)
 
-        assert [
-            _read_records(s.name, run_context.state)[0].success for s in systems
-        ] == [
+        assert [_read_records(s.name, run_context.state)[0].success for s in systems] == [
             False,
             True,
         ]
-        assert (
-            run_context.state.baseline(systems[0].name, canaries.context_key(probes[0]))
-            is None
-        )
+        assert run_context.state.baseline(systems[0].name, canaries.context_key(probes[0])) is None
         successful = _read_records(systems[1].name, run_context.state)[0]
         assert (
             run_context.state.baseline(systems[1].name, canaries.context_key(probes[1]))
@@ -1101,9 +1052,7 @@ class TestRun:
         path = tmp_path / 'shared.sqlite'
 
         @contextmanager
-        def connect(
-            target: str, *, credential: str | None = None
-        ) -> Generator[SQLiteDatabase]:
+        def connect(target: str, *, credential: str | None = None) -> Generator[SQLiteDatabase]:
             assert target == 'private'
             assert credential is not None
             with private_database(path) as database:
@@ -1148,9 +1097,10 @@ class TestRun:
             assert winner.success and contender.success
             assert second.state.baseline(system.name, key) == winner.model_dump_json()
             assert len(endpoint.requests) == len(host_jobs) == 2
-            assert [
-                entry.responses for entry in read_ledger('canaries', second.state)
-            ] == [[winner.usage], [contender.usage]]
+            assert [entry.responses for entry in read_ledger('canaries', second.state)] == [
+                [winner.usage],
+                [contender.usage],
+            ]
 
     def test_formats_alias_condition_in_failure_and_baseline_messages(
         self,

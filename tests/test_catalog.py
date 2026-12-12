@@ -59,9 +59,7 @@ class TestPrice:
             pytest.param(float('inf'), id='inf'),
         ],
     )
-    def test_rejects_negative_or_non_finite_rates(
-        self, field: str, bad_rate: float
-    ) -> None:
+    def test_rejects_negative_or_non_finite_rates(self, field: str, bad_rate: float) -> None:
         fields: dict[str, float] = {
             'input': 2.0,
             'output': 10.0,
@@ -74,9 +72,7 @@ class TestPrice:
 
 
 class TestLoadModels:
-    def test_reads_the_model_catalog_file(
-        self, models: dict[str, CatalogModel]
-    ) -> None:
+    def test_reads_the_model_catalog_file(self, models: dict[str, CatalogModel]) -> None:
         loaded = load_models(MODELS_FILE)
 
         assert loaded == models
@@ -173,8 +169,7 @@ class TestLoadModels:
                 max_output_tokens = 64
                 price = { input = 1.0, output = nan, cache_read = 0.0 }
                 """,
-                '`models.toml`: `acme-nan-price.price.output`: Input should be a '
-                'finite number.',
+                '`models.toml`: `acme-nan-price.price.output`: Input should be a finite number.',
                 id='nan-price',
             ),
             pytest.param(
@@ -192,9 +187,7 @@ class TestLoadModels:
             ),
         ],
     )
-    def test_rejects_an_invalid_catalog_document(
-        self, document: str, message: str
-    ) -> None:
+    def test_rejects_an_invalid_catalog_document(self, document: str, message: str) -> None:
         with pytest.raises(InputError) as error:
             parse_models(textwrap.dedent(document))
 
@@ -270,9 +263,7 @@ class TestSystemAlias:
 
 
 class TestLoadSystems:
-    def test_resolves_each_table(
-        self, models: dict[str, CatalogModel], tmp_path: Path
-    ) -> None:
+    def test_resolves_each_table(self, models: dict[str, CatalogModel], tmp_path: Path) -> None:
         path = tmp_path / 'systems.toml'
         path.write_text(
             textwrap.dedent(
@@ -371,8 +362,7 @@ class TestLoadSystems:
                 model = "acme-large"
                 display_name = " "
                 """,
-                '`systems.toml`: `large.display_name`: String should have at least 1 '
-                'character.',
+                '`systems.toml`: `large.display_name`: String should have at least 1 character.',
                 id='blank-display-name',
             ),
             pytest.param(
@@ -424,9 +414,7 @@ class TestLoadSystems:
             'kimi-k3.1-pro-high': 'Kimi K3.1 Pro · High',
         }
         assert {system.effort for system in systems.values()} == {'high'}
-        assert {
-            name for name, system in systems.items() if system.api == 'openai-responses'
-        } == {
+        assert {name for name, system in systems.items() if system.api == 'openai-responses'} == {
             'gpt-6-luna-high',
             'gpt-6.1-terra-high',
             'gpt-6.3-astra-high',
@@ -520,9 +508,7 @@ class TestResolveSystem:
         config_update: dict[str, str],
     ) -> None:
         original = make_config()
-        changed = models | {
-            'acme-large': models['acme-large'].model_copy(update=model_update)
-        }
+        changed = models | {'acme-large': models['acme-large'].model_copy(update=model_update)}
 
         system = resolve_system(
             'large', original.model_copy(update=config_update), changed, GENERATION
@@ -599,8 +585,7 @@ class TestResolveSystem:
             ),
             (
                 make_config(model='acme-small', api='anthropic-messages', effort=None),
-                'System `x`: API `anthropic-messages` is not one of '
-                '`openai-chat-completions`.',
+                'System `x`: API `anthropic-messages` is not one of `openai-chat-completions`.',
             ),
         ],
         ids=[
@@ -681,22 +666,19 @@ class TestResolveAlias:
             pytest.param(
                 '/etc/hosts',
                 None,
-                "System `x`: prompt `/etc/hosts` must be a path inside the family's "
-                'directory.',
+                "System `x`: prompt `/etc/hosts` must be a path inside the family's directory.",
                 id='absolute-path',
             ),
             pytest.param(
                 '../outside.txt',
                 None,
-                'System `x`: prompt `../outside.txt` must be a path inside the '
-                "family's directory.",
+                "System `x`: prompt `../outside.txt` must be a path inside the family's directory.",
                 id='parent-traversal',
             ),
             pytest.param(
                 'prompts/escape.txt',
                 'symlink',
-                'System `x`: prompt `prompts/escape.txt` must stay inside the '
-                "family's directory.",
+                "System `x`: prompt `prompts/escape.txt` must stay inside the family's directory.",
                 id='symlink-escape',
             ),
             pytest.param(
