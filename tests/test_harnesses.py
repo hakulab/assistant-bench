@@ -11,7 +11,6 @@ from assistant_bench.harnesses import (
     GenerationSpec,
     fingerprint,
     generation_spec,
-    identity as harness_identity,
     options,
     pool_digest,
     prompt_digest,
@@ -162,20 +161,6 @@ class TestGenerationSpec:
         assert prompted.options['prompt_digest'] == prompt_digest('Be brief.')
         assert 'Be brief.' not in prompted.model_dump_json()
 
-    def test_ignores_configured_spec_paths_when_hashing_and_diffing(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        high = generation_spec(make_system(effort='high'))
-        low = generation_spec(make_system(effort='low'))
-
-        assert pool_digest(high) != pool_digest(low)
-        assert spec_diff(high, low) == 'options.effort: "high" -> "low"'
-
-        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ('options.effort',))
-
-        assert pool_digest(high) == pool_digest(low)
-        assert spec_diff(high, low) == ''
-
     def test_resolves_pool_digest_from_spec_before_fallback_fingerprint(self) -> None:
         spec = GenerationSpec(
             harness='generate',
@@ -187,9 +172,7 @@ class TestGenerationSpec:
         assert resolve_pool_digest(spec=None, fingerprint='legacy') == 'legacy'
         assert resolve_pool_digest(spec=None, fingerprint=None) is None
 
-    def test_spec_diff_handles_nested_dicts_absent_keys_bools_and_ignored_paths(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_spec_diff_handles_nested_dicts_absent_keys_and_bools(self) -> None:
         before = GenerationSpec(
             harness='generate',
             model='acme-large',
@@ -224,30 +207,4 @@ class TestGenerationSpec:
             'options.nested.d: <absent> -> 4, '
             'options.removed: "old" -> <absent>'
         )
-
-        monkeypatch.setattr(
-            harness_identity,
-            'IGNORED_SPEC_PATHS',
-            ('options.effort', 'options.nested.a'),
-        )
-        assert spec_diff(before, after) == (
-            'options.added: <absent> -> "new", '
-            'options.flag: true -> 1, '
-            'options.nested.c: 3 -> <absent>, '
-            'options.nested.d: <absent> -> 4, '
-            'options.removed: "old" -> <absent>'
-        )
-        same_after_ignore = GenerationSpec(
-            harness='generate',
-            model='acme-large',
-            version='1',
-            options={
-                'api': 'openai-chat-completions',
-                'effort': 'low',
-                'flag': True,
-                'removed': 'old',
-                'nested': {'a': 99, 'b': 2, 'c': 3},
-            },
-        )
-        assert pool_digest(before) == pool_digest(same_after_ignore)
-        assert spec_diff(before, same_after_ignore) == ''
+        assert spec_diff(before, before) == ''

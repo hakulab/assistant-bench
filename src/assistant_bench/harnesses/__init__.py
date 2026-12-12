@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 from assistant_bench.catalog import Api, System, SystemIdentity
 from assistant_bench.harnesses import options
 from assistant_bench.harnesses.identity import (
-    IGNORED_SPEC_PATHS,
     FingerprintMismatchError,
     GenerationSpec,
     pool_digest,
@@ -144,7 +143,6 @@ def agent_kwargs(system: System) -> dict[str, Any]:
 __all__ = [
     'HARNESSES',
     'HOST_ENVIRONMENT',
-    'IGNORED_SPEC_PATHS',
     'INSTALLED_DOCKER_ENVIRONMENT',
     'FingerprintMismatchError',
     'GenerationSpec',

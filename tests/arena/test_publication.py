@@ -19,7 +19,6 @@ from assistant_bench.families import (
 from assistant_bench.harnesses import (
     FingerprintMismatchError,
     GenerationSpec,
-    identity as harness_identity,
     pool_digest,
 )
 from assistant_bench.messages import InputError
@@ -608,83 +607,26 @@ class TestPreparation:
 
 
 class TestRefuseFingerprintConflicts:
-    def test_accepts_ignored_spec_path_change_for_dotted_system_name(
+    def test_refuses_changed_effort_for_dotted_system_name(
         self,
         arena_store: SQLiteDatabase,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         system = 'opus-5.5-high'
-        recorded_spec = make_spec(
-            system,
-            options={
-                'api': 'anthropic-messages',
-                'effort': 'high',
-                'max_output_tokens': 4096,
-                'prompt_digest': None,
-            },
-        )
+        recorded_spec = make_spec(system)
         incoming_spec = make_spec(
-            system,
-            options={
-                'api': 'anthropic-messages',
-                'effort': 'medium',
-                'max_output_tokens': 4096,
-                'prompt_digest': None,
-            },
+            system, options=recorded_spec.options | {'effort': 'medium'}
         )
         prior = fingerprinted_publication(system, recorded_spec)
         stage_and_activate(arena_store, prior, NOW)
         record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
 
-        incoming_before = fingerprinted_publication(system, incoming_spec)
+        incoming = fingerprinted_publication(system, incoming_spec)
         with pytest.raises(FingerprintMismatchError, match='options.effort'):
             publication.refuse_fingerprint_conflicts(
-                arena_store, incoming_before, 'production'
+                arena_store, incoming, 'production'
             )
         with pytest.raises(FingerprintMismatchError, match='options.effort'):
-            stage_and_activate(arena_store, incoming_before, NOW)
-
-        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ('options.effort',))
-        assert publication.read(arena_store, prior.id) == prior
-        replacement = fingerprinted_publication(system, incoming_spec)
-        publication.refuse_fingerprint_conflicts(arena_store, replacement, 'production')
-        assert stage_and_activate(arena_store, replacement, NOW)
-        assert publication.read(arena_store, replacement.id) == replacement
-
-    def test_still_refuses_non_ignored_field_when_other_path_is_ignored(
-        self,
-        arena_store: SQLiteDatabase,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        system = 'opus-5.5-high'
-        recorded_spec = make_spec(
-            system,
-            options={
-                'api': 'anthropic-messages',
-                'effort': 'high',
-                'max_output_tokens': 4096,
-                'prompt_digest': None,
-            },
-        )
-        drifted_spec = make_spec(
-            system,
-            options={
-                'api': 'anthropic-messages',
-                'effort': 'medium',
-                'max_output_tokens': 8192,
-                'prompt_digest': None,
-            },
-        )
-        prior = fingerprinted_publication(system, recorded_spec)
-        stage_and_activate(arena_store, prior, NOW)
-        record_vote(arena_store, prior, NOW, actor='reader', age=timedelta(hours=1))
-
-        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ('options.effort',))
-        drifted = fingerprinted_publication(system, drifted_spec)
-        with pytest.raises(FingerprintMismatchError, match='options.max_output_tokens'):
-            publication.refuse_fingerprint_conflicts(arena_store, drifted, 'production')
-        with pytest.raises(FingerprintMismatchError, match='options.max_output_tokens'):
-            stage_and_activate(arena_store, drifted, NOW)
+            stage_and_activate(arena_store, incoming, NOW)
         assert rows(arena_store, 'SELECT publication_id FROM active') == [(prior.id,)]
 
     @pytest.mark.parametrize('changed_index', [0, 1], ids=['a-system', 'b-system'])
