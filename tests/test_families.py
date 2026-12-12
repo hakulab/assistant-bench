@@ -23,7 +23,6 @@ from assistant_bench.paths import FAMILIES_DIR
 from support import (
     CODE_DEFECTS,
     PROSE_DEFECTS,
-    write_checkers_family,
     write_task_family,
     write_votes_family,
 )
@@ -39,6 +38,8 @@ VOTES_SETTINGS: dict[str, object] = TESTS_SETTINGS | {
     'systems': ['large'],
     'reference': 'large',
 }
+CHECKER_PAIRS = [{'bare': 'z', 'prompted': 'z-p'}, {'bare': 'a', 'prompted': 'a-p'}]
+CHECKERS_SETTINGS = TESTS_SETTINGS | {'scorer': 'checkers', 'pairs': CHECKER_PAIRS}
 
 
 class TaskOptions(TypedDict, total=False):
@@ -161,12 +162,28 @@ class TestFamilyName:
 
 
 class TestCheckersSettings:
-    def test_requires_one_sample(self, families_dir: Path) -> None:
-        write_checkers_family(families_dir)
-        settings = load_family('instructions-format').settings
+    def test_derives_systems_in_pair_order(self) -> None:
+        settings = CheckersSettings.model_validate(CHECKERS_SETTINGS)
 
-        with pytest.raises(ValidationError):
-            CheckersSettings.model_validate(settings.model_dump() | {'samples': 3})
+        assert settings.systems == ['z', 'z-p', 'a', 'a-p']
+
+    @pytest.mark.parametrize(
+        ('changes', 'message'),
+        [
+            ({'samples': 3}, 'samples'),
+            ({'systems': ['z', 'z-p', 'a', 'a-p']}, 'Extra inputs are not permitted'),
+            (
+                {'pairs': [CHECKER_PAIRS[0], {'bare': 'a', 'prompted': 'z'}]},
+                'repeats `z`',
+            ),
+        ],
+        ids=['samples', 'redundant-systems', 'duplicate-system'],
+    )
+    def test_refuses_invalid_settings(
+        self, changes: dict[str, object], message: str
+    ) -> None:
+        with pytest.raises(ValidationError, match=message):
+            CheckersSettings.model_validate(CHECKERS_SETTINGS | changes)
 
 
 class TestCheckContext:
@@ -535,19 +552,28 @@ class TestLoadFamily:
             400,
         )
 
-    def test_refuses_unlisted_system_aliases_key(self, families_dir: Path) -> None:
-        cases = write_votes_family(families_dir, ['acme-large'], name='unlisted')
-        with cases.with_name('family.toml').open('a') as config:
-            config.write(
-                '\n[system_aliases.stray]\n'
-                'model_effort = "acme-large"\n'
-                'condition = "prompted"\n'
-                'prompt = "prompts/claude-code.txt"\n'
-                'display_name = "Stray"\n'
-            )
+    @pytest.mark.parametrize(
+        ('settings', 'source'),
+        [(VOTES_SETTINGS, 'systems'), (CHECKERS_SETTINGS, 'pairs')],
+    )
+    def test_refuses_unlisted_system_aliases_key(
+        self, families_dir: Path, settings: dict[str, object], source: str
+    ) -> None:
+        alias = {
+            'model_effort': 'large',
+            'condition': 'prompted',
+            'display_name': 'Stray',
+        }
+        write_family(
+            families_dir,
+            'unlisted',
+            settings | {'system_aliases': {'stray': alias}},
+            cases=True,
+            tasks=False,
+        )
 
         with pytest.raises(
-            InputError, match='system aliases must be listed in `systems`: `stray`'
+            InputError, match=f'system aliases must be listed in `{source}`: `stray`'
         ):
             load_family('unlisted', root=families_dir)
 

@@ -211,7 +211,6 @@ def write_checkers_family(families_dir: Path) -> None:
                 'display_name': 'Format',
                 'scorer': 'checkers',
                 'samples': 1,
-                'systems': ['acme', 'acme-prompted'],
                 'categories': ['docs', 'message'],
                 'pairs': [{'bare': 'acme', 'prompted': 'acme-prompted'}],
             }

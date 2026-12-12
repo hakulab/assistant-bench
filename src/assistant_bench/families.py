@@ -12,6 +12,7 @@ from pydantic import (
     Field,
     TypeAdapter,
     ValidationError,
+    field_validator,
     model_validator,
 )
 
@@ -87,7 +88,6 @@ class _Settings(BaseModel):
     display_name: str = Field(min_length=1)
     """Short name within the aspect, or the whole name without one."""
 
-    systems: Unique[str] = []
     system_aliases: dict[SystemKey, SystemAlias] = {}
     samples: int = Field(ge=1)
 
@@ -103,13 +103,20 @@ class _Settings(BaseModel):
     public: bool = False
     """Whether the public site lists the family."""
 
-    @model_validator(mode='after')
-    def _check_aliases(self) -> Self:
-        unlisted = self.system_aliases.keys() - set(self.systems)
+    def _check_aliases(self, systems: list[str], field: str) -> None:
+        unlisted = self.system_aliases.keys() - set(systems)
         if unlisted:
             raise ValueError(
-                f'system aliases must be listed in `systems`: {code(sorted(unlisted))}'
+                f'system aliases must be listed in `{field}`: {code(sorted(unlisted))}'
             )
+
+
+class _ListedSettings(_Settings):
+    systems: Unique[str] = []
+
+    @model_validator(mode='after')
+    def _check_listed_aliases(self) -> Self:
+        self._check_aliases(self.systems, 'systems')
         return self
 
 
@@ -157,7 +164,7 @@ class Gates(BaseModel):
         return self
 
 
-class VotesSettings(_Settings):
+class VotesSettings(_ListedSettings):
     """A family ranked by blind pairwise votes."""
 
     scorer: Literal['votes']
@@ -184,7 +191,7 @@ class VotesSettings(_Settings):
         return self
 
 
-class TaskTestsSettings(_Settings):
+class TaskTestsSettings(_ListedSettings):
     """A family scored by the reward of each Harbor task's own tests."""
 
     scorer: Literal['tests']
@@ -199,6 +206,10 @@ class PromptPair(BaseModel):
     prompted: str
 
 
+def _pair_systems(pairs: list[PromptPair]) -> list[str]:
+    return [name for pair in pairs for name in (pair.bare, pair.prompted)]
+
+
 class CheckersSettings(_Settings):
     """A single response per case, ranked by all applicable format checks."""
 
@@ -206,11 +217,19 @@ class CheckersSettings(_Settings):
     samples: int = Field(default=1, ge=1, le=1)
     pairs: list[PromptPair] = Field(min_length=1)
 
+    @property
+    def systems(self) -> list[str]:
+        return _pair_systems(self.pairs)
+
+    @field_validator('pairs')
+    @classmethod
+    def _check_pairs(cls, pairs: list[PromptPair]) -> list[PromptPair]:
+        _unique(_pair_systems(pairs))
+        return pairs
+
     @model_validator(mode='after')
-    def _check_pairs(self) -> Self:
-        names = [name for pair in self.pairs for name in (pair.bare, pair.prompted)]
-        if len(set(names)) != len(names) or set(names) != set(self.systems):
-            raise ValueError('pairs must cover every listed system exactly once')
+    def _check_pair_aliases(self) -> Self:
+        self._check_aliases(self.systems, 'pairs')
         return self
 
 

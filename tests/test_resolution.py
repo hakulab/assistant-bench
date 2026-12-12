@@ -4,7 +4,7 @@ import pytest
 
 from assistant_bench import resolution
 from assistant_bench.catalog import System, SystemAlias, load_systems
-from assistant_bench.families import Family, load_family
+from assistant_bench.families import Family, PromptPair, load_family
 from assistant_bench.harnesses import agent_kwargs, fingerprint
 from assistant_bench.messages import InputError
 from assistant_bench.paths import FAMILIES_DIR
@@ -118,6 +118,7 @@ class TestListedSystems:
 
         members = resolution.resolve_family_systems(family, systems)
 
+        assert [member.name for member in members] == family.settings.systems
         assert {member.name for member in members} == set(systems) | {
             f'{name}-nixos' for name in systems
         }
@@ -252,8 +253,7 @@ class TestListedSystems:
         family = prompted_family(
             tmp_path,
             load_family('instructions-format'),
-            pairs=[],
-            systems=['first', 'second'],
+            pairs=[PromptPair(bare='first', prompted='second')],
             system_aliases={
                 'first': alias,
                 'second': alias.model_copy(update={'display_name': 'Second'}),

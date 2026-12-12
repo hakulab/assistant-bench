@@ -5,11 +5,12 @@ import { categories } from '@/lib/categories';
 
 const shared = {
   display_name: z.string(),
-  systems: z.array(z.string()).default([]),
   system_aliases: z.record(z.string(), z.object({ display_name: z.string().min(1) })).optional(),
   categories: z.array(z.enum(categories)).default([]),
   harness: z.enum(['terminus-2']).optional(),
 };
+
+const systems = z.array(z.string()).default([]);
 
 const visibility = z.discriminatedUnion('public', [
   z.object({ public: z.literal(true), aspect: z.enum(aspectIds).optional() }),
@@ -36,10 +37,15 @@ export const familyConfigSchema = z
       render: z.enum(['text', 'diff', 'html']).default('text'),
       language: z.enum(['en', 'zh']).optional(),
       gates: gatesSchema.default({}),
+      systems,
       ...shared,
     }),
-    z.object({ scorer: z.literal('tests'), ...shared }),
-    z.object({ scorer: z.literal('checkers'), ...shared }),
+    z.object({ scorer: z.literal('tests'), systems, ...shared }),
+    z.object({
+      scorer: z.literal('checkers'),
+      pairs: z.array(z.object({ bare: z.string(), prompted: z.string() })),
+      ...shared,
+    }),
   ])
   .and(visibility);
 

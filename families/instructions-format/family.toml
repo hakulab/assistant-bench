@@ -2,30 +2,6 @@ scorer = "checkers"
 aspect = "instructions"
 display_name = "Format"
 public = false
-systems = [
-  "opus-5.5-high",
-  "opus-5.5-high-nixos",
-  "sonnet-5.5-high",
-  "sonnet-5.5-high-nixos",
-  "haiku-5.5-high",
-  "haiku-5.5-high-nixos",
-  "gpt-6-luna-high",
-  "gpt-6-luna-high-nixos",
-  "gpt-6.1-terra-high",
-  "gpt-6.1-terra-high-nixos",
-  "gpt-6.3-astra-high",
-  "gpt-6.3-astra-high-nixos",
-  "gpt-6.2-sol-high",
-  "gpt-6.2-sol-high-nixos",
-  "gemini-4-neon-high",
-  "gemini-4-neon-high-nixos",
-  "gemini-4-hydrogen-high",
-  "gemini-4-hydrogen-high-nixos",
-  "deepseek-v4.1-flash-1017-high",
-  "deepseek-v4.1-flash-1017-high-nixos",
-  "kimi-k3.1-pro-high",
-  "kimi-k3.1-pro-high-nixos",
-]
 pairs = [
   { bare = "opus-5.5-high", prompted = "opus-5.5-high-nixos" },
   { bare = "sonnet-5.5-high", prompted = "sonnet-5.5-high-nixos" },
