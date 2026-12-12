@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 
 import { familyConfigSchema, type FamilyConfig, type VotesConfig } from '@/lib/family';
 import { unmeasuredRows } from '@/lib/forest';
@@ -127,6 +127,7 @@ describe('publicFamilies', () => {
       FIXTURE_NAMES,
     );
 
+    assert(english.scorer === 'votes');
     expect(unmeasuredRows(english.config.systems, english.systemNames)).toEqual([
       { system: 'acme-large', name: 'Acme Large', unplaced: 'no-votes' },
       { system: 'acme-large-custom', name: 'Acme Large with Instructions', unplaced: 'no-votes' },

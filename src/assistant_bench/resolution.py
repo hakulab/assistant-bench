@@ -62,6 +62,7 @@ def listed_systems(
     systems: Mapping[str, System],
 ) -> list[System]:
     """Resolve the family's listed storage keys against the canonical systems."""
+    names = family.settings.systems
     aliases = family.settings.system_aliases
     shadowed = aliases.keys() & systems.keys()
     if shadowed:
@@ -72,7 +73,7 @@ def listed_systems(
     unknown = list(
         dict.fromkeys(
             key
-            for name in family.settings.systems
+            for name in names
             if (key := aliases[name].model_effort if name in aliases else name)
             not in systems
         )
@@ -86,7 +87,7 @@ def listed_systems(
     listed: list[System] = []
     conditions: set[tuple[str, str]] = set()
     labels: set[str] = set()
-    for name in family.settings.systems:
+    for name in names:
         if (alias := aliases.get(name)) is None:
             system = systems[name]
         else:

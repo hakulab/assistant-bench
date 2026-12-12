@@ -9,7 +9,11 @@ interface Props {
 }
 
 const { family } = Astro.props;
-const names = family.config.systems.map((system) => systemName(family.systemNames, system));
+const keys =
+  family.scorer === 'checkers'
+    ? family.config.pairs.flatMap(({ bare, prompted }) => [bare, prompted])
+    : family.config.systems;
+const names = keys.map((system) => systemName(family.systemNames, system));
 ---
 
 <p class={note}>Systems: {names.join(', ') || MISSING}</p>

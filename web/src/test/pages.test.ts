@@ -9,7 +9,12 @@ import Header from '@/components/site/Header.astro';
 import Base from '@/layouts/Base.astro';
 import { familyTitle } from '@/lib/aspects';
 import type { Defect } from '@/lib/defects';
-import type { FamilyConfig, TestsConfig, VotesConfig } from '@/lib/family';
+import {
+  familyConfigSchema,
+  type FamilyConfig,
+  type TestsConfig,
+  type VotesConfig,
+} from '@/lib/family';
 import { defectTerms, terms } from '@/lib/glossary';
 import {
   boardPath,
@@ -146,14 +151,17 @@ async function testsFamily(): Promise<TestsFamily> {
 
 async function checkersFamily(): Promise<CheckersFamily> {
   const report = await readReport('report-checkers', 'checkers');
-  const config: Extract<FamilyConfig, { scorer: 'checkers' }> = {
+  const config = familyConfigSchema.parse({
     scorer: 'checkers',
     aspect: 'instructions',
     display_name: 'Format',
-    systems: ['acme', 'acme-prompted'],
+    pairs: [{ bare: 'acme', prompted: 'acme-prompted' }],
     categories: ['docs', 'message'],
     public: true,
-  };
+  });
+  if (config.scorer !== 'checkers') {
+    throw new Error('Expected a checkers family.');
+  }
   return { ...listing(report.family, config), scorer: 'checkers', config, rounds: [report] };
 }
 

@@ -535,17 +535,14 @@ def close_checkers(
 ) -> Report:
     """Close only a complete configured system-by-case matrix at this revision."""
     assert isinstance(family.settings, CheckersSettings)
+    roster = family.settings.systems
     cases = {case.id: case for case in source_cases}
     outputs = [
-        output
-        for output in outputs
-        if output.case in cases and output.system in family.settings.systems
+        output for output in outputs if output.case in cases and output.system in roster
     ]
     counts = Counter((output.system, output.case) for output in outputs)
     if not cases or any(
-        counts[system, case] != 1
-        for system in family.settings.systems
-        for case in cases
+        counts[system, case] != 1 for system in roster for case in cases
     ):
         raise InputError(
             'Every configured system needs exactly one response to every current '
@@ -567,7 +564,7 @@ def close_checkers(
             for output in outputs
             if output.system == system and output.checks is not None
         }
-        for system in family.settings.systems
+        for system in roster
     }
     standings: list[CheckersStanding] = []
     for system, mine in shares.items():
@@ -591,7 +588,7 @@ def close_checkers(
         {rule for case in cases.values() if case.checks for rule in case.checks.rules}
     )
     diagnostics: list[RuleDiagnostic] = []
-    for system in family.settings.systems:
+    for system in roster:
         for rule in rules:
             values = [
                 output.checks.rules[rule]

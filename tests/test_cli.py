@@ -1601,7 +1601,7 @@ class TestRun:
     @pytest.mark.parametrize(
         ('name', 'hint'),
         [
-            ('gpt-6.3-astra-high', "Add it to `systems` in a family's `family.toml`."),
+            ('gpt-6.3-astra-high', "List it in a family's `family.toml`."),
             ('acme-missing', 'Check the name against `systems.toml`.'),
         ],
         ids=['unlisted', 'unknown'],

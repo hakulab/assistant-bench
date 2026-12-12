@@ -21,7 +21,7 @@ Choose the scorer for the evidence the family collects: `votes` for blind compar
 
 A public family needs a declared aspect and an ID beginning with that aspect. Its short display name becomes the full name when it has no aspect, and full names must be unique. `public` lists results on the site, while `public_voting` separately permits [production voting](../design/arena.md#publication-and-closing).
 
-List runnable systems and a reference for voted rankings. Overall and category rankings estimate [expected net points](../design/ranking.md#expected-net-points) against the configured reference. Increasing `samples` runs only the extra attempts. Checker families require one sample and put every listed system in exactly one bare / prompted pair. Task families set a default harness, and changing it replaces the affected trials. [Running](running.md#spend-and-budgets) explains budget admission.
+Vote and test families list runnable keys in `systems`, and vote families require a listed `reference`. Overall and category rankings estimate [expected net points](../design/ranking.md#expected-net-points) against the configured reference. Increasing `samples` runs only the extra attempts. Checker families require one sample. Task families set a default harness, and changing it replaces the affected trials. [Running](running.md#spend-and-budgets) explains budget admission.
 
 Keep categories in board order and defects in presentation order. Category IDs appear in reports, with labels supplied by the site glossary. Omitting defects hides issue tagging. [Writing](../design/families/writing.md#gates) defines the optional language, length and script gates.
 
@@ -31,7 +31,7 @@ Voted cases render as text by default or as HTML with `render = "html"`. Voted t
 - Use inline CSS, data images or fonts, native controls, static SVG and CSS animation. JavaScript, external resources, form submission and persistence are unavailable.
 - Omit resource hints, refresh or DNS-enable metadata, base elements, SVG animation elements and navigation outside document fragments.
 
-Each `checkers` pair is `{ bare = "<system>", prompted = "<system>" }`. The bare system has no system prompt, and the prompted system has one. Their resolved generation settings must otherwise match, including model, API, effort, context, completion limit, harness and generation version. Checker families require cases and use each case's language.
+Each entry in `pairs` is `{ bare = "<system>", prompted = "<system>" }`. Checker families omit `systems`. The pairs declare the roster in bare then prompted order, with no repeated keys and every key in `system_aliases` included. The bare system has no system prompt, and the prompted system has one. Their resolved generation settings must otherwise match, including model, API, effort, context, completion limit, harness, and generation version. Checker families require cases and use each case's language.
 
 ## Cases
 
@@ -100,7 +100,7 @@ display_name = "Claude Opus 5.5 · High"
 | `effort`       | Required when the model declares `efforts`: one of its listed values. A model without `efforts` takes none                                           |
 | `display_name` | The public label for the default condition. Each global table needs a distinct label                                                                 |
 
-List the table key in a family's `systems` to run its default condition. To compare another condition, define an alias in `family.toml` and list its key in `systems` too. This entry adds a system prompt to the same model and effort in `instructions-format`.
+To run a system's default condition, list its table key in `systems` for vote and test families or in a pair for checker families. To compare another condition, define an alias in `family.toml` and add its key the same way. This entry adds a system prompt to the same model and effort in `instructions-format`.
 
 ```toml
 [system_aliases."opus-5.5-high-nixos"]
@@ -110,7 +110,7 @@ prompt = "prompts/claude-code.txt"
 display_name = "Claude Opus 5.5 · High · Instructions"
 ```
 
-Both conditions run under the ID `instructions-format/opus-5.5-high`. The alias's `model_effort` names the global table. Give each condition a name unique within that ID, reserving `default` for configurations without `prompt` or `harness`. Give it a distinct `display_name` so readers can tell the conditions apart on the leaderboard. The family's `reference` and checker `pairs` use the keys listed in `systems`.
+Both conditions run under the ID `instructions-format/opus-5.5-high`. The alias's `model_effort` names the global table. Give each condition a name unique within that ID, reserving `default` for configurations without `prompt` or `harness`. Give it a distinct `display_name` so readers can tell the conditions apart on the leaderboard.
 
 An alias can add a system prompt, select an installed harness, or re-key a canonical configuration when a single family needs a new key after a fingerprint move. Set `prompt` to a family-relative text file path (such as `prompts/claude-code.txt`) to pass a system prompt with `generate`. In a task family, set `harness` and its pinned `version` together for an installed agent (`prompt` and `harness` cannot be set together). Claude Code uses native Messages and Codex uses Responses. Set the alias's `api` if the condition requires a different supported API from the model's default. Two conditions of the same canonical system in one family cannot resolve to the same fingerprint. For installed agents, the task image must supply the libraries the vendor's Linux executable needs, and the host needs access to the vendor's public release downloads.
 
@@ -120,6 +120,6 @@ When a change moves fingerprints:
 
 1. Run `uv run bench fingerprints` to find changed systems frozen in closed reports, and include any system flagged by `bench run` for retained-trial drift in its family.
 2. Where [Systems](../design/systems.md#fingerprints) requires a new family key, assign one to the changed configuration and give it a distinct `display_name`. An unreported task configuration can keep its key and start fresh trials under its new fingerprint, after checking official voting publications for existing ballots.
-3. If a family key changes, replace the old key in each affected family's `systems`, `reference`, and checker `pairs` where applicable. A board scored against the replacement reference has no ranked systems if that reference has no preference comparisons.
+3. If a family key changes, replace the old key in `systems` for affected vote and test families, in `reference` for affected vote families, and in `pairs` for affected checker families. A board scored against the replacement reference has no ranked systems if that reference has no preference comparisons.
 4. Keep the old alias or table while any unaffected family still lists it under a matching fingerprint. Once no family lists a retired configuration, remove its unused alias or global table while preserving its retained trials, closed reports, and task authorship.
 5. Run `uv run pytest tests/test_repository.py -k manifest --update-fixtures` to rewrite `fingerprints.json`, then `uv run bench fingerprints` to confirm that it passes.

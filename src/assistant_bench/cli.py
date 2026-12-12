@@ -868,7 +868,7 @@ def _run_targets(
         bare,
         listed,
         'No family lists',
-        "Add it to `systems` in a family's `family.toml`.",
+        "List it in a family's `family.toml`.",
         param_hint=system_hint,
     )
     if condition is not None:
