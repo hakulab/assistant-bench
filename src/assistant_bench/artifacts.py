@@ -605,32 +605,36 @@ class ArtifactRepository:
                     'The merged artifact commit is not retained by remote `main`.'
                 )
             expected_paths: set[str] = set()
-            for index, receipt in enumerate(receipts):
+            for receipt in receipts:
                 if receipt.run_id != publication.run_id:
                     raise InputError('The publication receipt belongs to another run.')
-                staged = _materialize_trial(
+                manifest = _read_trial(
                     clone,
                     ArtifactRef(
                         commit_sha=canonical,
                         path=receipt.path,
                         manifest_digest=receipt.manifest_digest,
                     ),
-                    Path(temporary) / f'canonical-{index}',
-                )
+                )[0]
                 expected_paths.update(
-                    f'{receipt.path}/{entry.path}' for entry in staged.manifest.files
+                    f'{receipt.path}/{entry.path}' for entry in manifest.files
                 )
                 expected_paths.add(f'{receipt.path}/manifest.json')
                 if (
-                    staged.manifest.run_id != receipt.run_id
-                    or staged.manifest.trial_name != receipt.trial_id
-                    or staged.manifest.trial_id != receipt.source_trial_id
+                    manifest.run_id != receipt.run_id
+                    or manifest.trial_name != receipt.trial_id
+                    or manifest.trial_id != receipt.source_trial_id
                 ):
                     raise InputError(
                         'The publication receipt has a conflicting trial identity.'
                     )
-            actual = _tree_files(clone, canonical, f'runs/{publication.run_id}')
-            if set(actual) != expected_paths:
+            actual_paths = {
+                entry.path
+                for entry in _tree_entries(
+                    clone, canonical, f'runs/{publication.run_id}'
+                )
+            }
+            if actual_paths != expected_paths:
                 raise InputError(
                     'The merged Run contains artifacts outside its pending receipts.'
                 )
@@ -730,6 +734,14 @@ def _staged(
 def _materialize_trial(
     clone: Path, reference: ArtifactRef, destination: Path
 ) -> MaterializedTrial:
+    manifest, files = _read_trial(clone, reference)
+    _restore(destination, files, directories=manifest.directories)
+    return MaterializedTrial(job=destination / 'job', manifest=manifest)
+
+
+def _read_trial(
+    clone: Path, reference: ArtifactRef
+) -> tuple[TrialManifest, dict[str, tuple[GitMode, bytes]]]:
     files = _tree_files(clone, reference.commit_sha, reference.path)
     manifest_path = f'{reference.path}/manifest.json'
     if manifest_path not in files or files[manifest_path][0] != '100644':
@@ -746,16 +758,15 @@ def _materialize_trial(
     expected = {f'{reference.path}/{entry.path}': entry for entry in manifest.files}
     if files.keys() != expected.keys():
         raise InputError('The artifact tree differs from its manifest file list.')
-    restored: dict[str, tuple[GitMode, bytes]] = {}
+    verified: dict[str, tuple[GitMode, bytes]] = {}
     for path, (mode, value) in files.items():
         entry = expected[path]
         if mode != entry.mode or sha256(value).hexdigest() != entry.sha256:
             raise InputError(
                 'An artifact file differs from its recorded mode or digest.'
             )
-        restored[entry.path] = (mode, value)
-    _restore(destination, restored, directories=manifest.directories)
-    return MaterializedTrial(job=destination / 'job', manifest=manifest)
+        verified[entry.path] = (mode, value)
+    return manifest, verified
 
 
 # ── File Selection ──
@@ -935,25 +946,7 @@ def _remote_head(root: Path, branch: str = 'main') -> str | None:
 
 
 def _tree_files(root: Path, commit: str, path: str) -> dict[str, tuple[GitMode, bytes]]:
-    records = _git(root, ['ls-tree', '-r', '-z', commit, '--', path]).stdout
-    entries: list[_TreeEntry] = []
-    for record in records.split(b'\0'):
-        if not record:
-            continue
-        header, raw_path = record.split(b'\t', 1)
-        mode, kind, object_id = header.decode().split()
-        if kind != 'blob' or mode not in GIT_MODES:
-            raise InputError(
-                'Private artifacts cannot contain Git submodules or unsupported modes.'
-            )
-        name = raw_path.decode()
-        try:
-            _path_parts(name)
-        except ValueError as error:
-            raise InputError(
-                'The private repository contains an unsafe artifact path.'
-            ) from error
-        entries.append(_TreeEntry(name, cast(GitMode, mode), object_id))
+    entries = list(_tree_entries(root, commit, path))
     if not entries:
         return {}
     objects = _git(
@@ -971,6 +964,27 @@ def _tree_files(root: Path, commit: str, path: str) -> dict[str, tuple[GitMode, 
         assert terminator == b'\n'
         files[entry.path] = (entry.mode, content)
     return files
+
+
+def _tree_entries(root: Path, commit: str, path: str) -> Iterator[_TreeEntry]:
+    records = _git(root, ['ls-tree', '-r', '-z', commit, '--', path]).stdout
+    for record in records.split(b'\0'):
+        if not record:
+            continue
+        header, raw_path = record.split(b'\t', 1)
+        mode, kind, object_id = header.decode().split()
+        if kind != 'blob' or mode not in GIT_MODES:
+            raise InputError(
+                'Private artifacts cannot contain Git submodules or unsupported modes.'
+            )
+        name = raw_path.decode()
+        try:
+            _path_parts(name)
+        except ValueError as error:
+            raise InputError(
+                'The private repository contains an unsafe artifact path.'
+            ) from error
+        yield _TreeEntry(name, cast(GitMode, mode), object_id)
 
 
 def _restore(
