@@ -31,7 +31,9 @@ from support import (
 )
 
 
-OPERATIONS: dict[str, Callable[[HostEnvironment, Path], Coroutine[Any, Any, object]]] = {
+OPERATIONS: dict[
+    str, Callable[[HostEnvironment, Path], Coroutine[Any, Any, object]]
+] = {
     'exec': lambda env, path: env.exec('true'),
     'upload-file': lambda env, path: env.upload_file(path, '/a'),
     'upload-dir': lambda env, path: env.upload_dir(path, '/a'),
@@ -182,7 +184,8 @@ class TestHostEnvironment:
         assert not any('starts no container' in log for log in logs)
         outputs = collection.collect(family, [routed], run_context).outputs
         assert [
-            (output.case, output.error, output.text, output.output_tokens) for output in outputs
+            (output.case, output.error, output.text, output.output_tokens)
+            for output in outputs
         ] == [
             ('en-greeting', None, 'Hello there.', 40),
             ('zh-greeting', None, 'Hello there.', 40),

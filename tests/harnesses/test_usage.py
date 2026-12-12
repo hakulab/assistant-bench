@@ -174,7 +174,9 @@ class TestMeasuredUsage:
             'messages-excess-thinking',
         ],
     )
-    def test_leaves_inconsistent_counts_unknown(self, api: Api, reported: object) -> None:
+    def test_leaves_inconsistent_counts_unknown(
+        self, api: Api, reported: object
+    ) -> None:
         measured = measured_usage(api, reported)
 
         assert measured is None

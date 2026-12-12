@@ -15,7 +15,9 @@ SYMLINK_MODE = '120000'
 EXECUTABLE_MODE = '100755'
 FILE_MODE = '100644'
 
-LEFT_OUT = frozenset({'.git', '__pycache__', '.mypy_cache', '.pytest_cache', '.ruff_cache'})
+LEFT_OUT = frozenset(
+    {'.git', '__pycache__', '.mypy_cache', '.pytest_cache', '.ruff_cache'}
+)
 
 type Entry = tuple[str, bytes]
 
@@ -93,9 +95,14 @@ def _file_diff(path: str, before: Entry | None, after: Entry | None) -> str:
     if old_lines is None or new_lines is None:
         old_hash = sha256(old_content).hexdigest() if before else '0' * 64
         new_hash = sha256(new_content).hexdigest() if after else '0' * 64
-        return f'{header}index {old_hash}..{new_hash}\nBinary files {old} and {new} differ\n'
+        return (
+            f'{header}index {old_hash}..{new_hash}\n'
+            f'Binary files {old} and {new} differ\n'
+        )
 
-    lines = difflib.unified_diff(old_lines, new_lines, fromfile=old, tofile=new, n=CONTEXT_LINES)
+    lines = difflib.unified_diff(
+        old_lines, new_lines, fromfile=old, tofile=new, n=CONTEXT_LINES
+    )
 
     return header + ''.join(
         line if line.endswith('\n') else f'{line}\n{NO_NEWLINE}' for line in lines

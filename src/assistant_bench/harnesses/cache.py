@@ -34,11 +34,17 @@ class Installer:
 def artifact(harness: str, version: str, architecture: str) -> Path:
     installer = INSTALLERS.get(harness)
     if installer is None:
-        raise InputError(f'Unknown installed harness `{harness}`. Choose among {code(INSTALLERS)}.')
+        raise InputError(
+            f'Unknown installed harness `{harness}`. Choose among {code(INSTALLERS)}.'
+        )
     if not re.fullmatch(r'\d+\.\d+\.\d+', version):
-        raise InputError('An installed agent needs a pinned `major.minor.patch` version.')
+        raise InputError(
+            'An installed agent needs a pinned `major.minor.patch` version.'
+        )
     if architecture not in PLATFORMS:
-        raise InputError(f'Installed agents do not support architecture `{architecture}`.')
+        raise InputError(
+            f'Installed agents do not support architecture `{architecture}`.'
+        )
     platform = f'linux-{PLATFORMS[architecture]}'
     path = data_dir() / 'agents' / harness / version / platform / installer.command
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -61,9 +67,9 @@ def _download(
     write_atomically(path, content, mode=0o755)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Installers
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def _download_claude_code(
@@ -106,7 +112,9 @@ def _download_codex(
 
 def _verify(content: bytes, expected: str) -> None:
     if hashlib.sha256(content).hexdigest() != expected:
-        raise InputError('The installed agent download differs from its published checksum.')
+        raise InputError(
+            'The installed agent download differs from its published checksum.'
+        )
 
 
 INSTALLERS: Mapping[str, Installer] = {

@@ -90,7 +90,9 @@ def _boundaries(source: str) -> bool:
         elif (
             position not in {3, 5}
             and event != 'comment'
-            and (event != 'text' or not isinstance(data, str) or data.strip(_WHITESPACE))
+            and (
+                event != 'text' or not isinstance(data, str) or data.strip(_WHITESPACE)
+            )
         ):
             return False
     return position == len(_BOUNDARIES)

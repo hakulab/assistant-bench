@@ -59,7 +59,9 @@ class TestReconcilePublications:
             'runs/run-a/trials/artifact-a',
             'b' * 64,
         )
-        publication = Mock(side_effect=AssertionError('An unsealed Run cannot create a PR.'))
+        publication = Mock(
+            side_effect=AssertionError('An unsealed Run cannot create a PR.')
+        )
         monkeypatch.setattr(run_context.artifacts, 'ensure_publication', publication)
 
         assert run_context.reconcile_publications(scopes=['other']) == ()
@@ -288,7 +290,9 @@ class TestCheckSources:
 
 
 class TestImplementationRevision:
-    @pytest.mark.parametrize('candidate', ['published-ancestor', 'unpublished', 'unrelated'])
+    @pytest.mark.parametrize(
+        'candidate', ['published-ancestor', 'unpublished', 'unrelated']
+    )
     def test_requires_the_clean_head_to_be_reachable_from_canonical_main(
         self,
         canonical_repository: CanonicalRepository,
@@ -334,7 +338,9 @@ class TestImplementationRevision:
             runtime.implementation_revision()
 
         monkeypatch.setattr(runtime, 'REPO_ROOT', canonical_repository.root)
-        monkeypatch.setattr(runtime, 'PUBLIC_REPOSITORY', str(tmp_path / 'missing-remote.git'))
+        monkeypatch.setattr(
+            runtime, 'PUBLIC_REPOSITORY', str(tmp_path / 'missing-remote.git')
+        )
         with pytest.raises(
             InputError,
             match='The canonical implementation main could not be fetched from GitHub.',
@@ -358,7 +364,9 @@ class TestImplementationRevision:
     ) -> None:
         original: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run
 
-        def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        def fake_run(
+            command: list[str], **kwargs: Any
+        ) -> subprocess.CompletedProcess[Any]:
             if 'ls-remote' in command:
                 return subprocess.CompletedProcess(
                     command, 0, stdout=f'{ls_remote_output}\n'.encode(), stderr=b''
@@ -380,7 +388,9 @@ class TestClosingSources:
     ) -> None:
         source = canonical_repository
         document = source.seed / 'families' / 'f' / 'cases.toml'
-        expected = document.read_text().replace('Write about greeting.', 'Pinned greeting.')
+        expected = document.read_text().replace(
+            'Write about greeting.', 'Pinned greeting.'
+        )
         document.write_text(expected)
         revision = commit_all(source.seed, 'Pin a public case revision')
         git(source.seed, 'push', '--quiet', 'origin', 'main')
@@ -430,7 +440,11 @@ class TestPinnedReports:
             update={
                 'family': family.name,
                 'systems': closed.systems
-                | {system.name: metadata.model_copy(update={'fingerprint': pinned_fingerprint})},
+                | {
+                    system.name: metadata.model_copy(
+                        update={'fingerprint': pinned_fingerprint}
+                    )
+                },
             }
         )
         live = report.write_report(closed)

@@ -192,9 +192,9 @@ class State:
     def __init__(self, database: Database) -> None:
         self._database = database
 
-    # ----------------------------------------------------------------------------------------------
+    # ----------------------------------------------------------------------------------
     # Runs and Paid Claims
-    # ----------------------------------------------------------------------------------------------
+    # ----------------------------------------------------------------------------------
 
     def create_run(self, run: Run) -> None:
         runs = schema.Runs
@@ -210,7 +210,9 @@ class State:
     def source_revision(self, scope: str) -> int:
         revision = fetch_scalar(
             self._database,
-            select(schema.SourceHeads.revision).where(schema.SourceHeads.scope == scope),
+            select(schema.SourceHeads.revision).where(
+                schema.SourceHeads.scope == scope
+            ),
             int,
         )
         return revision if revision is not None else 0
@@ -294,7 +296,8 @@ class State:
             Claim,
         )
         if previous is not None and (
-            previous.model_copy(update={'accounting_json': claim.accounting_json}) != claim
+            previous.model_copy(update={'accounting_json': claim.accounting_json})
+            != claim
             or not _same_json(previous.accounting_json, claim.accounting_json)
         ):
             raise InputError(f'Claim `{claim.id}` already has different metadata.')
@@ -492,7 +495,9 @@ class State:
             .order_by(requests.created_at, requests.id)
         )
         if unrecorded_only:
-            stmt = stmt.where(~exists(select(literal(1)).where(entries.attempt_id == starts.id)))
+            stmt = stmt.where(
+                ~exists(select(literal(1)).where(entries.attempt_id == starts.id))
+            )
         return execute(self._database, stmt).rows
 
     def trial_requests(self, run_id: str, trial_id: str) -> list[Row]:
@@ -528,7 +533,8 @@ class State:
         }
         if any(entry[name] != value for name, value in expected.items()):
             raise InputError(
-                f'Entry for claim `{claim_id}` differs from its frozen identity or accounting.'
+                f'Entry for claim `{claim_id}` differs from its frozen '
+                'identity or accounting.'
             )
 
         started_at = cast(str, entry['started_at'])
@@ -591,7 +597,9 @@ class State:
             or matched.claim_id != claim_id
             or not _same_json(matched.entry_json, entry_json)
         ):
-            raise InputError(f'Claim `{claim_id}` needs a matching live start or identical Entry.')
+            raise InputError(
+                f'Claim `{claim_id}` needs a matching live start or identical Entry.'
+            )
 
     def entries(self, scope: str) -> list[str]:
         entries = schema.AttemptEntries
@@ -683,7 +691,9 @@ class State:
             manifest_digest,
         )
         pending = schema.PendingTrialArtifacts
-        lookup = select(pending).where(pending.run_id == run_id, pending.trial_id == trial_id)
+        lookup = select(pending).where(
+            pending.run_id == run_id, pending.trial_id == trial_id
+        )
         self._insert_idempotent(
             pending,
             {
@@ -718,7 +728,9 @@ class State:
         return tuple(
             fetch_all(
                 self._database,
-                select(pending).where(pending.run_id == run_id).order_by(pending.trial_id),
+                select(pending)
+                .where(pending.run_id == run_id)
+                .order_by(pending.trial_id),
                 PendingArtifact,
             )
         )
@@ -824,13 +836,17 @@ class State:
         artifacts = schema.TrialArtifacts
         rows = execute(
             self._database,
-            select(artifacts).where(artifacts.run_id == run_id, artifacts.trial_id == trial_id),
+            select(artifacts).where(
+                artifacts.run_id == run_id, artifacts.trial_id == trial_id
+            ),
         ).rows
         if not rows:
             raise InputError(f'Trial `{trial_id}` has no registered artifacts.')
         return rows[0]
 
-    def trial_registered(self, run_id: str, trial_id: str, source_trial_id: str) -> bool:
+    def trial_registered(
+        self, run_id: str, trial_id: str, source_trial_id: str
+    ) -> bool:
         """Confirm an audited archive for the exact Harbor execution UUID."""
         artifacts = schema.TrialArtifacts
         return bool(
@@ -851,7 +867,9 @@ class State:
         runs = schema.Runs
         head = select(
             func.coalesce(
-                select(source_heads.revision).where(source_heads.scope == scope).scalar_subquery(),
+                select(source_heads.revision)
+                .where(source_heads.scope == scope)
+                .scalar_subquery(),
                 0,
             ).label('revision')
         ).cte('head')
@@ -942,11 +960,15 @@ class State:
             select(schema.Runs).where(schema.Runs.id == run_id),
             _StoredRun,
         )
-        return None if stored is None else Run.model_validate(stored.model_dump(exclude={'status'}))
+        return (
+            None
+            if stored is None
+            else Run.model_validate(stored.model_dump(exclude={'status'}))
+        )
 
-    # ----------------------------------------------------------------------------------------------
+    # ----------------------------------------------------------------------------------
     # Output Generations
-    # ----------------------------------------------------------------------------------------------
+    # ----------------------------------------------------------------------------------
 
     def collection(self, collection_id: str) -> Collection:
         stored = self._stored_collection(collection_id)
@@ -963,7 +985,9 @@ class State:
             f'Collection `{collection.id}` already has different metadata.',
         )
 
-    def stage_outputs(self, collection: str, outputs: Sequence[tuple[int, str]]) -> None:
+    def stage_outputs(
+        self, collection: str, outputs: Sequence[tuple[int, str]]
+    ) -> None:
         table = schema.CollectionOutputs
         for start in range(0, len(outputs), OUTPUTS_PER_STATEMENT):
             batch: list[tuple[int, str, str]] = []
@@ -1027,9 +1051,12 @@ class State:
             existing = {row.position: row for row in rows}
             for position, key, output_json in batch:
                 row = existing[position]
-                if row.output_key != key or not _same_json(row.output_json, output_json):
+                if row.output_key != key or not _same_json(
+                    row.output_json, output_json
+                ):
                     raise InputError(
-                        f'Collection `{collection}` already has a different output there.'
+                        f'Collection `{collection}` already has '
+                        'a different output there.'
                     )
 
     def seal_collection(self, collection: str) -> None:
@@ -1047,9 +1074,12 @@ class State:
         if (
             len(outputs) != stored.expected_count
             or [item.position for item in outputs] != list(range(stored.expected_count))
-            or manifest_digest(output.output_json for output in outputs) != stored.manifest_digest
+            or manifest_digest(output.output_json for output in outputs)
+            != stored.manifest_digest
         ):
-            raise InputError(f'Collection `{collection}` does not match its complete manifest.')
+            raise InputError(
+                f'Collection `{collection}` does not match its complete manifest.'
+            )
 
         collections = schema.Collections
         sealed = execute(
@@ -1068,12 +1098,18 @@ class State:
             .returning(collections.id),
         ).rows
         if not sealed and not self._stored_collection(collection).sealed:
-            raise InputError(f'Collection `{collection}` changed before it could be sealed.')
+            raise InputError(
+                f'Collection `{collection}` changed before it could be sealed.'
+            )
 
-    def activate_collection(self, collection: str, expected_previous: str | None) -> bool:
+    def activate_collection(
+        self, collection: str, expected_previous: str | None
+    ) -> bool:
         stored = self._stored_collection(collection)
         if not stored.sealed:
-            raise InputError(f'Collection `{collection}` must be sealed before activation.')
+            raise InputError(
+                f'Collection `{collection}` must be sealed before activation.'
+            )
         active = schema.ActiveCollections
         if expected_previous is None:
             changed = execute(
@@ -1135,9 +1171,9 @@ class State:
             raise InputError(f'Collection `{collection}` is not sealed.')
         return _generation(rows)
 
-    # ----------------------------------------------------------------------------------------------
+    # ----------------------------------------------------------------------------------
     # Canary History and Baselines
-    # ----------------------------------------------------------------------------------------------
+    # ----------------------------------------------------------------------------------
 
     def append_canary(self, run: str, record_json: str) -> None:
         record = _object(record_json)
@@ -1202,12 +1238,16 @@ class State:
                         records.run_id,
                     ).where(records.system == system, records.run_id == run),
                 )
-                .on_conflict_do_nothing(index_elements=[baselines.system, baselines.context_key])
+                .on_conflict_do_nothing(
+                    index_elements=[baselines.system, baselines.context_key]
+                )
                 .returning(baselines.run_id),
             ).rows
         )
 
-    def reset_baseline(self, system: str, *, source_fingerprint: str | None = None) -> int:
+    def reset_baseline(
+        self, system: str, *, source_fingerprint: str | None = None
+    ) -> int:
         baselines = schema.CanaryBaselines
         statement = delete(baselines).where(baselines.system == system)
         if source_fingerprint is not None:
@@ -1231,9 +1271,9 @@ class State:
             ).rows
         )
 
-    # ----------------------------------------------------------------------------------------------
+    # ----------------------------------------------------------------------------------
     # Persistence Helpers
-    # ----------------------------------------------------------------------------------------------
+    # ----------------------------------------------------------------------------------
 
     def _insert_idempotent[T](
         self,
@@ -1265,7 +1305,9 @@ class State:
 
     def _require_by_id[T: BaseModel](
         self,
-        table: type[schema.Runs] | type[schema.AttemptClaims] | type[schema.Collections],
+        table: type[schema.Runs]
+        | type[schema.AttemptClaims]
+        | type[schema.Collections],
         item_id: str,
         model: type[T],
         label: str,
@@ -1284,7 +1326,9 @@ class State:
         return Run.model_validate(stored.model_dump(exclude={'status'}))
 
     def _stored_claim(self, claim_id: str) -> _StoredClaim:
-        return self._require_by_id(schema.AttemptClaims, claim_id, _StoredClaim, 'Claim')
+        return self._require_by_id(
+            schema.AttemptClaims, claim_id, _StoredClaim, 'Claim'
+        )
 
     def _stored_collection(self, collection_id: str) -> _StoredCollection:
         return self._require_by_id(

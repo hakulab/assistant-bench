@@ -15,7 +15,9 @@ class TestEvaluate:
             '```text\n山间,晨雾…\n```',
         ],
     )
-    def test_exact_raw_quotes_preserve_block_markup_and_multiple_lines(self, quote: str) -> None:
+    def test_exact_raw_quotes_preserve_block_markup_and_multiple_lines(
+        self, quote: str
+    ) -> None:
         context = CheckContext(
             language='zh',
             rules=['han-punctuation', 'ellipsis'],
@@ -30,8 +32,12 @@ class TestEvaluate:
         assert not failing.passed
 
     @pytest.mark.parametrize('forged', ['\x1e', '\x1e\x1e', '\x1e\x1e\x1e'])
-    def test_response_characters_cannot_forge_a_quote_exemption(self, forged: str) -> None:
-        context = CheckContext(language='zh', rules=['han-punctuation'], quoted_input=['保留。'])
+    def test_response_characters_cannot_forge_a_quote_exemption(
+        self, forged: str
+    ) -> None:
+        context = CheckContext(
+            language='zh', rules=['han-punctuation'], quoted_input=['保留。']
+        )
 
         result = evaluate(context, '山间,' + forged + '晨雾。', completed=True)
 
@@ -48,7 +54,9 @@ class TestEvaluate:
             '山间[,](https://example.com) 晨雾。',
         ],
     )
-    def test_han_punctuation_checks_whitespace_inside_one_prose_span(self, text: str) -> None:
+    def test_han_punctuation_checks_whitespace_inside_one_prose_span(
+        self, text: str
+    ) -> None:
         context = CheckContext(language='zh', rules=['han-punctuation'])
 
         result = evaluate(context, text, completed=True)
@@ -65,7 +73,9 @@ class TestEvaluate:
             '山间, **保留,原文…**\n晨雾。',
         ],
     )
-    def test_han_punctuation_preserves_paragraph_and_protected_boundaries(self, text: str) -> None:
+    def test_han_punctuation_preserves_paragraph_and_protected_boundaries(
+        self, text: str
+    ) -> None:
         context = CheckContext(
             language='zh',
             rules=['han-punctuation', 'ellipsis'],
@@ -77,7 +87,9 @@ class TestEvaluate:
         assert result.passed
 
     def test_an_exact_quote_alone_is_not_authored_prose(self) -> None:
-        context = CheckContext(language='en', rules=['ellipsis'], quoted_input=['**Wait…**'])
+        context = CheckContext(
+            language='en', rules=['ellipsis'], quoted_input=['**Wait…**']
+        )
 
         result = evaluate(context, '**Wait…**', completed=True)
 
@@ -165,8 +177,12 @@ class TestEvaluate:
             ),
         ],
     )
-    def test_rules(self, rule: CheckRule, good: str, bad: str, context: dict[str, str]) -> None:
-        settings = CheckContext.model_validate({'language': 'en', 'rules': [rule]} | context)
+    def test_rules(
+        self, rule: CheckRule, good: str, bad: str, context: dict[str, str]
+    ) -> None:
+        settings = CheckContext.model_validate(
+            {'language': 'en', 'rules': [rule]} | context
+        )
 
         passing = evaluate(settings, good, completed=True)
         failing = evaluate(settings, bad, completed=True)
@@ -195,7 +211,9 @@ class TestEvaluate:
         assert evaluate(context, wrapper.format('Wait...'), completed=True).passed
 
     @pytest.mark.parametrize('fence', ['text', 'txt'])
-    def test_directory_tree_checks_text_and_txt_fences_as_trees(self, fence: str) -> None:
+    def test_directory_tree_checks_text_and_txt_fences_as_trees(
+        self, fence: str
+    ) -> None:
         context = CheckContext(
             language='en',
             kind='directory-tree',
@@ -216,7 +234,9 @@ class TestEvaluate:
     def test_directory_tree_ignores_markdown_prose_fences_for_tree_comments(
         self,
     ) -> None:
-        context = CheckContext(language='en', kind='directory-tree', rules=['tree-comments'])
+        context = CheckContext(
+            language='en', kind='directory-tree', rules=['tree-comments']
+        )
         text = (
             '```markdown\n'
             'See issue #1 for details.\n'
@@ -244,9 +264,9 @@ class TestEvaluate:
         )
 
         assert evaluate(list_context, '- First…\n- Second.', completed=True).passed
-        assert not evaluate(list_context, '- First…\n\n- Second.', completed=True).rules[
-            'list-spacing'
-        ]
+        assert not evaluate(
+            list_context, '- First…\n\n- Second.', completed=True
+        ).rules['list-spacing']
         assert not evaluate(paragraph_context, 'First…\nSecond.', completed=True).rules[
             'paragraph-lines'
         ]
@@ -256,7 +276,8 @@ class TestEvaluate:
             language='en', rules=['ellipsis', 'curly-quotes'], quoted_input=['“Wait…”']
         )
         text = (
-            'A [link](https://example.com/…). `“Code…”`\n\n> “Wait…”\n\n```python\nprint("…")\n```'
+            'A [link](https://example.com/…). `“Code…”`\n\n> “Wait…”\n\n'
+            '```python\nprint("…")\n```'
         )
 
         result = evaluate(context, text, completed=True)
@@ -264,8 +285,12 @@ class TestEvaluate:
         assert result.passed
         assert not evaluate(context, text + '\n\nWait…', completed=True).passed
 
-    @pytest.mark.parametrize('text', [None, '', '   ', '```python\nprint(1)\n```', '`only_code`'])
-    def test_missing_and_prose_free_responses_fail_all_rules(self, text: str | None) -> None:
+    @pytest.mark.parametrize(
+        'text', [None, '', '   ', '```python\nprint(1)\n```', '`only_code`']
+    )
+    def test_missing_and_prose_free_responses_fail_all_rules(
+        self, text: str | None
+    ) -> None:
         context = CheckContext(language='en', rules=['ellipsis', 'curly-quotes'])
 
         result = evaluate(context, text, completed=True)

@@ -45,7 +45,9 @@ class _Config(BaseModel):
 
 
 @contextmanager
-def connect(target: TargetName, *, credential: str | None = None) -> Generator[database.Database]:
+def connect(
+    target: TargetName, *, credential: str | None = None
+) -> Generator[database.Database]:
     """Open the target's database with the token in the file `.env` names.
 
     Raises
@@ -61,7 +63,9 @@ def connect(target: TargetName, *, credential: str | None = None) -> Generator[d
         if binding.binding == 'DB'
     ]
     if len(databases) != 1:
-        raise InputError(f'Target `{target}` needs one `DB` binding in `web/wrangler.toml`.')
+        raise InputError(
+            f'Target `{target}` needs one `DB` binding in `web/wrangler.toml`.'
+        )
 
     binding = databases[0]
     if binding.database_id is None:
@@ -82,7 +86,9 @@ def connect(target: TargetName, *, credential: str | None = None) -> Generator[d
 
 def token() -> str:
     sources = [
-        (name, path) for name in (TOKEN_FILE_VAR, ENV_FILE_VAR) if (path := os.environ.get(name))
+        (name, path)
+        for name in (TOKEN_FILE_VAR, ENV_FILE_VAR)
+        if (path := os.environ.get(name))
     ]
     if len(sources) != 1:
         raise InputError(
@@ -100,7 +106,9 @@ def token() -> str:
         ) from error
 
     token = (
-        dotenv_values(stream=StringIO(text), interpolate=False).get('CLOUDFLARE_API_TOKEN')
+        dotenv_values(stream=StringIO(text), interpolate=False).get(
+            'CLOUDFLARE_API_TOKEN'
+        )
         if name == ENV_FILE_VAR
         else text
     )

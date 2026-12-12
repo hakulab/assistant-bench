@@ -13,7 +13,9 @@ from assistant_bench.messages import InputError
 
 class TestArtifact:
     @pytest.mark.parametrize('harness', ['claude-code', 'codex'])
-    @pytest.mark.parametrize('valid', [True, False], ids=['verified', 'checksum-mismatch'])
+    @pytest.mark.parametrize(
+        'valid', [True, False], ids=['verified', 'checksum-mismatch']
+    )
     def test_caches_only_an_artifact_matching_the_vendor_checksum(
         self,
         data_dir: Path,
@@ -189,7 +191,9 @@ class TestArtifact:
         path = cache.artifact('custom-cli', '1.2.3', 'x86_64')
         reused = cache.artifact('custom-cli', '1.2.3', 'x86_64')
 
-        assert path == (data_dir / 'agents' / 'custom-cli' / '1.2.3' / 'linux-x64' / 'custom')
+        assert path == (
+            data_dir / 'agents' / 'custom-cli' / '1.2.3' / 'linux-x64' / 'custom'
+        )
         assert reused == path
         assert path.read_bytes() == payload
         assert path.stat().st_mode & 0o111

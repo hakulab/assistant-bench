@@ -35,7 +35,10 @@ class Generation(BaseModel):
 def parse_generation(project: str, lock: str) -> Generation:
     """Read a revision's declared protocols and locked Harbor version."""
     config = tomllib.loads(project)['tool']['assistant-bench']
-    packages = {package['name']: package['version'] for package in tomllib.loads(lock)['package']}
+    packages = {
+        package['name']: package['version']
+        for package in tomllib.loads(lock)['package']
+    }
     return Generation(
         protocol=config['generation-protocol'],
         harbor=packages['harbor'],

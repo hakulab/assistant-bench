@@ -83,9 +83,9 @@ class _Candidate:
         return _reward(self.trial.result) is not None
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Collection
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -129,7 +129,9 @@ def collect(family: Family, roster: list[System], context: RunContext) -> Collec
     for entry in entries:
         if isinstance(entry, Entry):
             by_trial[(entry.job, entry.trial)].append(entry)
-    cases = {case.id: case for case in load_cases(family, private_root=context.private_root)}
+    cases = {
+        case.id: case for case in load_cases(family, private_root=context.private_root)
+    }
     expected = current_inputs(family, roster)
     candidates = [
         candidate
@@ -169,14 +171,18 @@ def collect(family: Family, roster: list[System], context: RunContext) -> Collec
         )
     )
 
-    groups: defaultdict[tuple[str, str, str | None], list[_Candidate]] = defaultdict(list)
+    groups: defaultdict[tuple[str, str, str | None], list[_Candidate]] = defaultdict(
+        list
+    )
 
     solutions: set[tuple[str, str]] = set()
     for candidate in candidates:
         if (candidate.job, candidate.name) in solutions:
             continue
         solutions.add((candidate.job, candidate.name))
-        groups[(candidate.case, candidate.system, candidate.fingerprint)].append(candidate)
+        groups[(candidate.case, candidate.system, candidate.fingerprint)].append(
+            candidate
+        )
 
     outputs = sorted(
         (
@@ -210,12 +216,14 @@ def collect(family: Family, roster: list[System], context: RunContext) -> Collec
     return Collection(outputs, summarize(entries), generation)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Trials
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
-def read_trials(family: Family, job_dir: Path, *, private_root: Path | None = None) -> list[Output]:
+def read_trials(
+    family: Family, job_dir: Path, *, private_root: Path | None = None
+) -> list[Output]:
     """Return one output per finished trial of a case the family still has.
 
     Raises
@@ -246,7 +254,9 @@ def _read_trials(
     records: list[_Candidate] = []
     for trial in trials:
         case = trial.task_name.removeprefix(f'{family.name}/')
-        if versions is not None and not _is_current(trial.lock.task.version, versions.get(case)):
+        if versions is not None and not _is_current(
+            trial.lock.task.version, versions.get(case)
+        ):
             continue
         records.append(_Candidate(trial, _origin(trial, by_id), case))
 
@@ -291,9 +301,9 @@ def _origin(trial: SourceTrial, trials: dict[UUID, SourceTrial]) -> SourceTrial:
     return trial
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Extraction
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def _output(
@@ -403,7 +413,9 @@ def _text(
                 case VotesSettings() if reward is not None:
                     artifacts = TrialPaths(origin.trial_dir).artifacts_dir
                     return workspace_diff(
-                        case_task(family, case, private_root=private_root) / 'environment' / 'app',
+                        case_task(family, case, private_root=private_root)
+                        / 'environment'
+                        / 'app',
                         source_host_path(artifacts, WORKSPACE),
                     )
                 case VotesSettings() | TaskTestsSettings() | CheckersSettings():

@@ -24,14 +24,16 @@ SYSTEMS_FILE = 'systems.toml'
 Api = Literal['openai-chat-completions', 'openai-responses', 'anthropic-messages']
 type SystemKey = Annotated[str, StringConstraints(pattern=r'^[a-z0-9][a-z0-9.-]*$')]
 type ModelKey = SystemKey
-type NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+type NonEmptyStr = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1)
+]
 type DisplayName = NonEmptyStr
 type Rate = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Model Catalog
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class Price(BaseModel):
@@ -61,10 +63,14 @@ class Price(BaseModel):
             + output_tokens * self.output
         ) / 1_000_000
 
-    def full_context_ceiling(self, context_window: int, max_output_tokens: int) -> float:
+    def full_context_ceiling(
+        self, context_window: int, max_output_tokens: int
+    ) -> float:
         """Price a full input and output allowance at the highest known rates."""
         input_rate = max(self.input, self.cache_read, self.cache_write or 0)
-        return (context_window * input_rate + max_output_tokens * self.output) / 1_000_000
+        return (
+            context_window * input_rate + max_output_tokens * self.output
+        ) / 1_000_000
 
 
 class CatalogModel(BaseModel):
@@ -91,10 +97,14 @@ class CatalogModel(BaseModel):
         return self
 
 
-_MODELS = TypeAdapter(dict[ModelKey, CatalogModel], config=ConfigDict(title=MODELS_FILE))
+_MODELS = TypeAdapter(
+    dict[ModelKey, CatalogModel], config=ConfigDict(title=MODELS_FILE)
+)
 
 
-def load_models(path: Path | None = None, *, root: Path = REPO_ROOT) -> dict[str, CatalogModel]:
+def load_models(
+    path: Path | None = None, *, root: Path = REPO_ROOT
+) -> dict[str, CatalogModel]:
     path = root / MODELS_FILE if path is None else path
     return parse_models(path.read_text())
 
@@ -103,9 +113,9 @@ def parse_models(document: str) -> dict[str, CatalogModel]:
     return validated_toml(_MODELS, document, f'`{MODELS_FILE}`')
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Systems
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class SystemConfig(BaseModel):
@@ -142,12 +152,16 @@ class SystemAlias(BaseModel):
             raise ValueError('`harness` and `version` must be set together')
         if self.prompt is not None and self.harness is not None:
             raise ValueError('`prompt` and `harness` cannot be set together')
-        if self.condition == 'default' and (self.prompt is not None or self.harness is not None):
+        if self.condition == 'default' and (
+            self.prompt is not None or self.harness is not None
+        ):
             raise ValueError('`default` is reserved for the canonical configuration')
         return self
 
 
-_CONFIGS = TypeAdapter(dict[SystemKey, SystemConfig], config=ConfigDict(title=SYSTEMS_FILE))
+_CONFIGS = TypeAdapter(
+    dict[SystemKey, SystemConfig], config=ConfigDict(title=SYSTEMS_FILE)
+)
 
 
 class SystemIdentity(BaseModel):
@@ -249,10 +263,13 @@ def parse_systems(
             )
         owner = pairs.setdefault((config.model, config.effort), name)
         if owner != name:
-            raise InputError(f'Systems `{owner}` and `{name}` define the same model and effort.')
+            raise InputError(
+                f'Systems `{owner}` and `{name}` define the same model and effort.'
+            )
 
     return {
-        name: resolve_system(name, config, models, generation) for name, config in configs.items()
+        name: resolve_system(name, config, models, generation)
+        for name, config in configs.items()
     }
 
 
@@ -276,11 +293,14 @@ def resolve_system(
     """
     entry = _catalog_model(name, config.model, models)
     if config.api not in entry.apis:
-        raise InputError(f'System `{name}`: API `{config.api}` is not one of {code(entry.apis)}.')
+        raise InputError(
+            f'System `{name}`: API `{config.api}` is not one of {code(entry.apis)}.'
+        )
 
     if config.api == 'anthropic-messages' and entry.efforts is None:
         raise InputError(
-            f"System `{name}`: native Messages requires the catalog model's effort rules."
+            f"System `{name}`: native Messages requires the catalog model's "
+            'effort rules.'
         )
     _check_effort(name, config.effort, entry.efforts)
 
@@ -303,7 +323,9 @@ def resolve_system(
     )
 
 
-def resolve_alias(name: str, alias: SystemAlias, base: System, *, prompt_root: Path) -> System:
+def resolve_alias(
+    name: str, alias: SystemAlias, base: System, *, prompt_root: Path
+) -> System:
     """Resolve a family alias against its canonical system.
 
     Keeps the alias's storage key while applying the family-local display name,
@@ -318,10 +340,13 @@ def resolve_alias(name: str, alias: SystemAlias, base: System, *, prompt_root: P
     """
     api = alias.api or base.api
     if alias.api is not None and api not in base.supported_apis:
-        raise InputError(f'System `{name}`: API `{api}` is not one of {code(base.supported_apis)}.')
+        raise InputError(
+            f'System `{name}`: API `{api}` is not one of {code(base.supported_apis)}.'
+        )
     if api == 'anthropic-messages' and base.effort is None:
         raise InputError(
-            f"System `{name}`: native Messages requires the catalog model's effort rules."
+            f"System `{name}`: native Messages requires the catalog model's "
+            'effort rules.'
         )
     return base.model_copy(
         update={
@@ -337,12 +362,16 @@ def resolve_alias(name: str, alias: SystemAlias, base: System, *, prompt_root: P
     )
 
 
-def _catalog_model(name: str, model: str, models: Mapping[str, CatalogModel]) -> CatalogModel:
+def _catalog_model(
+    name: str, model: str, models: Mapping[str, CatalogModel]
+) -> CatalogModel:
     entry = models.get(model)
     if entry is None:
         close = difflib.get_close_matches(model, models)
         hint = f' Check it against {code(close)}.' if close else ''
-        raise InputError(f'System `{name}`: model `{model}` is not in `{MODELS_FILE}`.{hint}')
+        raise InputError(
+            f'System `{name}`: model `{model}` is not in `{MODELS_FILE}`.{hint}'
+        )
     return entry
 
 
@@ -352,13 +381,15 @@ def _prompt(name: str, reference: str | None, prompt_root: Path) -> str | None:
     relative = Path(reference)
     if relative.is_absolute() or '..' in relative.parts:
         raise InputError(
-            f"System `{name}`: prompt `{reference}` must be a path inside the family's directory."
+            f'System `{name}`: prompt `{reference}` must be a path inside the '
+            "family's directory."
         )
     base = prompt_root.resolve()
     candidate = (prompt_root / relative).resolve()
     if not candidate.is_relative_to(base):
         raise InputError(
-            f"System `{name}`: prompt `{reference}` must stay inside the family's directory."
+            f'System `{name}`: prompt `{reference}` must stay inside the '
+            "family's directory."
         )
     if not candidate.is_file():
         raise InputError(f'System `{name}`: prompt file `{reference}` does not exist.')
@@ -379,7 +410,9 @@ def _check_effort(
     elif effort is None:
         raise InputError(f'System `{name}`: the model requires an effort.')
     elif effort not in efforts:
-        raise InputError(f'System `{name}`: effort `{effort}` is not one of {code(efforts)}.')
+        raise InputError(
+            f'System `{name}`: effort `{effort}` is not one of {code(efforts)}.'
+        )
 
 
 def _price(price: Price | None) -> Price | None:

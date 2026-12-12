@@ -64,9 +64,9 @@ def audit_trial(root: Path, secrets: set[str]) -> None:
             )
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Models
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class _Model(BaseModel):
@@ -166,7 +166,9 @@ class TrialManifest(_Model):
                 or parts[:2] != ('job', self.trial_name)
                 or parts[2] not in TRIAL_DIRECTORIES
             ):
-                raise ValueError('manifest directories must belong to the selected trial')
+                raise ValueError(
+                    'manifest directories must belong to the selected trial'
+                )
         file_paths = set(paths)
         aliases: dict[str, str] = {}
         for path in (*self.directories, *paths):
@@ -194,11 +196,15 @@ class TrialManifest(_Model):
             ),
         }
         if not required.issubset(paths):
-            raise ValueError('a trial needs its job config and trial config, lock, and result')
+            raise ValueError(
+                'a trial needs its job config and trial config, lock, and result'
+            )
         for entry in self.files:
             parts = _path_parts(entry.path)
             if not _selected_path(parts, self.trial_name):
-                raise ValueError('manifest files must belong to the selected job and trial')
+                raise ValueError(
+                    'manifest files must belong to the selected job and trial'
+                )
             if entry.path in required and entry.mode == '120000':
                 raise ValueError('required trial records must be regular files')
         return self
@@ -215,7 +221,10 @@ def snapshot_trial(source_job_dir: Path, destination: Path, trial_name: str) -> 
     directories, files = _selected(source_job_dir, trial_name)
     _restore(
         destination,
-        {entry.path.removeprefix('job/'): (entry.mode, content) for entry, content in files},
+        {
+            entry.path.removeprefix('job/'): (entry.mode, content)
+            for entry, content in files
+        },
         directories=[directory.removeprefix('job/') for directory in directories],
     )
 
@@ -253,12 +262,14 @@ def build_manifest(
             files=tuple(entry for entry, _ in files),
         )
     except ValidationError as error:
-        raise InputError('The selected files do not form a complete trial manifest.') from error
+        raise InputError(
+            'The selected files do not form a complete trial manifest.'
+        ) from error
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Repository
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class _Repository(BaseModel):
@@ -277,7 +288,9 @@ class ArtifactRepository:
         if not re.fullmatch(
             r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', repository_slug
         ):
-            raise InputError('A private artifact repository must be named `owner/repository`.')
+            raise InputError(
+                'A private artifact repository must be named `owner/repository`.'
+            )
         self.repository_slug = repository_slug
 
     def head(self) -> str:
@@ -302,11 +315,15 @@ class ArtifactRepository:
             _git(clone, ['fetch', '--no-tags', 'origin', revision])
             entries = _tree_files(clone, revision, 'cases')
             if not entries or any(not path.startswith('cases/') for path in entries):
-                raise InputError('The private source revision contains no `cases/` tree.')
+                raise InputError(
+                    'The private source revision contains no `cases/` tree.'
+                )
             _restore(destination, entries)
         return destination / 'cases'
 
-    def stage_trials(self, archives: Sequence[MaterializedTrial]) -> tuple[StagedArtifact, ...]:
+    def stage_trials(
+        self, archives: Sequence[MaterializedTrial]
+    ) -> tuple[StagedArtifact, ...]:
         """Stage one Run's audited trials and confirm its remote branch references.
 
         Archives must name distinct immutable paths. Existing identical trials
@@ -327,7 +344,9 @@ class ArtifactRepository:
                 raise InputError('A publication batch must name distinct trial paths.')
             directories, selected = _selected(archive.job, manifest.trial_name)
             if tuple(entry for entry, _ in selected) != manifest.files:
-                raise InputError('The selected trial files differ from their audited manifest.')
+                raise InputError(
+                    'The selected trial files differ from their audited manifest.'
+                )
             if directories != manifest.directories:
                 raise InputError(
                     'The selected trial directories differ from their audited manifest.'
@@ -335,7 +354,8 @@ class ArtifactRepository:
             content = manifest.content()
             contents[manifest.path] = content
             expected[manifest.path] = {
-                f'{manifest.path}/{entry.path}': (entry.mode, value) for entry, value in selected
+                f'{manifest.path}/{entry.path}': (entry.mode, value)
+                for entry, value in selected
             }
             expected[manifest.path][f'{manifest.path}/manifest.json'] = (
                 '100644',
@@ -379,7 +399,9 @@ class ArtifactRepository:
                             manifest_digest=sha256(contents[path]).hexdigest(),
                         )
                 missing = {
-                    path: files for path, files in expected.items() if path not in references
+                    path: files
+                    for path, files in expected.items()
+                    if path not in references
                 }
                 if not missing:
                     self._confirm(clone, tuple(references.values()), contents, branch)
@@ -402,16 +424,24 @@ class ArtifactRepository:
                     ancestor = clone
                     for component in path.split('/')[:-1]:
                         ancestor /= component
-                        if ancestor.is_symlink() or (ancestor.exists() and not ancestor.is_dir()):
+                        if ancestor.is_symlink() or (
+                            ancestor.exists() and not ancestor.is_dir()
+                        ):
                             raise InputError(
-                                'The trial path cannot traverse a tracked file or symlink.'
+                                'The trial path cannot traverse a tracked file '
+                                'or symlink.'
                             )
                     _restore(
                         clone / path,
-                        {name.removeprefix(f'{path}/'): value for name, value in files.items()},
+                        {
+                            name.removeprefix(f'{path}/'): value
+                            for name, value in files.items()
+                        },
                     )
                 staged = {
-                    name: value for files in missing.values() for name, value in files.items()
+                    name: value
+                    for files in missing.values()
+                    for name, value in files.items()
                 }
                 _git(
                     clone,
@@ -424,11 +454,15 @@ class ArtifactRepository:
                     ],
                     content=b''.join(os.fsencode(path) + b'\0' for path in staged),
                 )
-                _git(clone, ['commit', '-m', 'feat(artifacts): record immutable trials'])
+                _git(
+                    clone, ['commit', '-m', 'feat(artifacts): record immutable trials']
+                )
                 commit = _git(clone, ['rev-parse', 'HEAD']).stdout.decode().strip()
                 for path, files in missing.items():
                     if _tree_files(clone, commit, path) != files:
-                        raise InputError('The artifact commit changed the audited trial files.')
+                        raise InputError(
+                            'The artifact commit changed the audited trial files.'
+                        )
                 changed = _git(
                     clone,
                     [
@@ -442,7 +476,9 @@ class ArtifactRepository:
                     ],
                 ).stdout
                 if set(parse_nul_bytes(changed)) != set(staged):
-                    raise InputError('The artifact commit changed paths outside this batch.')
+                    raise InputError(
+                        'The artifact commit changed paths outside this batch.'
+                    )
                 self._metadata()
                 pushed = _git(
                     clone,
@@ -452,7 +488,9 @@ class ArtifactRepository:
                 if pushed.returncode:
                     if _remote_head(clone, branch) != staged_head:
                         continue
-                    raise InputError('The immutable trial could not be pushed to the repository.')
+                    raise InputError(
+                        'The immutable trial could not be pushed to the repository.'
+                    )
                 for path in missing:
                     references[path] = ArtifactRef(
                         commit_sha=commit,
@@ -488,9 +526,14 @@ class ArtifactRepository:
             ]
         )
         try:
-            requests = [_PullRequest.model_validate(value) for value in json.loads(response.stdout)]
+            requests = [
+                _PullRequest.model_validate(value)
+                for value in json.loads(response.stdout)
+            ]
         except (ValidationError, ValueError, TypeError) as error:
-            raise InputError('GitHub returned unreadable artifact pull requests.') from error
+            raise InputError(
+                'GitHub returned unreadable artifact pull requests.'
+            ) from error
         if len(requests) > 1:
             raise InputError('The artifact run has multiple publication pull requests.')
         if not requests:
@@ -514,7 +557,9 @@ class ArtifactRepository:
             try:
                 requests = [_PullRequest.model_validate_json(response.stdout)]
             except ValidationError as error:
-                raise InputError('GitHub returned an unreadable artifact pull request.') from error
+                raise InputError(
+                    'GitHub returned an unreadable artifact pull request.'
+                ) from error
         request = requests[0]
         for side, reference in ((request.head, branch), (request.base, 'main')):
             if (
@@ -522,7 +567,9 @@ class ArtifactRepository:
                 or side.repo is None
                 or side.repo.full_name.casefold() != self.repository_slug.casefold()
             ):
-                raise InputError('The artifact pull request names another repository or branch.')
+                raise InputError(
+                    'The artifact pull request names another repository or branch.'
+                )
         state: Literal['OPEN', 'CLOSED', 'MERGED']
         if request.merged_at:
             state = 'MERGED'
@@ -542,7 +589,9 @@ class ArtifactRepository:
     ) -> str | None:
         """Audit the merged Run against its staged bytes and immutable receipts."""
         if publication.state == 'CLOSED':
-            raise InputError(f'Artifact publication `{publication.url}` needs reopening.')
+            raise InputError(
+                f'Artifact publication `{publication.url}` needs reopening.'
+            )
         if publication.state != 'MERGED':
             return None
         canonical = publication.merge_sha
@@ -556,7 +605,9 @@ class ArtifactRepository:
                 raise InputError('The artifact repository has no canonical main.')
             _git(clone, ['fetch', '--no-tags', 'origin', head, canonical])
             if not is_ancestor(clone, canonical, head):
-                raise InputError('The merged artifact commit is not retained by remote `main`.')
+                raise InputError(
+                    'The merged artifact commit is not retained by remote `main`.'
+                )
             expected_paths: set[str] = set()
             for receipt in receipts:
                 if receipt.run_id != publication.run_id:
@@ -569,26 +620,40 @@ class ArtifactRepository:
                         manifest_digest=receipt.manifest_digest,
                     ),
                 )[0]
-                expected_paths.update(f'{receipt.path}/{entry.path}' for entry in manifest.files)
+                expected_paths.update(
+                    f'{receipt.path}/{entry.path}' for entry in manifest.files
+                )
                 expected_paths.add(f'{receipt.path}/manifest.json')
                 if (
                     manifest.run_id != receipt.run_id
                     or manifest.trial_name != receipt.trial_id
                     or manifest.trial_id != receipt.source_trial_id
                 ):
-                    raise InputError('The publication receipt has a conflicting trial identity.')
+                    raise InputError(
+                        'The publication receipt has a conflicting trial identity.'
+                    )
             actual_paths = {
                 entry.path
-                for entry in _tree_entries(clone, canonical, f'runs/{publication.run_id}')
+                for entry in _tree_entries(
+                    clone, canonical, f'runs/{publication.run_id}'
+                )
             }
             if actual_paths != expected_paths:
-                raise InputError('The merged Run contains artifacts outside its pending receipts.')
-            changed = _git(clone, ['diff', '--name-only', '-z', f'{canonical}^1', canonical]).stdout
+                raise InputError(
+                    'The merged Run contains artifacts outside its pending receipts.'
+                )
+            changed = _git(
+                clone, ['diff', '--name-only', '-z', f'{canonical}^1', canonical]
+            ).stdout
             if set(parse_nul_bytes(changed)) != expected_paths:
-                raise InputError('The artifact publication changed paths outside its audited Run.')
+                raise InputError(
+                    'The artifact publication changed paths outside its audited Run.'
+                )
         return canonical
 
-    def materialize(self, reference: ArtifactRef, destination: Path) -> MaterializedTrial:
+    def materialize(
+        self, reference: ArtifactRef, destination: Path
+    ) -> MaterializedTrial:
         """Restore verified raw job files into an empty private directory.
 
         No JSON paths are rewritten. The execution layer prepares Harbor's
@@ -615,12 +680,16 @@ class ArtifactRepository:
         try:
             repository = _Repository.model_validate_json(response.stdout)
         except ValidationError as error:
-            raise InputError('GitHub returned unreadable artifact repository metadata.') from error
+            raise InputError(
+                'GitHub returned unreadable artifact repository metadata.'
+            ) from error
         if (
             repository.full_name.casefold() != self.repository_slug.casefold()
             or not repository.private
         ):
-            raise InputError('Artifacts require the configured private GitHub repository.')
+            raise InputError(
+                'Artifacts require the configured private GitHub repository.'
+            )
         if repository.default_branch not in (None, 'main'):
             raise InputError(
                 'The private artifact repository must use `main` as its default branch.'
@@ -647,7 +716,9 @@ class ArtifactRepository:
                 ['show', f'{reference.commit_sha}:{reference.path}/manifest.json'],
             ).stdout
             if confirmed != contents[reference.path]:
-                raise InputError('The remote trial manifest differs from the published manifest.')
+                raise InputError(
+                    'The remote trial manifest differs from the published manifest.'
+                )
 
 
 def _staged(
@@ -664,7 +735,9 @@ def _staged(
     )
 
 
-def _materialize_trial(clone: Path, reference: ArtifactRef, destination: Path) -> MaterializedTrial:
+def _materialize_trial(
+    clone: Path, reference: ArtifactRef, destination: Path
+) -> MaterializedTrial:
     manifest, files = _read_trial(clone, reference)
     _restore(destination, files, directories=manifest.directories)
     return MaterializedTrial(job=destination / 'job', manifest=manifest)
@@ -693,23 +766,30 @@ def _read_trial(
     for path, (mode, value) in files.items():
         entry = expected[path]
         if mode != entry.mode or sha256(value).hexdigest() != entry.sha256:
-            raise InputError('An artifact file differs from its recorded mode or digest.')
+            raise InputError(
+                'An artifact file differs from its recorded mode or digest.'
+            )
         verified[entry.path] = (mode, value)
     return manifest, verified
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # File Selection
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def _path_parts(path: str) -> tuple[str, ...]:
     parts = tuple(path.split('/'))
     if any(
-        part in ('', '.', '..') or '\0' in part or part.casefold() == '.git' or part in LEFT_OUT
+        part in ('', '.', '..')
+        or '\0' in part
+        or part.casefold() == '.git'
+        or part in LEFT_OUT
         for part in parts
     ):
-        raise ValueError('artifact paths must be relative and exclude Git internals and caches')
+        raise ValueError(
+            'artifact paths must be relative and exclude Git internals and caches'
+        )
     return parts
 
 
@@ -785,7 +865,9 @@ def _selected_paths(root: Path, trial_name: str) -> Iterator[Path]:
             raise InputError('A selected trial artifact directory cannot be a symlink.')
         if directory.exists():
             if not directory.is_dir():
-                raise InputError('A selected trial artifact directory must be a regular directory.')
+                raise InputError(
+                    'A selected trial artifact directory must be a regular directory.'
+                )
             paths.append(directory)
             paths.extend(_walk(directory))
     yield from sorted(paths, key=lambda path: path.relative_to(root).as_posix())
@@ -800,9 +882,9 @@ def _walk(root: Path) -> Iterator[Path]:
             yield from _walk(path)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Git Objects
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -858,12 +940,16 @@ def _clone(repository: _Repository, root: Path, *, partial: bool) -> Path:
     )
     information = clone / '.git' / 'info'
     information.mkdir(exist_ok=True)
-    (information / 'attributes').write_text('* -text -filter -ident -working-tree-encoding\n')
+    (information / 'attributes').write_text(
+        '* -text -filter -ident -working-tree-encoding\n'
+    )
     return clone
 
 
 def _remote_head(root: Path, branch: str = 'main') -> str | None:
-    output = _git(root, ['ls-remote', '--heads', 'origin', f'refs/heads/{branch}']).stdout
+    output = _git(
+        root, ['ls-remote', '--heads', 'origin', f'refs/heads/{branch}']
+    ).stdout
     return output.decode().split()[0] if output else None
 
 
@@ -903,7 +989,9 @@ def _tree_entries(root: Path, commit: str, path: str) -> Iterator[_TreeEntry]:
         try:
             _path_parts(name)
         except ValueError as error:
-            raise InputError('The private repository contains an unsafe artifact path.') from error
+            raise InputError(
+                'The private repository contains an unsafe artifact path.'
+            ) from error
         yield _TreeEntry(name, cast(GitMode, mode), object_id)
 
 
@@ -914,7 +1002,8 @@ def _restore(
     directories: Sequence[str] = (),
 ) -> None:
     if destination.is_symlink() or (
-        destination.exists() and (not destination.is_dir() or any(destination.iterdir()))
+        destination.exists()
+        and (not destination.is_dir() or any(destination.iterdir()))
     ):
         raise InputError('Artifact restoration needs an empty destination directory.')
     paths = set(files)
@@ -936,9 +1025,13 @@ def _restore(
                 child = directory / component
                 if child not in created:
                     if child.is_symlink():
-                        raise InputError('An artifact directory cannot traverse a symlink.')
+                        raise InputError(
+                            'An artifact directory cannot traverse a symlink.'
+                        )
                     if child.exists():
-                        raise InputError('Artifact paths collide on the destination filesystem.')
+                        raise InputError(
+                            'Artifact paths collide on the destination filesystem.'
+                        )
                     child.mkdir()
                     created.add(child)
                 directory = child
@@ -951,7 +1044,9 @@ def _restore(
             directory = ensure_dir(parts[:-1])
             path = directory / parts[-1]
             if path.is_symlink() or path.exists():
-                raise InputError('Artifact paths collide on the destination filesystem.')
+                raise InputError(
+                    'Artifact paths collide on the destination filesystem.'
+                )
             if mode == '120000':
                 path.symlink_to(os.fsdecode(content))
             else:

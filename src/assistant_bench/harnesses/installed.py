@@ -34,9 +34,9 @@ from assistant_bench.harnesses.options import Labels
 from assistant_bench.harnesses.usage import record_calls
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Options
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class PinnedVersion(BaseModel):
@@ -51,7 +51,9 @@ class PinnedVersion(BaseModel):
 
 
 class ClaudeCodeOptions(PinnedVersion, HarborClaudeCodeOptions, Labels):
-    max_output_tokens: Annotated[int, Env('CLAUDE_CODE_MAX_OUTPUT_TOKENS')] = Field(gt=0)
+    max_output_tokens: Annotated[int, Env('CLAUDE_CODE_MAX_OUTPUT_TOKENS')] = Field(
+        gt=0
+    )
 
 
 class CodexOptions(PinnedVersion, HarborCodexOptions, Labels):
@@ -67,9 +69,9 @@ class _SessionKey(BaseModel):
     pid_domain: str = Field(default='', alias='pidDomain')
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Agents
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class _InstalledAgent(ABC):
@@ -113,7 +115,9 @@ class _InstalledAgent(ABC):
             user='root',
         )
         if result.return_code or version not in (result.stdout or '').split():
-            raise RuntimeError(f'The installed `{command}` does not report version `{version}`.')
+            raise RuntimeError(
+                f'The installed `{command}` does not report version `{version}`.'
+            )
         self.binary_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
 
     async def run(
@@ -121,7 +125,9 @@ class _InstalledAgent(ABC):
     ) -> None:
         assert isinstance(self, BaseInstalledAgent)
         endpoint = Endpoint.read(self._get_env, self.api)
-        model = self.model_name.removeprefix(self.model_prefix) if self.model_name else ''
+        model = (
+            self.model_name.removeprefix(self.model_prefix) if self.model_name else ''
+        )
         calls: list[dict[str, Any]] = []
         failed = True
         with current_trial().track() as recorder:
@@ -154,12 +160,16 @@ class _InstalledAgent(ABC):
     ) -> None:
         assert isinstance(self, BaseInstalledAgent)
         try:
-            await environment.download_dir(self.environment_logs_dir.as_posix(), self.logs_dir)
+            await environment.download_dir(
+                self.environment_logs_dir.as_posix(), self.logs_dir
+            )
             self.populate_context_post_run(context)
         except Exception:
             if not failed:
                 raise
-            self.logger.warning('Native agent logs could not be synchronized after a failed run.')
+            self.logger.warning(
+                'Native agent logs could not be synchronized after a failed run.'
+            )
         finally:
             self._record(context, calls)
 
@@ -238,7 +248,8 @@ def discard_session_keys(logs: Path, recorder: TrialAccounting) -> None:
             return
     for path in directory.iterdir():
         if (
-            re.fullmatch(r'[0-9]+\.[0-9a-f]{64}\.key(?:\.tmp\.[0-9a-f]+)?', path.name) is None
+            re.fullmatch(r'[0-9]+\.[0-9a-f]{64}\.key(?:\.tmp\.[0-9a-f]+)?', path.name)
+            is None
             or path.is_symlink()
             or not path.is_file()
         ):

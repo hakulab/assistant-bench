@@ -154,13 +154,17 @@ class TestEndpoint:
         endpoint.response = {'error': {'message': 'Unavailable.'}}
         configured = Endpoint.read(endpoint.env.get, 'openai-responses')
 
-        with accounted_trial(private_state, scope='bounded', max_requests=2) as recorder:
+        with accounted_trial(
+            private_state, scope='bounded', max_requests=2
+        ) as recorder:
             recorder.begin(START)
 
             async def request() -> None:
                 async with configured.http_client('openai-responses') as client:
                     for _ in range(2):
-                        reply = await client.post(f'{endpoint.url}/v1/responses', json={})
+                        reply = await client.post(
+                            f'{endpoint.url}/v1/responses', json={}
+                        )
                         assert reply.status_code == 503
                     with pytest.raises(AccountingError, match='was not granted'):
                         await client.post(f'{endpoint.url}/v1/responses', json={})
@@ -209,7 +213,9 @@ class TestEndpoint:
         with accounted_trial(private_state) as recorder:
             asyncio.run(request())
 
-        assert [sent.path for sent in endpoint.requests] == ['/anthropic/v1/messages/count_tokens']
+        assert [sent.path for sent in endpoint.requests] == [
+            '/anthropic/v1/messages/count_tokens'
+        ]
         assert private_state.requests('sample') == []
         assert private_store.execute('SELECT * FROM request_receipts').rows == []
         assert private_store.execute('SELECT * FROM attempt_starts').rows == []
@@ -219,7 +225,9 @@ class TestEndpoint:
         assert sent.headers['x-session-token'] == 'seed'
         assert 'x-rewritten-token' not in sent.headers
         assert 'x-rotated-token' not in sent.headers
-        remembered = all(value in recorder.secrets() for value in (original_key, 'seed'))
+        remembered = all(
+            value in recorder.secrets() for value in (original_key, 'seed')
+        )
         assert remembered
         echo = tmp_path / 'echo'
         echo.mkdir()
@@ -277,7 +285,9 @@ class TestEndpoint:
         ) -> None:
             confidential = credential_source != 'ordinary-header'
             marker = (
-                endpoint.key_file.read_text().strip() if credential_source == 'api-key' else 'twig'
+                endpoint.key_file.read_text().strip()
+                if credential_source == 'api-key'
+                else 'twig'
             )
             endpoint.response = {
                 'openai-chat-completions': completion(),
@@ -286,7 +296,9 @@ class TestEndpoint:
             }[api] | {'id': marker, 'model': marker}
             header = 'request-id' if api == 'anthropic-messages' else 'x-request-id'
             endpoint.response_headers[header] = marker
-            environment = endpoint.env | {HEADERS_VAR: '{"x-trace": "synthetic-endpoint-trace"}'}
+            environment = endpoint.env | {
+                HEADERS_VAR: '{"x-trace": "synthetic-endpoint-trace"}'
+            }
             if credential_source == 'ordinary-header':
                 environment[HEADERS_VAR] = json.dumps({'x-client-label': marker})
             elif credential_source == 'secret-header':
@@ -303,12 +315,18 @@ class TestEndpoint:
                 load_cases(family, private_root=run_context.private_root)[:1],
                 root=run_context.root,
             )
-            config = jobs.job(family, [system], tasks, root=run_context.root, sources=[])
+            config = jobs.job(
+                family, [system], tasks, root=run_context.root, sources=[]
+            )
             config.n_samples = 1
 
             async def request() -> None:
-                async with executed_trial(run_context, config, system, scope='metadata') as trial:
-                    (trial.paths.agent_dir / 'trace.txt').write_text(f'{marker}_count = 1\n')
+                async with executed_trial(
+                    run_context, config, system, scope='metadata'
+                ) as trial:
+                    (trial.paths.agent_dir / 'trace.txt').write_text(
+                        f'{marker}_count = 1\n'
+                    )
                     trial.recorder.begin(datetime.now(UTC))
                     try:
                         client = (
@@ -333,7 +351,8 @@ class TestEndpoint:
             (entry_json,) = run_context.state.entries('metadata')
             if confidential:
                 credential_is_absent = all(
-                    marker not in value for value in (stored['receipt_json'], entry_json)
+                    marker not in value
+                    for value in (stored['receipt_json'], entry_json)
                 )
                 assert credential_is_absent
             saved = RequestReceipt.model_validate_json(stored['receipt_json'])
@@ -390,7 +409,9 @@ class TestEndpoint:
             )
             endpoint.response = message() if api == 'anthropic-messages' else response()
             endpoint.key_file.write_text(rotated_key)
-            original_file.write_text(json.dumps({'x-mutated-token': 'configured-but-never-sent'}))
+            original_file.write_text(
+                json.dumps({'x-mutated-token': 'configured-but-never-sent'})
+            )
             rotated_file = tmp_path / 'rotated-headers.json'
             rotated_file.write_text(json.dumps({'x-rotated-token': rotated_header}))
             monkeypatch.setenv(SECRET_HEADERS_FILE_VAR, str(rotated_file))
@@ -400,7 +421,8 @@ class TestEndpoint:
                 async with first_client:
                     await request_native(first_client, api)
                 remembered_original = all(
-                    value in begun_trial.secrets() for value in (original_key, original_header)
+                    value in begun_trial.secrets()
+                    for value in (original_key, original_header)
                 )
                 assert remembered_original
 
@@ -435,7 +457,9 @@ class TestEndpoint:
                 )
             )
             assert remembered_both
-            unused_credential_remembered = 'configured-but-never-sent' in begun_trial.secrets()
+            unused_credential_remembered = (
+                'configured-but-never-sent' in begun_trial.secrets()
+            )
             assert not unused_credential_remembered
 
         @pytest.mark.parametrize(
@@ -490,7 +514,9 @@ class TestEndpoint:
             sent_credential_remembered = expected in begun_trial.secrets()
             assert sent_credential_remembered
             if name.lower() == 'x-session-token':
-                unused_credential_remembered = 'configured-but-not-sent' in begun_trial.secrets()
+                unused_credential_remembered = (
+                    'configured-but-not-sent' in begun_trial.secrets()
+                )
                 assert not unused_credential_remembered
             echo = tmp_path / 'echo'
             echo.mkdir()
@@ -532,7 +558,9 @@ class TestEndpoint:
             sent_credential_remembered = 'seed' in begun_trial.secrets()
             assert sent_credential_remembered
 
-        @pytest.mark.parametrize('api', ['openai-chat-completions', 'anthropic-messages'])
+        @pytest.mark.parametrize(
+            'api', ['openai-chat-completions', 'anthropic-messages']
+        )
         def test_sends_the_key_and_extra_headers_with_the_request_timeout(
             self,
             endpoint: StubEndpoint,
@@ -847,7 +875,9 @@ class TestEndpoint:
 
             if failure == 'tls-receipt-error':
 
-                def unavailable(self: State, request_id: str, receipt_json: str) -> None:
+                def unavailable(
+                    self: State, request_id: str, receipt_json: str
+                ) -> None:
                     raise OSError('Database unavailable.')
 
                 monkeypatch.setattr(State, 'record_receipt', unavailable)
@@ -870,7 +900,9 @@ class TestEndpoint:
                 if not post:
                     monkeypatch.setattr(TLSStream, 'wrap', wrap_until_observed)
 
-                async def peer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                async def peer(
+                    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+                ) -> None:
                     nonlocal peer_error, received
                     try:
                         if proxy:
@@ -910,9 +942,13 @@ class TestEndpoint:
                             env[LOCAL_ADDRESS_VAR] = '127.0.0.1'
                         configured = Endpoint.read(env.get, 'openai-responses')
                         try:
-                            async with configured.http_client('openai-responses') as client:
+                            async with configured.http_client(
+                                'openai-responses'
+                            ) as client:
                                 with pytest.raises(
-                                    httpx2.RemoteProtocolError if post else httpx2.ConnectTimeout
+                                    httpx2.RemoteProtocolError
+                                    if post
+                                    else httpx2.ConnectTimeout
                                 ):
                                     await client.post(
                                         url,
@@ -984,7 +1020,9 @@ class TestEndpoint:
                     await trace('connection.start_tls.failed', {'exception': observed})
                 raise httpx2.ConnectTimeout('Connection timed out.') from cause
 
-            monkeypatch.setattr(httpx2.AsyncHTTPTransport, 'handle_async_request', timeout)
+            monkeypatch.setattr(
+                httpx2.AsyncHTTPTransport, 'handle_async_request', timeout
+            )
             configured = Endpoint.read(endpoint.env.get, 'openai-responses')
 
             async def request() -> None:
@@ -1007,7 +1045,9 @@ class TestConfirmedResponse:
 
 
 class TestConfirmEventStream:
-    def test_ignores_responses_without_admission(self, begun_trial: TrialAccounting) -> None:
+    def test_ignores_responses_without_admission(
+        self, begun_trial: TrialAccounting
+    ) -> None:
         reply = httpx2.Response(
             200, request=httpx2.Request('POST', 'https://example.test/v1/messages')
         )
@@ -1094,7 +1134,8 @@ class TestPreflight:
             preflight({}, 'openai-chat-completions')
 
         assert str(error.value) == (
-            'Set `BENCH_API_BASE_URL`, `BENCH_API_KEY_FILE`. Copy `.env.example` to `.env`.'
+            'Set `BENCH_API_BASE_URL`, `BENCH_API_KEY_FILE`. '
+            'Copy `.env.example` to `.env`.'
         )
 
     @pytest.mark.parametrize(
@@ -1139,9 +1180,13 @@ class TestPreflight:
         ca_file.write_text('not a certificate\n')
 
         with pytest.raises(ssl.SSLError):
-            preflight(endpoint.env | {CA_FILE_VAR: str(ca_file)}, 'openai-chat-completions')
+            preflight(
+                endpoint.env | {CA_FILE_VAR: str(ca_file)}, 'openai-chat-completions'
+            )
 
-    def test_treats_an_empty_optional_setting_as_unset(self, endpoint: StubEndpoint) -> None:
+    def test_treats_an_empty_optional_setting_as_unset(
+        self, endpoint: StubEndpoint
+    ) -> None:
         empty = dict.fromkeys(
             (CA_FILE_VAR, HEADERS_VAR, SECRET_HEADERS_FILE_VAR, LOCAL_ADDRESS_VAR), ''
         )

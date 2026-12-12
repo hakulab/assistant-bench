@@ -256,7 +256,9 @@ class TestRequestMessages:
         chunks[0] = f'event: message_start\ndata: {json.dumps(start)}\n\n'.encode()
         if null_inputs:
             delta = json.loads(chunks[-2].split(b'data: ', 1)[1])
-            delta['usage'].update({'input_tokens': None, 'cache_read_input_tokens': None})
+            delta['usage'].update(
+                {'input_tokens': None, 'cache_read_input_tokens': None}
+            )
             chunks[-2] = f'event: message_delta\ndata: {json.dumps(delta)}\n\n'.encode()
         endpoint.stream = chunks
         endpoint.content_type = content_type
@@ -270,7 +272,9 @@ class TestRequestMessages:
         result = MessageResult()
 
         async def run() -> None:
-            async with Endpoint.read(env.get, 'anthropic-messages').messages_client() as client:
+            async with Endpoint.read(
+                env.get, 'anthropic-messages'
+            ).messages_client() as client:
                 await request_messages(
                     client,
                     result,

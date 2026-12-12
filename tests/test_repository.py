@@ -54,7 +54,9 @@ URL = re.compile(r'[a-z][a-z0-9+.-]*://[^\s"\']+', re.IGNORECASE)
 
 
 def hosts(path: Path) -> set[str | None]:
-    return {urlsplit(match.group()).hostname for match in URL.finditer(path.read_text())}
+    return {
+        urlsplit(match.group()).hostname for match in URL.finditer(path.read_text())
+    }
 
 
 class TestHosts:
@@ -70,7 +72,9 @@ class TestHosts:
             ('file:///etc/passwd', None),
         ],
     )
-    def test_reads_the_url_authority(self, url: str, host: str | None, tmp_path: Path) -> None:
+    def test_reads_the_url_authority(
+        self, url: str, host: str | None, tmp_path: Path
+    ) -> None:
         path = tmp_path / 'lockfile'
         path.write_text(url)
 
@@ -83,7 +87,9 @@ class TestHosts:
     ids=lambda path: path.parent.name,
 )
 def test_committed_cases_hold_only_synthetic_or_public_sources(path: Path) -> None:
-    cases = [Case.model_validate(case) for case in tomllib.loads(path.read_text())['cases']]
+    cases = [
+        Case.model_validate(case) for case in tomllib.loads(path.read_text())['cases']
+    ]
 
     assert {case.source for case in cases} <= COMMITTED_SOURCES
 
@@ -142,7 +148,9 @@ def test_coding_references_ship_their_changes_and_the_packages_they_change(
 ) -> None:
     starter = task / 'environment' / 'app'
     solution = task / 'solution' / 'app'
-    shipped = {path.relative_to(solution) for path in solution.rglob('*') if path.is_file()}
+    shipped = {
+        path.relative_to(solution) for path in solution.rglob('*') if path.is_file()
+    }
 
     changed = {
         path
@@ -172,7 +180,11 @@ def test_coding_fixture_directories_match_tasks() -> None:
 
 @pytest.mark.parametrize(
     'module',
-    sorted(path for task in CODING_TASKS for path in (task / 'tests' / 'hidden').glob('*.py')),
+    sorted(
+        path
+        for task in CODING_TASKS
+        for path in (task / 'tests' / 'hidden').glob('*.py')
+    ),
     ids=lambda path: f'{path.parent.parent.parent.name}/{path.name}',
 )
 def test_coding_hidden_tests_import_only_the_standard_library(module: Path) -> None:
@@ -218,7 +230,9 @@ def run_verifier(task: Path, workspace: Path, logs: Path, tmp_path: Path) -> str
     shutil.copytree(task / 'tests', verifier)
     sandbox = verifier / 'sandbox.py'
     sandbox.write_text(
-        sandbox.read_text().replace("pathlib.Path('/app')", f'pathlib.Path({str(workspace)!r})')
+        sandbox.read_text().replace(
+            "pathlib.Path('/app')", f'pathlib.Path({str(workspace)!r})'
+        )
     )
     script = (
         (verifier / 'test.sh')
@@ -231,7 +245,9 @@ def run_verifier(task: Path, workspace: Path, logs: Path, tmp_path: Path) -> str
         input=script,
         cwd=workspace,
         env={
-            'PATH': os.pathsep.join([str(Path(sys.executable).parent), os.environ['PATH']]),
+            'PATH': os.pathsep.join(
+                [str(Path(sys.executable).parent), os.environ['PATH']]
+            ),
             'TMPDIR': str(tmp_path),
         },
         capture_output=True,
@@ -250,7 +266,10 @@ def run_verifier(task: Path, workspace: Path, logs: Path, tmp_path: Path) -> str
         for candidate in (
             'starter',
             'reference',
-            *(path.stem for path in sorted((CODING_FIXTURES / task.name).glob('*.patch'))),
+            *(
+                path.stem
+                for path in sorted((CODING_FIXTURES / task.name).glob('*.patch'))
+            ),
         )
     ],
 )
@@ -338,8 +357,12 @@ def verifier_wait_sec() -> int:
             id='no-record',
         ),
         pytest.param({'passed': ['t.a'], 'successful': True}, None, id='passes'),
-        pytest.param({'passed': ['t.a'], 'successful': False}, 'A test failed.', id='failure'),
-        pytest.param({'passed': [], 'successful': True}, 'No test passed.', id='without-passes'),
+        pytest.param(
+            {'passed': ['t.a'], 'successful': False}, 'A test failed.', id='failure'
+        ),
+        pytest.param(
+            {'passed': [], 'successful': True}, 'No test passed.', id='without-passes'
+        ),
     ],
 )
 def test_coding_verifier_judges_each_workspace_record(
@@ -355,14 +378,18 @@ def test_coding_verifier_judges_each_workspace_record(
 @pytest.mark.parametrize('task', CODING_TASKS, ids=lambda task: task.name)
 def test_coding_tasks_state_the_verifier_limit(task: Path) -> None:
     config = tomllib.loads((task / 'task.toml').read_text())
-    pytest_config = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text())['tool']['pytest']
+    pytest_config = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text())['tool'][
+        'pytest'
+    ]
 
     timeout = load_coding_verifier().TIMEOUT_SEC
 
     assert (timeout, config['environment']['cpus']) == (5 * 60, 2)
     assert (task / 'instruction.md').read_text().endswith(INSTRUCTION_ENDING)
     assert config['verifier']['timeout_sec'] >= verifier_wait_sec()
-    assert pytest_config['faulthandler_timeout'] > SOLVE_TIMEOUT_SEC + verifier_wait_sec()
+    assert (
+        pytest_config['faulthandler_timeout'] > SOLVE_TIMEOUT_SEC + verifier_wait_sec()
+    )
 
 
 def test_the_fingerprint_manifest_matches_the_runnable_systems(

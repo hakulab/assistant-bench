@@ -53,7 +53,9 @@ def family(families_dir: Path) -> Family:
 def system(endpoint: StubEndpoint, monkeypatch: pytest.MonkeyPatch) -> System:
     for name, value in endpoint.env.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setenv(HEADERS_VAR, json.dumps({'x-trace': 'synthetic-execution-trace-value'}))
+    monkeypatch.setenv(
+        HEADERS_VAR, json.dumps({'x-trace': 'synthetic-execution-trace-value'})
+    )
     return make_system()
 
 
@@ -136,8 +138,12 @@ class TestExecute:
             )
 
         assert failure.value is original
-        assert any('Artifact publication also failed' in note for note in original.__notes__)
-        assert run_context.state.pending_artifacts('failed-publication')[0].publication_ready
+        assert any(
+            'Artifact publication also failed' in note for note in original.__notes__
+        )
+        assert run_context.state.pending_artifacts('failed-publication')[
+            0
+        ].publication_ready
 
     def test_a_fresh_client_recovers_outputs_and_reuses_without_another_request(
         self,
@@ -192,7 +198,9 @@ class TestExecute:
             artifacts=run_context.artifacts,
         )
         recovered = collection.collect(family, [system], fresh)
-        replay = planned(fresh, family, system).model_copy(update={'job_name': 'replay'})
+        replay = planned(fresh, family, system).model_copy(
+            update={'job_name': 'replay'}
+        )
         execution.execute(
             fresh,
             replay,
@@ -210,7 +218,9 @@ class TestExecute:
         expanded = family.model_copy(
             update={'settings': family.settings.model_copy(update={'samples': 2})}
         )
-        config = planned(fresh, expanded, system).model_copy(update={'job_name': 'expanded'})
+        config = planned(fresh, expanded, system).model_copy(
+            update={'job_name': 'expanded'}
+        )
         execution.execute(
             fresh,
             config,
@@ -406,7 +416,9 @@ class TestExecutionPlugin:
         trace = '{"type":"assistant"}\n'
 
         async def finish() -> None:
-            async with executed_trial(run_context, config, system, scope=family.name) as trial:
+            async with executed_trial(
+                run_context, config, system, scope=family.name
+            ) as trial:
                 key = trial.paths.agent_dir / relative
                 key.parent.mkdir(parents=True)
                 key.write_text(json.dumps({'peerToken': peer}))
@@ -459,10 +471,14 @@ class TestExecutionPlugin:
             if secret.is_file():
                 secret.unlink()
 
-        monkeypatch.setitem(HARNESSES, 'codex', replace(HARNESSES['codex'], sanitize_logs=sanitize))
+        monkeypatch.setitem(
+            HARNESSES, 'codex', replace(HARNESSES['codex'], sanitize_logs=sanitize)
+        )
 
         async def finish() -> None:
-            async with executed_trial(run_context, config, system, scope=family.name) as trial:
+            async with executed_trial(
+                run_context, config, system, scope=family.name
+            ) as trial:
                 (trial.paths.agent_dir / 'control.key').write_text('d4' * 16)
                 (trial.paths.agent_dir / 'trace.jsonl').write_text('{"ok":true}\n')
 
@@ -529,7 +545,9 @@ class TestExecutionPlugin:
 
         assert claim_id is not None
         review_publications(run_context)
-        assert run_context.state.claim_state(claim_id) == ('settled' if confirmed else 'uncertain')
+        assert run_context.state.claim_state(claim_id) == (
+            'settled' if confirmed else 'uncertain'
+        )
         (entry,) = read_ledger(family.name, run_context.state)
         assert entry.responses == [None]
         assert run_context.state.complete_run('bounded-run') == confirmed
@@ -565,7 +583,9 @@ class TestExecutionPlugin:
         )
         family = load_family('mixed')
         monkeypatch.setattr(jobs, 'run_job', run_host_job)
-        first = planned(run_context, family, system).model_copy(update={'job_name': 'initial'})
+        first = planned(run_context, family, system).model_copy(
+            update={'job_name': 'initial'}
+        )
         for configured in first.tasks:
             assert configured.path is not None
             break_setting(configured.path, ('verifier', 'environment_mode'), 'separate')
@@ -579,7 +599,10 @@ class TestExecutionPlugin:
         )
         review_publications(run_context)
         run_context.refresh_sources(family)
-        tasks = [run_context.root / 'tasks' / family.name / name for name in ('again', 'fresh')]
+        tasks = [
+            run_context.root / 'tasks' / family.name / name
+            for name in ('again', 'fresh')
+        ]
         for task in tasks:
             break_setting(task, ('verifier', 'environment_mode'), 'separate')
         break_setting(tasks[0], ('task', 'version'), '1.1.0')
@@ -622,7 +645,9 @@ class TestExecutionPlugin:
         family = family.model_copy(
             update={'settings': family.settings.model_copy(update={'samples': 2})}
         )
-        config = planned(run_context, family, system).model_copy(update={'n_concurrent_trials': 1})
+        config = planned(run_context, family, system).model_copy(
+            update={'n_concurrent_trials': 1}
+        )
         order: list[str] = []
         begin_attempt = State.begin_attempt
         submit_batch = TrialQueue.submit_batch
@@ -630,7 +655,8 @@ class TestExecutionPlugin:
         def begin(state: State, attempt: AttemptStart) -> bool:
             if not order:
                 assert private_store.execute(
-                    'SELECT slot_key, state FROM attempt_claims WHERE run_id = ? ORDER BY slot_key',
+                    'SELECT slot_key, state FROM attempt_claims '
+                    'WHERE run_id = ? ORDER BY slot_key',
                     ('reverse-run',),
                 ).rows == [
                     {'slot_key': '["f/greeting","acme-large",0]', 'state': 'claimed'},
@@ -675,13 +701,19 @@ class TestExecutionPlugin:
         endpoint: StubEndpoint,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        stale = planned(run_context, family, system).model_copy(update={'job_name': 'stale-plan'})
+        stale = planned(run_context, family, system).model_copy(
+            update={'job_name': 'stale-plan'}
+        )
         admitted = stale.model_copy(update={'job_name': 'registered-first'})
         stale_revision = run_context.source_revision(family)
 
         async def register() -> None:
-            async with executed_trial(run_context, admitted, system, scope=family.name) as trial:
-                (trial.paths.agent_dir / 'diagnostic.txt').write_text('Synthetic setup diagnostic.')
+            async with executed_trial(
+                run_context, admitted, system, scope=family.name
+            ) as trial:
+                (trial.paths.agent_dir / 'diagnostic.txt').write_text(
+                    'Synthetic setup diagnostic.'
+                )
 
         asyncio.run(register())
         review_publications(run_context)
@@ -795,7 +827,9 @@ class TestExecutionPlugin:
             ),
             tmp_path / 'recovered-diagnostics',
         )
-        restored = archive.job / archive.manifest.trial_name / 'agent' / 'diagnostic.txt'
+        restored = (
+            archive.job / archive.manifest.trial_name / 'agent' / 'diagnostic.txt'
+        )
         assert restored.read_bytes() == diagnostic
         if phase == 'pending-request':
             run_context.refresh_sources(family)

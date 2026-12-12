@@ -70,10 +70,14 @@ GREETING_DIFF = (
 
 
 def votes_family(**settings: Any) -> Family:
-    return VOTES.model_copy(update={'settings': VOTES.settings.model_copy(update=settings)})
+    return VOTES.model_copy(
+        update={'settings': VOTES.settings.model_copy(update=settings)}
+    )
 
 
-def current_agent(family: Family = VOTES, system: System | None = None) -> trial_config.AgentConfig:
+def current_agent(
+    family: Family = VOTES, system: System | None = None
+) -> trial_config.AgentConfig:
     resolved = resolution.family_systems(family, [system or make_system()])
     return jobs.job(family, resolved, [], root=bench_data_dir(), sources=[]).agents[0]
 
@@ -88,12 +92,15 @@ def record_trial(
 ) -> UUID:
     if family.source == 'cases' and fields.get('instruction', 'Hi.') is not None:
         existing = {
-            case.id: case for case in load_cases(family, private_root=bench_data_dir() / 'cases')
+            case.id: case
+            for case in load_cases(family, private_root=bench_data_dir() / 'cases')
         }
         case_id = Path(fields['task']).name
         existing[case_id] = Case(
             id=case_id,
-            category=family.settings.categories[0] if family.settings.categories else 'reply',
+            category=family.settings.categories[0]
+            if family.settings.categories
+            else 'reply',
             source='synthetic',
             instruction=fields.get('instruction', 'Hi.'),
         )
@@ -172,9 +179,13 @@ class TestCollect:
         cases = data_dir / 'cases' / 'smoke-text.toml'
         cases.parent.mkdir(parents=True)
         cases.write_text((FAMILIES_DIR / 'smoke-text' / 'cases.toml').read_text())
-        self.context = replace(run_context, root=data_dir, private_root=data_dir / 'cases')
+        self.context = replace(
+            run_context, root=data_dir, private_root=data_dir / 'cases'
+        )
 
-        def sources(context: RunContext, family: Family) -> list[tuple[SourceJobConfig, Path]]:
+        def sources(
+            context: RunContext, family: Family
+        ) -> list[tuple[SourceJobConfig, Path]]:
             return [
                 jobs.job_source(path)
                 for path in sorted((data_dir / 'jobs' / family.name).glob('*'))
@@ -196,7 +207,9 @@ class TestCollect:
         original = Case(id='a', category='reply', source='synthetic', instruction='Hi.')
         tasks = render_cases(family, [original])
         config = jobs.job(family, [system], tasks, root=bench_data_dir(), sources=[])
-        finish_generation(config.model_copy(update={'job_name': 'job-1'}), 'Old answer.')
+        finish_generation(
+            config.model_copy(update={'job_name': 'job-1'}), 'Old answer.'
+        )
         current = original.model_copy(update={'instruction': 'Write a new answer.'})
         declare_cases(family, [] if deleted else [current])
 
@@ -206,10 +219,14 @@ class TestCollect:
         assert (tasks[0] / 'instruction.md').read_text() == 'Hi.'
 
     def test_keeps_only_trials_of_the_current_task(self, data_dir: Path) -> None:
-        family = with_settings(load_family('smoke-text'), systems=['a', 'b'], reference='a')
+        family = with_settings(
+            load_family('smoke-text'), systems=['a', 'b'], reference='a'
+        )
         job = data_dir / 'jobs' / 'smoke-text' / 'job-1'
         systems = {side: make_system(name=side) for side in ('a', 'b')}
-        agents = {side: current_agent(family, system) for side, system in systems.items()}
+        agents = {
+            side: current_agent(family, system) for side, system in systems.items()
+        }
         record_trial(
             job,
             'en-greeting__a-old',
@@ -244,7 +261,9 @@ class TestCollect:
             ('zh-greeting', 'b'),
         }
 
-    def test_skips_a_trial_whose_case_no_longer_has_a_task(self, data_dir: Path) -> None:
+    def test_skips_a_trial_whose_case_no_longer_has_a_task(
+        self, data_dir: Path
+    ) -> None:
         family = votes_family(samples=1, gates=Gates(script='hans'))
         cases = [
             Case(id='a', category='reply', source='held-out', instruction='Hi.'),
@@ -267,7 +286,9 @@ class TestCollect:
 
         assert output.case == 'a'
 
-    def test_keeps_a_trial_whose_instruction_has_a_carriage_return(self, data_dir: Path) -> None:
+    def test_keeps_a_trial_whose_instruction_has_a_carriage_return(
+        self, data_dir: Path
+    ) -> None:
         family = load_family('smoke-text')
         case = Case(
             id='en-greeting',
@@ -295,7 +316,9 @@ class TestCollect:
         self, data_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         family = load_family('smoke-text')
-        render_cases(family, load_cases(family, private_root=bench_data_dir() / 'cases')[:1])
+        render_cases(
+            family, load_cases(family, private_root=bench_data_dir() / 'cases')[:1]
+        )
         record_trial(
             data_dir / 'jobs' / 'smoke-text' / 'job-1',
             'en-greeting__1',
@@ -368,7 +391,9 @@ class TestCollect:
             ),
             family=VOTES,
         )
-        record_trial(job_dir, 'a__1', generate, task='f/a', error='TimeoutError', family=VOTES)
+        record_trial(
+            job_dir, 'a__1', generate, task='f/a', error='TimeoutError', family=VOTES
+        )
         record_accounting(
             private_store,
             'job-1',
@@ -412,7 +437,9 @@ class TestCollect:
         ('agent', 'kwargs', 'environment', 'verifier'),
         [
             pytest.param({}, {'max_output_tokens': 600}, {}, {}, id='agent-request'),
-            pytest.param({'import_path': 'legacy:Generate'}, {}, {}, {}, id='agent-import'),
+            pytest.param(
+                {'import_path': 'legacy:Generate'}, {}, {}, {}, id='agent-import'
+            ),
             pytest.param(
                 {},
                 {},
@@ -420,7 +447,9 @@ class TestCollect:
                 {},
                 id='environment-type',
             ),
-            pytest.param({}, {}, {'kwargs': {'legacy': True}}, {}, id='environment-kwargs'),
+            pytest.param(
+                {}, {}, {'kwargs': {'legacy': True}}, {}, id='environment-kwargs'
+            ),
             pytest.param({}, {}, {}, {'disable': False}, id='verifier-enabled'),
         ],
     )
@@ -454,7 +483,9 @@ class TestCollect:
             }
         )
         finish_generation(old, 'old config')
-        finish_generation(current.model_copy(update={'job_name': 'job-2'}), 'current config')
+        finish_generation(
+            current.model_copy(update={'job_name': 'job-2'}), 'current config'
+        )
         gates = Mock(wraps=failed_gates)
         monkeypatch.setattr(collection, 'failed_gates', gates)
 
@@ -478,7 +509,9 @@ class TestCollect:
             pytest.param({'concurrency_group': 'other-group'}, id='concurrency-group'),
         ],
     )
-    def test_reuses_a_trial_across_operational_agent_changes(self, agent: dict[str, Any]) -> None:
+    def test_reuses_a_trial_across_operational_agent_changes(
+        self, agent: dict[str, Any]
+    ) -> None:
         family = votes_family(samples=1)
         system = make_system()
         tasks = render_cases(
@@ -705,16 +738,19 @@ class TestCollect:
 
         result = self.collect(family, [system])
 
-        assert [(output.system, output.fingerprint, output.text) for output in result.outputs] == [
-            (system.name, fingerprint(system), 'job-2')
-        ]
+        assert [
+            (output.system, output.fingerprint, output.text)
+            for output in result.outputs
+        ] == [(system.name, fingerprint(system), 'job-2')]
         sealed = self.context.state.collection(result.generation)
         assert sealed is not None
         assert json.loads(sealed.system_specs_json) == {
             system.name: generation_spec(system).model_dump(mode='json')
         }
 
-    def test_gates_each_output_against_its_case_instruction(self, data_dir: Path) -> None:
+    def test_gates_each_output_against_its_case_instruction(
+        self, data_dir: Path
+    ) -> None:
         family = votes_family(samples=1, language='zh', gates=Gates(script='hans'))
         generate = current_agent(family)
         stop = AgentContext(metadata={'finish_reason': 'stop'})
@@ -744,7 +780,9 @@ class TestCollect:
         )
         task = data_dir / 'tasks' / 'f' / 'a'
         task.mkdir(parents=True)
-        (task / 'task.toml').write_text(render_task_config('f/a', 'Hi.').model_dump_toml())
+        (task / 'task.toml').write_text(
+            render_task_config('f/a', 'Hi.').model_dump_toml()
+        )
         record_trial(
             data_dir / 'jobs' / 'f' / 'job-1',
             'a__1',
@@ -946,10 +984,14 @@ class TestCollect:
                 n_output_tokens=500,
                 metadata={'harbor_version': '0.24.0'},
             ),
-            agent_execution=TimingInfo(started_at=START, finished_at=START + timedelta(seconds=30)),
+            agent_execution=TimingInfo(
+                started_at=START, finished_at=START + timedelta(seconds=30)
+            ),
             family=family,
         )
-        (origin / 'echo__origin' / 'artifacts' / 'app' / 'link').symlink_to('greeting.txt')
+        (origin / 'echo__origin' / 'artifacts' / 'app' / 'link').symlink_to(
+            'greeting.txt'
+        )
         for minor in range(1, regrades + 1):
             source = record_trial(
                 data_dir / 'jobs' / 'f' / f'job-{minor + 1}',
@@ -965,7 +1007,9 @@ class TestCollect:
                 family=family,
             )
         break_setting(case_task(family, 'echo'), ('task', 'version'), f'1.{regrades}.0')
-        frozen = system.model_copy(update={'price': Price(input=7, output=30, cache_read=1)})
+        frozen = system.model_copy(
+            update={'price': Price(input=7, output=30, cache_read=1)}
+        )
         for index in range(origin_entries):
             record_accounting(
                 private_store,
@@ -1166,7 +1210,9 @@ class TestCollect:
 
         forward = self.collect(family, [make_system()]).outputs
 
-        assert [(output.job, output.trial) for output in forward] == [('job-1', 'echo__origin')]
+        assert [(output.job, output.trial) for output in forward] == [
+            ('job-1', 'echo__origin')
+        ]
         assert (forward[0].text, forward[0].reward, forward[0].gate_failures) == (
             GREETING_DIFF,
             1.0,
@@ -1234,7 +1280,9 @@ class TestCollect:
                 root=bench_data_dir(),
                 sources=[],
             )
-            finish_generation(config.model_copy(update={'job_name': job}), f'reply at {bound}')
+            finish_generation(
+                config.model_copy(update={'job_name': job}), f'reply at {bound}'
+            )
 
         outputs = self.collect(family, [system]).outputs
 
@@ -1251,7 +1299,9 @@ class TestCollect:
             ),
             pytest.param(
                 {},
-                TimingInfo(started_at=START, finished_at=START + timedelta(seconds=12.25)),
+                TimingInfo(
+                    started_at=START, finished_at=START + timedelta(seconds=12.25)
+                ),
                 12.25,
                 id='agent-execution',
             ),
@@ -1280,7 +1330,9 @@ class TestCollect:
 
         assert output.latency_sec == latency
 
-    def test_lists_each_model_a_terminal_agents_calls_reported(self, data_dir: Path) -> None:
+    def test_lists_each_model_a_terminal_agents_calls_reported(
+        self, data_dir: Path
+    ) -> None:
         models = [f'model-{index}' for index in range(8)]
         calls = [
             *({'response_model': model} for model in reversed(models)),
@@ -1325,7 +1377,9 @@ class TestCollect:
 
     def test_names_a_trial_whose_result_is_truncated(self, data_dir: Path) -> None:
         trial = data_dir / 'jobs' / 'f' / 'job-1' / 'a__1'
-        record_trial(trial.parent, trial.name, current_agent(VOTES), task='f/a', family=VOTES)
+        record_trial(
+            trial.parent, trial.name, current_agent(VOTES), task='f/a', family=VOTES
+        )
         result = trial / 'result.json'
         result.write_text(result.read_text()[:20])
 
@@ -1376,7 +1430,9 @@ class TestCollect:
             update={'rules': ['curly-quotes'], 'targets': ['curly-quotes']}
         )
         (families_dir / family.name / 'cases.toml').write_text(
-            tomli_w.dumps({'cases': [case.model_dump(exclude_none=True) for case in cases]})
+            tomli_w.dumps(
+                {'cases': [case.model_dump(exclude_none=True) for case in cases]}
+            )
         )
         next_revision = f'{checkers.REVISION}-next'
         monkeypatch.setattr(checkers, 'REVISION', next_revision)
@@ -1414,7 +1470,9 @@ class TestReadTrials:
         declare_cases(VOTES, [])
         (task / 'instruction.md').unlink()
 
-        outputs = collection.read_trials(VOTES, job, private_root=bench_data_dir() / 'cases')
+        outputs = collection.read_trials(
+            VOTES, job, private_root=bench_data_dir() / 'cases'
+        )
 
         assert outputs == []
 
@@ -1433,8 +1491,10 @@ class TestReadTrials:
                 output=f'Reply {attempt}.',
             )
 
-        outputs = collection.read_trials(VOTES, job, private_root=bench_data_dir() / 'cases')
+        outputs = collection.read_trials(
+            VOTES, job, private_root=bench_data_dir() / 'cases'
+        )
 
-        assert sorted((output.case, output.system, output.text) for output in outputs) == [
-            ('a', 's', f'Reply {attempt}.') for attempt in range(3)
-        ]
+        assert sorted(
+            (output.case, output.system, output.text) for output in outputs
+        ) == [('a', 's', f'Reply {attempt}.') for attempt in range(3)]

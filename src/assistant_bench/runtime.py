@@ -29,9 +29,9 @@ REPOSITORY_VAR = 'BENCH_DATA_REPOSITORY'
 PUBLIC_REPOSITORY = 'https://github.com/hakulab/assistant-bench.git'
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Context
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,9 @@ class RunContext:
                 continue
             receipts = self.state.pending_artifacts(run.id)
             if not all(row.publication_ready for row in receipts):
-                raise InputError(f'Run `{run.id}` has an unfinished artifact publication.')
+                raise InputError(
+                    f'Run `{run.id}` has an unfinished artifact publication.'
+                )
             publication = self.artifacts.ensure_publication(run.id)
             canonical = self.artifacts.confirm_publication(
                 publication,
@@ -103,7 +105,9 @@ class RunContext:
             self.refresh_sources(family)
         return list(self._sources[family.name])
 
-    def refresh_sources(self, family: Family, *, systems: Collection[System] = ()) -> None:
+    def refresh_sources(
+        self, family: Family, *, systems: Collection[System] = ()
+    ) -> None:
         if family.source == 'cases':
             tasks.render_tasks(
                 family,
@@ -136,15 +140,19 @@ class RunContext:
                 'Collect the family again before closing or publishing.'
             )
         root = self.root / 'closing' / collection_id
-        if collection.code_revision == self.code_revision and self.public_root.is_relative_to(
-            self.root
+        if (
+            collection.code_revision == self.code_revision
+            and self.public_root.is_relative_to(self.root)
         ):
             source = self.public_root
         else:
             source = root / 'public'
             if not source.exists():
                 materialize_implementation(collection.code_revision, source)
-        if collection.case_revision == self.case_revision and self.private_root.is_dir():
+        if (
+            collection.case_revision == self.case_revision
+            and self.private_root.is_dir()
+        ):
             private_cases = self.private_root
         else:
             private = root / 'private'
@@ -188,7 +196,9 @@ def open_context() -> Generator[RunContext]:
 def _open_sources() -> Generator[tuple[PrivateSources, ArtifactRepository]]:
     slug = os.environ.get(REPOSITORY_VAR)
     if not slug:
-        raise InputError(f'Set `{REPOSITORY_VAR}` to the private `owner/repository` source.')
+        raise InputError(
+            f'Set `{REPOSITORY_VAR}` to the private `owner/repository` source.'
+        )
     repository = ArtifactRepository(slug)
     revision = repository.head()
     with tempfile.TemporaryDirectory(prefix='bench-sources-') as temporary:
@@ -196,9 +206,9 @@ def _open_sources() -> Generator[tuple[PrivateSources, ArtifactRepository]]:
         yield PrivateSources(revision=revision, root=root), repository
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Implementation Revision
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def implementation_revision() -> str:
@@ -214,10 +224,14 @@ def implementation_revision() -> str:
                 'Commit the tracked changes before running this command.'
             )
     except (OSError, subprocess.CalledProcessError) as error:
-        raise InputError('Runtime commands require a Git implementation checkout.') from error
+        raise InputError(
+            'Runtime commands require a Git implementation checkout.'
+        ) from error
 
     try:
-        remote = _git_text('ls-remote', '--exit-code', PUBLIC_REPOSITORY, 'refs/heads/main')
+        remote = _git_text(
+            'ls-remote', '--exit-code', PUBLIC_REPOSITORY, 'refs/heads/main'
+        )
         head, separator, reference = remote.partition('\t')
         if not separator or reference != 'refs/heads/main' or not is_commit_sha(head):
             raise InputError('The canonical implementation main could not be verified.')
@@ -239,15 +253,21 @@ def materialize_implementation(revision: str, destination: Path) -> None:
     _materialize_implementation(revision, destination, fetch=True)
 
 
-def _materialize_implementation(revision: str, destination: Path, *, fetch: bool) -> None:
+def _materialize_implementation(
+    revision: str, destination: Path, *, fetch: bool
+) -> None:
     if not is_commit_sha(revision):
-        raise InputError('A collection implementation revision must be a Git commit SHA.')
+        raise InputError(
+            'A collection implementation revision must be a Git commit SHA.'
+        )
     try:
         if fetch:
             _fetch_public(revision)
         archive = run_git(REPO_ROOT, ['archive', revision]).stdout
     except (OSError, subprocess.CalledProcessError) as error:
-        raise InputError('The pinned implementation sources could not be materialized.') from error
+        raise InputError(
+            'The pinned implementation sources could not be materialized.'
+        ) from error
     destination.mkdir(parents=True)
     with tarfile.open(fileobj=io.BytesIO(archive)) as source:
         source.extractall(destination, filter='data')

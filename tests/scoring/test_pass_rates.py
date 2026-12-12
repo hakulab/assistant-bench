@@ -6,7 +6,9 @@ from assistant_bench.scoring.pass_rates import clopper_pearson, separates
 
 
 class TestClopperPearson:
-    @pytest.mark.parametrize(('passes', 'tasks'), [(0, 10), (6, 6), (5, 6), (1, 2), (15, 40)])
+    @pytest.mark.parametrize(
+        ('passes', 'tasks'), [(0, 10), (6, 6), (5, 6), (1, 2), (15, 40)]
+    )
     def test_matches_the_exact_binomial_interval_for_whole_counts(
         self, passes: int, tasks: int
     ) -> None:

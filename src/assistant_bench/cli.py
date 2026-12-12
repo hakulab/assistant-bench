@@ -113,12 +113,14 @@ class _Group(TyperGroup):
 
 
 app = typer.Typer(cls=_Group, no_args_is_help=True)
-app.add_typer(arena_app, name='arena', help='Publish outputs for voting and inspect votes.')
+app.add_typer(
+    arena_app, name='arena', help='Publish outputs for voting and inspect votes.'
+)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Commands
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 @app.callback()
@@ -179,7 +181,8 @@ def _check(
         if family.source == 'cases':
             if task_names:
                 raise InputError(
-                    f'Family `{family.name}` has cases. Select a task family with `--task`.'
+                    f'Family `{family.name}` has cases. Select a task family with '
+                    '`--task`.'
                 )
             cases = count_of(
                 len(_render_tasks(family, root=root, private_root=private_root)),
@@ -226,7 +229,8 @@ def systems(families: FamilyArguments = None) -> None:
     for target in _run_targets(families, None, catalog):
         for system in target.selected:
             typer.echo(
-                f'{system.public_id(target.family.name)}\t{system.condition}\t{system.display_name}'
+                f'{system.public_id(target.family.name)}\t{system.condition}\t'
+                f'{system.display_name}'
             )
 
 
@@ -262,7 +266,9 @@ def _run_families(
 ) -> None:
     pending = context.reconcile_publications(
         scopes=[target.family.name for target in targets],
-        canary_systems=[system.name for target in targets for system in target.selected],
+        canary_systems=[
+            system.name for target in targets for system in target.selected
+        ],
     )
     if pending:
         _echo_publications(pending)
@@ -271,7 +277,9 @@ def _run_families(
     problems: list[str] = []
     for target, job in prepared:
         family = target.family
-        labels = {system.name: system_label(system, family.name) for system in target.roster}
+        labels = {
+            system.name: system_label(system, family.name) for system in target.roster
+        }
         spent, projections = _projection(family, target.selected, job, context)
         _echo_projection(family, labels, spent, projections)
         if (problem := budget_problem(family, spent, projections, labels)) is not None:
@@ -280,7 +288,10 @@ def _run_families(
         raise InputError('\n'.join(problems))
 
     probes = canaries.prepare(
-        ((job, {system.name: system for system in target.selected}) for target, job in prepared),
+        (
+            (job, {system.name: system for system in target.selected})
+            for target, job in prepared
+        ),
         root=context.root,
         source_root=context.public_root,
     )
@@ -323,7 +334,10 @@ def _run_families(
                 pending = context.reconcile_publications(scopes=[family.name])
                 if pending:
                     _echo_publications(pending)
-                elif failure is None or context.state.artifact_generation(family.name).artifacts:
+                elif (
+                    failure is None
+                    or context.state.artifact_generation(family.name).artifacts
+                ):
                     context.refresh_sources(family)
                     _echo_conflicts(
                         family, _collect(family, target.roster, models, context).outputs
@@ -381,12 +395,17 @@ def spend(
         )
         for target, job in _prepare(targets, models, context):
             family = target.family
-            labels = {system.name: system_label(system, family.name) for system in target.roster}
+            labels = {
+                system.name: system_label(system, family.name)
+                for system in target.roster
+            }
             spent, projections = _projection(family, target.selected, job, context)
             for entry in spent:
                 typer.echo(_spend_line(entry, labels))
             _echo_projection(family, labels, spent, projections)
-            if (problem := budget_problem(family, spent, projections, labels)) is not None:
+            if (
+                problem := budget_problem(family, spent, projections, labels)
+            ) is not None:
                 typer.echo(problem)
 
 
@@ -426,7 +445,8 @@ def reset_canary(
     with connect('private') as database:
         state = State(database)
         count = sum(
-            state.reset_baseline(key, source_fingerprint=source) for key, source in contexts
+            state.reset_baseline(key, source_fingerprint=source)
+            for key, source in contexts
         )
     typer.echo(
         f'System {format_system_label(system, condition)}: '
@@ -457,7 +477,9 @@ def collect(families: FamilyArguments = None) -> None:
         for name in names:
             selected = load_family(name, root=context.public_root / 'families')
             roster = resolution.resolve_family_systems(selected, systems)
-            _echo_conflicts(selected, _collect(selected, roster, models, context).outputs)
+            _echo_conflicts(
+                selected, _collect(selected, roster, models, context).outputs
+            )
 
 
 @app.command()
@@ -577,22 +599,28 @@ def fingerprints() -> None:
     typer.echo('Every system keeps the fingerprint its closed reports froze.')
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Helpers
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def _catalog(
     root: Path | None = None,
 ) -> tuple[dict[str, CatalogModel], dict[str, System]]:
     models = load_models(root=root) if root is not None else load_models()
-    systems = load_systems(models, root=root) if root is not None else load_systems(models)
+    systems = (
+        load_systems(models, root=root) if root is not None else load_systems(models)
+    )
     return models, systems
 
 
-def _render_tasks(family: Family, *, root: Path, private_root: Path | None = None) -> list[Path]:
+def _render_tasks(
+    family: Family, *, root: Path, private_root: Path | None = None
+) -> list[Path]:
     """Render a case family's tasks under this command's temporary root."""
-    return render_tasks(family, load_cases(family, private_root=private_root), root=root)
+    return render_tasks(
+        family, load_cases(family, private_root=private_root), root=root
+    )
 
 
 def _task_dirs(
@@ -621,8 +649,12 @@ def _check_problems(tasks: list[Path], outputs: list[Output]) -> list[str]:
         ('nop', 'the do-nothing agent', 0, 'passed'),
     ):
         attempts = [output for output in outputs if output.system == agent]
-        errored = sorted({(output.case, output.error) for output in attempts if output.error})
-        problems.extend(f'{label} errored on `{case}` (`{error}`)' for case, error in errored)
+        errored = sorted(
+            {(output.case, output.error) for output in attempts if output.error}
+        )
+        problems.extend(
+            f'{label} errored on `{case}` (`{error}`)' for case, error in errored
+        )
         completed = [output for output in attempts if not output.error]
         broken = sorted(
             {
@@ -633,10 +665,14 @@ def _check_problems(tasks: list[Path], outputs: list[Output]) -> list[str]:
         )
         if broken:
             problems.append(f'{label} {verdict} the tests of {code(broken)}')
-        ungraded = sorted({output.case for output in completed if output.reward is None})
+        ungraded = sorted(
+            {output.case for output in completed if output.reward is None}
+        )
         if ungraded:
             problems.append(f'{label} left no verdict on {code(ungraded)}')
-        missing = sorted({task.name for task in tasks} - {output.case for output in attempts})
+        missing = sorted(
+            {task.name for task in tasks} - {output.case for output in attempts}
+        )
         if missing:
             problems.append(f'{label} left no trial of {code(missing)}')
     return problems
@@ -682,7 +718,8 @@ def _prepare(
                     [
                         f'Family `{family.name}` has tasks to bump:',
                         *(
-                            f'Task `{task}` changed since a trial ran it at version `{version}`.'
+                            f'Task `{task}` changed since a trial ran it '
+                            f'at version `{version}`.'
                             for task, version in changed
                         ),
                         "Bump each task's `[task] version`: the patch for a change "
@@ -735,7 +772,9 @@ def _run_targets(
             roster = resolution.resolve_family_systems(family, systems)
             selected = roster
             if condition is not None:
-                selected = [system for system in roster if system.condition == condition]
+                selected = [
+                    system for system in roster if system.condition == condition
+                ]
                 if not selected:
                     if families is not None:
                         raise typer.BadParameter(
@@ -821,7 +860,8 @@ def _run_targets(
             known_names(
                 bare,
                 {system.canonical_name for system in chosen},
-                f'Family `{family_name}` has no system with condition `{condition}` matching',
+                f'Family `{family_name}` has no system with condition '
+                f'`{condition}` matching',
                 'See the available conditions in `bench systems`.',
                 param_hint="'--condition'",
             )
@@ -847,7 +887,9 @@ def _run_targets(
 
 
 def _refuse_drift(family: Family, systems: list[System], context: RunContext) -> None:
-    frozen = report.reported_fingerprints(family.name, root=context.public_root / 'reports')
+    frozen = report.reported_fingerprints(
+        family.name, root=context.public_root / 'reports'
+    )
     checked = (
         systems
         if family.source == 'cases'
@@ -922,8 +964,12 @@ def _collect(
 
     gated = [output for output in outputs if output.gate_failures]
     if gated:
-        typer.echo(f'Family `{family.name}`: {count_of(len(gated), "output")} failed a gate.')
-        failures = Counter(gate for output in gated for gate in output.gate_failures or [])
+        typer.echo(
+            f'Family `{family.name}`: {count_of(len(gated), "output")} failed a gate.'
+        )
+        failures = Counter(
+            gate for output in gated for gate in output.gate_failures or []
+        )
         for gate, count in failures.most_common():
             typer.echo(f'  Gate `{gate}`: {count_of(count, "output")}.')
 
@@ -945,7 +991,9 @@ def _collect(
             private_root=context.private_root,
         )
 
-    versions = sorted({output.harness_version for output in outputs if output.harness_version})
+    versions = sorted(
+        {output.harness_version for output in outputs if output.harness_version}
+    )
     if len(versions) > 1:
         typer.echo(f'The outputs span Harbor versions {code(versions)}.')
 
@@ -964,7 +1012,9 @@ def _echo_conflicts(family: Family, outputs: list[Output]) -> None:
 
 def _spend_line(entry: Spend, labels: Mapping[str, str]) -> str:
     label = labels.get(entry.system, f'`{entry.system}`')
-    attempts = f'{count_of(entry.trials, "trial")} and {count_of(entry.responses, "response")}'
+    attempts = (
+        f'{count_of(entry.trials, "trial")} and {count_of(entry.responses, "response")}'
+    )
     if not entry.priced:
         line = (
             f'System {label} is unpriced: {attempts} used '
@@ -1060,13 +1110,21 @@ def _author_rates(
             trials = [
                 output
                 for output in outputs
-                if output.system == system.name and (vendors[output.case] == system.vendor) == own
+                if output.system == system.name
+                and (vendors[output.case] == system.vendor) == own
             ]
             passed = sum(tests_pass(output.reward) for output in trials)
-            rate = f'{passed}/{len(trials)} ({passed / len(trials):.1%})' if trials else 'no trials'
+            rate = (
+                f'{passed}/{len(trials)} ({passed / len(trials):.1%})'
+                if trials
+                else 'no trials'
+            )
             rates.append(f'{label} tasks {rate}')
 
-        typer.echo(f'System {system_label(system, family.name)}: pass rate on {", ".join(rates)}.')
+        typer.echo(
+            f'System {system_label(system, family.name)}: '
+            f'pass rate on {", ".join(rates)}.'
+        )
 
 
 def _run(job: JobConfig) -> Path:

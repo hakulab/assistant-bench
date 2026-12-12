@@ -11,7 +11,9 @@ class TestRate:
         comparisons: list[Comparison] = []
         for left, right in (('a', 'b'), ('b', 'c'), ('a', 'c')):
             comparisons.append(Comparison(left, right, 0.5, f'{left}-{right}-tie'))
-            comparisons.append(Comparison(left, right, 0.5, f'{left}-{right}-bad', both_bad=True))
+            comparisons.append(
+                Comparison(left, right, 0.5, f'{left}-{right}-bad', both_bad=True)
+            )
 
         scores = rate(comparisons, 'a')
 

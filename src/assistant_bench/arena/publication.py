@@ -80,9 +80,9 @@ CASE_SPLITS: dict[CaseSource, CaseSplit] = {
     'held-out': 'held-out',
 }
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Models
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class ArenaModel(BaseModel):
@@ -195,15 +195,24 @@ class Publication(ArenaModel):
             for output in self.outputs:
                 if output.length is not None:
                     raise ValueError('HTML outputs have no text length')
-                if output.content is not None and extract_html(output.content) != output.content:
-                    raise ValueError('a passing HTML output must be an eligible document')
+                if (
+                    output.content is not None
+                    and extract_html(output.content) != output.content
+                ):
+                    raise ValueError(
+                        'a passing HTML output must be an eligible document'
+                    )
         fingerprints: dict[str, str] = {}
         for output in self.outputs:
             if output.system not in self.system_specs:
-                raise ValueError(f'system `{output.system}` has outputs without a generation spec')
+                raise ValueError(
+                    f'system `{output.system}` has outputs without a generation spec'
+                )
             previous = fingerprints.setdefault(output.system, output.fingerprint)
             if previous != output.fingerprint:
-                raise ValueError(f'system `{output.system}` has outputs under several fingerprints')
+                raise ValueError(
+                    f'system `{output.system}` has outputs under several fingerprints'
+                )
         return self
 
     def identity(self) -> str:
@@ -218,9 +227,9 @@ class Preparation(ArenaModel):
     prepared_at: AwareDatetime
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Preparation
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def voting_target(family: Family, case: Case) -> VotingTarget:
@@ -238,7 +247,9 @@ def case_key(case: Case) -> str:
 
 def output_key(family: str, output: Output) -> str:
     """Digest the trial that wrote the output, so republishing keeps its votes."""
-    return canonical_digest({'family': family, 'job': output.job, 'trial': output.trial})
+    return canonical_digest(
+        {'family': family, 'job': output.job, 'trial': output.trial}
+    )
 
 
 def prepare(
@@ -273,17 +284,25 @@ def prepare(
 
     all_keys = {case.id: case_key(case) for case in cases}
     _refuse_repeated_cases(all_keys)
-    keys = {case.id: all_keys[case.id] for case in cases if voting_target(family, case) == target}
+    keys = {
+        case.id: all_keys[case.id]
+        for case in cases
+        if voting_target(family, case) == target
+    }
 
     kept = [
-        output for output in outputs if output.case in keys and output.system in settings.systems
+        output
+        for output in outputs
+        if output.case in keys and output.system in settings.systems
     ]
     if unknown := sorted({o.system for o in kept if o.fingerprint is None}):
         raise InputError(
             f'Family `{family.name}`: outputs of {code(unknown)} lack a fingerprint, '
             'so they cannot be published. Rerun them with `uv run bench run`.'
         )
-    if missing_specs := sorted({o.system for o in kept if o.system not in system_specs}):
+    if missing_specs := sorted(
+        {o.system for o in kept if o.system not in system_specs}
+    ):
         raise InputError(
             f'Family `{family.name}`: systems {code(missing_specs)} lack a '
             'generation spec, so they cannot be published. Collect again first.'
@@ -326,7 +345,9 @@ def prepare(
             if system in fingerprints or system == settings.reference
         },
         system_specs={
-            system: system_specs[system] for system in settings.systems if system in fingerprints
+            system: system_specs[system]
+            for system in settings.systems
+            if system in fingerprints
         },
         cases=tuple(
             sorted(
@@ -414,14 +435,15 @@ def _pairable(outputs: Iterable[OutputFacts]) -> bool:
     )
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Review
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def listing(publication: Publication, outputs: Sequence[Output]) -> str:
     gates = {
-        output_key(publication.family, output): output.gate_failures or [] for output in outputs
+        output_key(publication.family, output): output.gate_failures or []
+        for output in outputs
     }
     return _listing(publication, gates)
 
@@ -461,9 +483,9 @@ def _fenced(text: str, language: str) -> str:
     return f'{fence}{language}\n{text.rstrip()}\n{fence}'
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Publishing
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def _eligible_cases(publication_id: str) -> Select[str, str, str]:
@@ -550,7 +572,11 @@ def _fingerprint_conflicts(family: FamilyName, incoming_specs_json: str) -> Sele
         .correlate(prior_pub, prior)
         .scalar_subquery()
     )
-    incoming = func.json_each(incoming_specs_json).table_valued('key', 'value').alias('incoming')
+    incoming = (
+        func.json_each(incoming_specs_json)
+        .table_valued('key', 'value')
+        .alias('incoming')
+    )
     # Both spec maps use sorted keys. SQLite json() normalizes whitespace.
     return (
         select(literal(1))
@@ -672,7 +698,9 @@ def stage(
         ),
     )
     if read(database, publication.id) != publication:
-        raise InputError(f'Publication `{publication.id}` conflicts with its staged content.')
+        raise InputError(
+            f'Publication `{publication.id}` conflicts with its staged content.'
+        )
 
 
 def read(database: Database, publication_id: str) -> Publication:
@@ -756,12 +784,16 @@ def read(database: Database, publication_id: str) -> Publication:
             outputs=tuple(outputs),
         )
     except ValidationError as error:
-        raise InputError(error_lines(error, f'Publication `{publication_id}`')) from error
+        raise InputError(
+            error_lines(error, f'Publication `{publication_id}`')
+        ) from error
     if (len(cases), len(outputs)) != (
         row.case_count,
         row.output_count,
     ) or publication.identity() != publication_id:
-        raise InputError(f'Publication `{publication_id}` does not match its immutable snapshot.')
+        raise InputError(
+            f'Publication `{publication_id}` does not match its immutable snapshot.'
+        )
     return publication
 
 
@@ -779,11 +811,14 @@ def record_preparation(database: Database, metadata: Preparation) -> None:
             case_revision=metadata.case_revision,
             prepared_at=metadata.prepared_at.isoformat(),
         )
-        .on_conflict_do_nothing(index_elements=[schema.PublicationPreparations.publication_id]),
+        .on_conflict_do_nothing(
+            index_elements=[schema.PublicationPreparations.publication_id]
+        ),
     )
     if preparation(database, metadata.publication_id) != metadata:
         raise InputError(
-            f'Publication `{metadata.publication_id}` has conflicting preparation metadata.'
+            f'Publication `{metadata.publication_id}` has conflicting '
+            'preparation metadata.'
         )
 
 
@@ -862,7 +897,9 @@ def activate(
     publication = read(database, publication_id)
     active_publication = fetch_scalar(
         database,
-        select(schema.Active.publication_id).where(schema.Active.family == publication.family),
+        select(schema.Active.publication_id).where(
+            schema.Active.family == publication.family
+        ),
         str,
     )
     if active_publication == publication_id:
@@ -899,7 +936,9 @@ def activate(
     if preserve_ballots:
         conditions.append(
             ~exists(
-                _fingerprint_conflicts(publication.family, specs_json(publication.system_specs))
+                _fingerprint_conflicts(
+                    publication.family, specs_json(publication.system_specs)
+                )
             )
         )
     active_insert = sqlite.insert(schema.Active)
@@ -937,13 +976,15 @@ def activate(
     return True
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Shared Helpers
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def canonical_digest(value: JsonValue) -> str:
-    canonical = json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    canonical = json.dumps(
+        value, sort_keys=True, separators=(',', ':'), ensure_ascii=False
+    )
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 

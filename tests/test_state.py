@@ -116,12 +116,16 @@ def start(owner: Claim, number: int = 0) -> AttemptStart:
     return AttemptStart(
         id=f'attempt-{owner.id}-{number}',
         claim_id=owner.id,
-        started_at=(START + timedelta(seconds=number)).isoformat().replace('+00:00', 'Z'),
+        started_at=(START + timedelta(seconds=number))
+        .isoformat()
+        .replace('+00:00', 'Z'),
     )
 
 
 def admission(attempt: AttemptStart, identifier: str = 'request-a') -> RequestAdmission:
-    return RequestAdmission(id=identifier, attempt_id=attempt.id, created_at=attempt.started_at)
+    return RequestAdmission(
+        id=identifier, attempt_id=attempt.id, created_at=attempt.started_at
+    )
 
 
 def register(state: State, parent: Run, owner: Claim) -> None:
@@ -217,7 +221,9 @@ class TestState:
             parent = (
                 run()
                 if known
-                else run().model_copy(update={'code_revision': None, 'case_revision': None})
+                else run().model_copy(
+                    update={'code_revision': None, 'case_revision': None}
+                )
             )
             state.create_run(parent)
             state.create_run(parent)
@@ -251,7 +257,9 @@ class TestState:
             assert state.claim_state(winner) == 'claimed'
             assert state.run_status(parent.id) == 'running'
 
-        def test_uncertain_claim_keeps_its_slot_and_accounting(self, state: State) -> None:
+        def test_uncertain_claim_keeps_its_slot_and_accounting(
+            self, state: State
+        ) -> None:
             parent, owner = claimed(state)
             state.mark_uncertain(owner.id)
 
@@ -273,7 +281,9 @@ class TestState:
             assert state.get_claim(owner.id) == owner
 
     class TestCancelClaim:
-        @pytest.mark.parametrize('uncertain', [False, True], ids=['claimed', 'uncertain'])
+        @pytest.mark.parametrize(
+            'uncertain', [False, True], ids=['claimed', 'uncertain']
+        )
         def test_cancels_work_before_execution_without_inventing_a_completed_trial(
             self, state: State, uncertain: bool
         ) -> None:
@@ -315,7 +325,9 @@ class TestState:
                 cancelled, started = list(workers.map(compete, ['cancel', 'start']))
 
             assert sorted([cancelled, started]) == [False, True]
-            assert state.claim_state(owner.id) == ('cancelled' if cancelled else 'claimed')
+            assert state.claim_state(owner.id) == (
+                'cancelled' if cancelled else 'claimed'
+            )
             assert state.admit_request(admission(attempt)) == started
             assert state.source_revision(parent.scope) == 0
 
@@ -395,7 +407,9 @@ class TestState:
             ]:
                 with pytest.raises(InputError):
                     state.admit_request(changed)
-            assert [row['request_id'] for row in state.requests(parent.scope)] == [request.id]
+            assert [row['request_id'] for row in state.requests(parent.scope)] == [
+                request.id
+            ]
 
         def test_an_entry_finalizes_only_its_own_attempt_admission_fence(
             self, state: State
@@ -470,7 +484,9 @@ class TestState:
                         granted = list(clients.map(compete, range(2)))
 
                     assert sorted(granted) == [False, True]
-                    admitted = {cast(str, row['request_id']) for row in state.requests('sample')}
+                    admitted = {
+                        cast(str, row['request_id']) for row in state.requests('sample')
+                    }
                     assert admitted == {first, f'contender-{granted.index(True)}'}
                     assert not state.admit_request(
                         RequestAdmission(
@@ -512,7 +528,8 @@ class TestState:
             assert state.requests('another-scope') == []
             state.record_entry(owner.id, entry(parent, owner).model_dump_json())
             assert [
-                row['request_id'] for row in state.requests(parent.scope, unrecorded_only=True)
+                row['request_id']
+                for row in state.requests(parent.scope, unrecorded_only=True)
             ] == ['retry']
             assert state.requests(parent.scope) == rows
 
@@ -533,7 +550,9 @@ class TestState:
             )
 
             with (
-                closing(sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)) as other,
+                closing(
+                    sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)
+                ) as other,
                 pytest.raises(sqlite3.IntegrityError),
             ):
                 other.execute(statement)
@@ -569,7 +588,9 @@ class TestState:
             state.record_entry(owner.id, json.dumps(first.model_dump(mode='json')))
             state.record_entry(owner.id, second.model_dump_json())
 
-            assert [Entry.model_validate_json(item) for item in state.entries('sample')] == [
+            assert [
+                Entry.model_validate_json(item) for item in state.entries('sample')
+            ] == [
                 first,
                 second,
             ]
@@ -602,7 +623,9 @@ class TestState:
             state.record_entry(owner.id, original.model_dump_json())
 
             with (
-                closing(sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)) as other,
+                closing(
+                    sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)
+                ) as other,
                 pytest.raises(sqlite3.IntegrityError),
             ):
                 other.execute(
@@ -646,7 +669,9 @@ class TestState:
             original = state.pending_artifacts(parent.id)
 
             with (
-                closing(sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)) as sql,
+                closing(
+                    sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)
+                ) as sql,
                 pytest.raises(sqlite3.IntegrityError),
             ):
                 sql.execute(statement)
@@ -655,7 +680,9 @@ class TestState:
             assert state.source_revision(parent.scope) == 1
             assert state.claim_state(owner.id) == 'settled'
 
-        def test_unsealed_receipts_cannot_enter_the_formal_registry(self, state: State) -> None:
+        def test_unsealed_receipts_cannot_enter_the_formal_registry(
+            self, state: State
+        ) -> None:
             parent = run()
             state.create_run(parent)
             state.record_pending_artifact(
@@ -726,7 +753,9 @@ class TestState:
             )
 
             with (
-                closing(sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)) as other,
+                closing(
+                    sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)
+                ) as other,
                 pytest.raises(sqlite3.IntegrityError),
             ):
                 other.execute(statement)
@@ -762,7 +791,9 @@ class TestState:
 
             assert state.source_revision(parent.scope) == 1
             assert state.claim_state(owner.id) == 'settled'
-            assert state.trial_artifact(parent.id, owner.trial)['commit_sha'] == 'c' * 40
+            assert (
+                state.trial_artifact(parent.id, owner.trial)['commit_sha'] == 'c' * 40
+            )
             assert state.complete_run(parent.id)
             with pytest.raises(InputError, match='another canonical'):
                 state.finalize_publication(parent.id, 'd' * 40)
@@ -809,7 +840,9 @@ class TestState:
             assert state.begin_attempt(start(owner))
             state.record_entry(owner.id, entry(parent, owner).model_dump_json())
             state.authorize_pending_claim(owner.id)
-            with closing(sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)) as database:
+            with closing(
+                sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)
+            ) as database:
                 database.executescript(
                     """
                     CREATE TRIGGER refuse_later_trial BEFORE INSERT ON trial_artifacts
@@ -825,9 +858,13 @@ class TestState:
                 state.finalize_publication(parent.id, 'c' * 40)
 
             assert all(
-                row.canonical_commit_sha is None for row in state.pending_artifacts(parent.id)
+                row.canonical_commit_sha is None
+                for row in state.pending_artifacts(parent.id)
             )
-            assert [row.trial_id for row in state.artifact_generation(parent.scope).artifacts] == []
+            assert [
+                row.trial_id
+                for row in state.artifact_generation(parent.scope).artifacts
+            ] == []
             assert state.source_revision(parent.scope) == 0
             assert state.claim_state(owner.id) == 'claimed'
 
@@ -863,7 +900,9 @@ class TestState:
                     DIGEST,
                 )
 
-        def test_authorization_requires_every_terminal_receipt(self, state: State) -> None:
+        def test_authorization_requires_every_terminal_receipt(
+            self, state: State
+        ) -> None:
             parent, owner = claimed(state)
             attempt = start(owner)
             assert state.begin_attempt(attempt)
@@ -882,7 +921,9 @@ class TestState:
                 state.authorize_pending_claim(owner.id)
             assert state.pending_artifacts(parent.id)[0].authorized_claim_id is None
 
-        @pytest.mark.parametrize('binding', ['another-run', 'another-trial', 'no-entry'])
+        @pytest.mark.parametrize(
+            'binding', ['another-run', 'another-trial', 'no-entry']
+        )
         def test_sql_authorization_cannot_bind_another_or_unfinished_attempt(
             self,
             state: State,
@@ -916,7 +957,9 @@ class TestState:
             )
 
             with (
-                closing(sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)) as sql,
+                closing(
+                    sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)
+                ) as sql,
                 pytest.raises(sqlite3.IntegrityError),
             ):
                 sql.execute(
@@ -952,7 +995,9 @@ class TestState:
             state.finalize_publication(parent.id, COMMIT)
 
             assert state.source_revision(parent.scope) == 2
-            assert state.claim_state(first.id) == state.claim_state(second.id) == 'settled'
+            assert (
+                state.claim_state(first.id) == state.claim_state(second.id) == 'settled'
+            )
             following = run('run-next')
             state.create_run(following)
             assert not state.claim_attempt(claim(following, 'stale'))
@@ -981,7 +1026,9 @@ class TestState:
             assert state.output_generation('sample').outputs == (original,)
 
         def test_stages_outputs_across_batches_within_d1_parameter_limit(self) -> None:
-            outputs = [output(f'case-{i:02d}') for i in range(OUTPUTS_PER_STATEMENT + 1)]
+            outputs = [
+                output(f'case-{i:02d}') for i in range(OUTPUTS_PER_STATEMENT + 1)
+            ]
             with private_database() as database:
                 store = State(database)
                 store.begin_collection(collection('batched', outputs))
@@ -1024,7 +1071,9 @@ class TestState:
             state.begin_collection(pending)
             state.stage_outputs('next', [(0, first)])
             if failure != 'missing':
-                state.stage_outputs('next', [(2 if failure == 'position' else 1, second)])
+                state.stage_outputs(
+                    'next', [(2 if failure == 'position' else 1, second)]
+                )
 
             with pytest.raises(InputError):
                 state.seal_collection('next')
@@ -1055,7 +1104,9 @@ class TestState:
             assert state.activate_collection('sealed', None)
 
             with (
-                closing(sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)) as other,
+                closing(
+                    sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)
+                ) as other,
                 pytest.raises(sqlite3.IntegrityError),
             ):
                 other.execute(statement)
@@ -1068,7 +1119,9 @@ class TestState:
             sealed(state, 'empty')
 
             with (
-                closing(sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)) as other,
+                closing(
+                    sqlite3.connect(tmp_path / 'state.sqlite', autocommit=True)
+                ) as other,
                 pytest.raises(sqlite3.IntegrityError),
             ):
                 other.execute("DELETE FROM collections WHERE id = 'empty'")
@@ -1096,7 +1149,9 @@ class TestState:
             winner = 'first' if results[0] else 'second'
             assert state.output_generation('sample').outputs == (output(winner),)
 
-        def test_a_stale_writer_cannot_replace_a_newer_collection(self, state: State) -> None:
+        def test_a_stale_writer_cannot_replace_a_newer_collection(
+            self, state: State
+        ) -> None:
             for identifier in ['old', 'next', 'stale']:
                 sealed(state, identifier, output(identifier))
             assert state.activate_collection('old', None)
@@ -1147,7 +1202,9 @@ class TestState:
                     state.seal_publication(artifact.run_id)
                     state.finalize_publication(artifact.run_id, artifact.commit_sha)
 
-                during = State(_CommitAfterRead(reader, register)).artifact_generation('sample')
+                during = State(_CommitAfterRead(reader, register)).artifact_generation(
+                    'sample'
+                )
                 after = State(reader).artifact_generation('sample')
 
                 assert during == ArtifactGeneration(revision=0, artifacts=())
@@ -1157,7 +1214,9 @@ class TestState:
         def test_an_empty_generation_retains_its_compare_and_swap_identity(
             self, state: State
         ) -> None:
-            assert state.output_generation('sample') == OutputGeneration(id=None, outputs=())
+            assert state.output_generation('sample') == OutputGeneration(
+                id=None, outputs=()
+            )
             sealed(state, 'empty')
             assert state.activate_collection('empty', None)
             following = output('next')
@@ -1175,7 +1234,9 @@ class TestState:
 
     class TestCollectionGeneration:
         @pytest.mark.parametrize('status', ['missing', 'unsealed'])
-        def test_refuses_a_generation_that_is_not_complete(self, state: State, status: str) -> None:
+        def test_refuses_a_generation_that_is_not_complete(
+            self, state: State, status: str
+        ) -> None:
             if status == 'unsealed':
                 original = output('first')
                 state.begin_collection(collection('next', [original]))
@@ -1200,7 +1261,9 @@ class TestState:
             state.append_canary(parent.id, success.model_dump_json())
             state.append_canary(parent.id, json.dumps(success.model_dump(mode='json')))
             with pytest.raises(InputError):
-                state.append_canary(parent.id, canary(error='Different outcome.').model_dump_json())
+                state.append_canary(
+                    parent.id, canary(error='Different outcome.').model_dump_json()
+                )
             other = run('run-b', scope='canaries')
             state.create_run(other)
             state.append_canary(other.id, failure.model_dump_json())
@@ -1211,7 +1274,9 @@ class TestState:
             state.reset_baseline('model-a')
 
             assert state.baseline('model-a', 'context-a') is None
-            assert [Record.model_validate_json(item) for item in state.records('model-a')] == [
+            assert [
+                Record.model_validate_json(item) for item in state.records('model-a')
+            ] == [
                 success,
                 failure,
             ]

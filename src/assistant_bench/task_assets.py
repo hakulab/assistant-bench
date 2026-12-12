@@ -13,7 +13,9 @@ FAMILY = Path('families') / 'coding-repo'
 def shared_files(root: Path) -> list[Path]:
     """Return each file under `shared/` that git does not ignore, relative to it."""
     shared = root / FAMILY / 'shared'
-    listed = _git_paths(shared, 'ls-files', '--cached', '--others', '--exclude-standard')
+    listed = _git_paths(
+        shared, 'ls-files', '--cached', '--others', '--exclude-standard'
+    )
     return sorted(path for path in listed if (shared / path).is_file())
 
 
@@ -24,7 +26,9 @@ def sync(root: Path) -> tuple[list[Path], list[Path]]:
     the working tree.
     """
     family = root / FAMILY
-    tasks = sorted(metadata.parent for metadata in (family / 'tasks').glob('*/task.toml'))
+    tasks = sorted(
+        metadata.parent for metadata in (family / 'tasks').glob('*/task.toml')
+    )
     current = shared_files(root)
     updated: list[Path] = []
     for shared in current:
