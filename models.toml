@@ -26,14 +26,6 @@ price = { input = 0.1, output = 0.5, cache_read = 0.01, cache_write = 0.125 }
 
 # ── GPT ──
 
-["gpt-6.2-astra"]
-vendor = "openai"
-apis = ["openai-responses"]
-context_window = 1_050_000
-max_output_tokens = 128_000
-efforts = ["low", "medium", "high", "xhigh", "max"]
-price = { input = 8.0, output = 40.0, cache_read = 0.4, cache_write = 10.0 }
-
 ["gpt-6.3-astra"]
 vendor = "openai"
 apis = ["openai-responses"]

@@ -13,8 +13,6 @@ systems = [
   "gpt-6-luna-high-nixos",
   "gpt-6.1-terra-high",
   "gpt-6.1-terra-high-nixos",
-  "gpt-6.2-astra-high",
-  "gpt-6.2-astra-high-nixos",
   "gpt-6.3-astra-high",
   "gpt-6.3-astra-high-nixos",
   "gpt-6.2-sol-high",
@@ -34,7 +32,6 @@ pairs = [
   { bare = "haiku-5.5-high", prompted = "haiku-5.5-high-nixos" },
   { bare = "gpt-6-luna-high", prompted = "gpt-6-luna-high-nixos" },
   { bare = "gpt-6.1-terra-high", prompted = "gpt-6.1-terra-high-nixos" },
-  { bare = "gpt-6.2-astra-high", prompted = "gpt-6.2-astra-high-nixos" },
   { bare = "gpt-6.3-astra-high", prompted = "gpt-6.3-astra-high-nixos" },
   { bare = "gpt-6.2-sol-high", prompted = "gpt-6.2-sol-high-nixos" },
   { bare = "gemini-4-neon-high", prompted = "gemini-4-neon-high-nixos" },
@@ -74,12 +71,6 @@ model_effort = "gpt-6.1-terra-high"
 condition = "prompted"
 prompt = "prompts/claude-code.txt"
 display_name = "GPT-6.1 Terra · High · Instructions"
-
-[system_aliases."gpt-6.2-astra-high-nixos"]
-model_effort = "gpt-6.2-astra-high"
-condition = "prompted"
-prompt = "prompts/claude-code.txt"
-display_name = "GPT-6.2 Astra · High · Instructions"
 
 [system_aliases."gpt-6.3-astra-high-nixos"]
 model_effort = "gpt-6.3-astra-high"

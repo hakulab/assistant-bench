@@ -6,7 +6,6 @@ systems = [
   "haiku-5.5-high",
   "gpt-6-luna-high",
   "gpt-6.1-terra-high",
-  "gpt-6.2-astra-high",
   "gpt-6.3-astra-high",
   "gpt-6.2-sol-high",
   "gemini-4-neon-high",
