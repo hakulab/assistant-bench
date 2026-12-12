@@ -36,7 +36,6 @@ from assistant_bench.harnesses import (
     identity as harness_identity,
 )
 from assistant_bench.harnesses.usage import MeasuredUsage
-from assistant_bench.messages import InputError
 from assistant_bench.outputs import read_outputs
 from assistant_bench.paths import FAMILIES_DIR, data_dir as bench_data_dir
 from assistant_bench.runtime import RunContext
@@ -196,10 +195,9 @@ class TestCollect:
 
         monkeypatch.setattr(RunContext, 'sources', sources)
 
-    def collect(
-        self, family: Family, systems: dict[str, System]
-    ) -> collection.Collection:
-        return collection.collect(family, systems, self.context)
+    def collect(self, family: Family, systems: list[System]) -> collection.Collection:
+        roster = resolution.family_systems(family, systems)
+        return collection.collect(family, roster, self.context)
 
     @pytest.mark.parametrize('deleted', [False, True], ids=['edited', 'removed'])
     def test_excludes_stale_case_sources_without_rerendering_installed_tasks(
@@ -216,7 +214,7 @@ class TestCollect:
         current = original.model_copy(update={'instruction': 'Write a new answer.'})
         declare_cases(family, [] if deleted else [current])
 
-        outputs = self.collect(family, {system.name: system}).outputs
+        outputs = self.collect(family, [system]).outputs
 
         assert outputs == []
         assert (tasks[0] / 'instruction.md').read_text() == 'Hi.'
@@ -256,7 +254,7 @@ class TestCollect:
 
         (data_dir / 'tasks' / 'smoke-text' / 'stray.md').write_text('Stray.')
 
-        outputs = self.collect(family, systems).outputs
+        outputs = self.collect(family, list(systems.values())).outputs
 
         assert {(output.case, output.system) for output in outputs} == {
             ('en-greeting', 'b'),
@@ -285,7 +283,7 @@ class TestCollect:
             )
         render_cases(family, cases[:1])
 
-        (output,) = self.collect(family, {'acme-large': make_system()}).outputs
+        (output,) = self.collect(family, [make_system()]).outputs
 
         assert output.case == 'a'
 
@@ -311,7 +309,7 @@ class TestCollect:
             family=family,
         )
 
-        (output,) = self.collect(family, {'acme-large': make_system()}).outputs
+        (output,) = self.collect(family, [make_system()]).outputs
 
         assert output.case == path.name
 
@@ -334,7 +332,7 @@ class TestCollect:
         )
         monkeypatch.setattr('assistant_bench.tasks.AGENT_TIMEOUT_SEC', 60.0)
 
-        outputs = self.collect(family, {'acme-large': make_system()}).outputs
+        outputs = self.collect(family, [make_system()]).outputs
 
         assert outputs == []
 
@@ -361,7 +359,7 @@ class TestCollect:
             family=family,
         )
 
-        (output,) = self.collect(family, {'acme-large': make_system()}).outputs
+        (output,) = self.collect(family, [make_system()]).outputs
 
         assert output.text == (document if eligible else reply)
         assert output.gate_failures == ([] if eligible else [Gate.HTML])
@@ -405,7 +403,7 @@ class TestCollect:
             MeasuredUsage(1_000, 600, 0, 500, 100),
         )
 
-        outputs = self.collect(VOTES, {system.name: system}).outputs
+        outputs = self.collect(VOTES, [system]).outputs
 
         assert [(output.case, output.error) for output in outputs] == [
             ('a', 'TimeoutError'),
@@ -492,14 +490,14 @@ class TestCollect:
         gates = Mock(wraps=failed_gates)
         monkeypatch.setattr(collection, 'failed_gates', gates)
 
-        (output,) = self.collect(family, {system.name: system}).outputs
+        (output,) = self.collect(family, [system]).outputs
 
         assert (output.job, output.text) == ('job-2', 'current config')
         gates.assert_called_once_with(family.settings, 'current config', 'stop', 'Hi.')
 
         shutil.rmtree(data_dir / 'jobs' / 'f' / 'job-2')
 
-        assert self.collect(family, {system.name: system}).outputs == []
+        assert self.collect(family, [system]).outputs == []
 
     @pytest.mark.parametrize(
         'agent',
@@ -532,7 +530,7 @@ class TestCollect:
         finish_generation(prior, 'prior operational config')
         finish_generation(current.model_copy(update={'job_name': 'job-2'}), 'later run')
 
-        (output,) = self.collect(family, {system.name: system}).outputs
+        (output,) = self.collect(family, [system]).outputs
 
         assert (output.job, output.text) == ('job-1', 'prior operational config')
 
@@ -647,7 +645,7 @@ class TestCollect:
         }
         shutil.rmtree(tmp_path / 'historical')
 
-        outputs = self.collect(family, {system.name: system}).outputs
+        outputs = self.collect(family, [system]).outputs
 
         assert [(output.job, output.trial, output.text) for output in outputs] == (
             [('job-origin', 'a__origin', 'Archived answer.')] if accepted else []
@@ -679,7 +677,7 @@ class TestCollect:
                 family=family,
             )
 
-        outputs = self.collect(family, {system.name: system}).outputs
+        outputs = self.collect(family, [system]).outputs
 
         assert [(output.job, output.error) for output in outputs] == [(kept, None)]
 
@@ -707,7 +705,7 @@ class TestCollect:
             family=family,
         )
 
-        outputs = self.collect(family, {system.name: system}).outputs
+        outputs = self.collect(family, [system]).outputs
 
         assert [(output.job, output.error, output.text) for output in outputs] == [
             ('2026-10-20__10-00-00', 'TimeoutError', None)
@@ -737,7 +735,7 @@ class TestCollect:
                 family=family,
             )
 
-        outputs = self.collect(family, {system.name: system}).outputs
+        outputs = self.collect(family, [system]).outputs
 
         assert [
             (output.system, output.fingerprint, output.text) for output in outputs
@@ -761,7 +759,6 @@ class TestCollect:
     ) -> None:
         family = votes_family(samples=1)
         system = make_system()
-        unlisted = make_system(name='acme-unlisted')
         previous = system.model_copy(update=change)
         record_trial(
             data_dir / 'jobs' / 'f' / 'job-1',
@@ -773,10 +770,10 @@ class TestCollect:
             family=family,
         )
 
-        assert self.collect(family, {system.name: system}).outputs == []
+        assert self.collect(family, [system]).outputs == []
 
         monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', (ignored_path,))
-        result = self.collect(family, {system.name: system, unlisted.name: unlisted})
+        result = self.collect(family, [system])
 
         assert [
             (output.system, output.fingerprint, output.text)
@@ -806,7 +803,7 @@ class TestCollect:
                 family=family,
             )
 
-        outputs = self.collect(family, {'acme-large': make_system()}).outputs
+        outputs = self.collect(family, [make_system()]).outputs
 
         assert [(output.case, output.gate_failures) for output in outputs] == [
             ('a', []),
@@ -834,7 +831,7 @@ class TestCollect:
             family=VOTES,
         )
 
-        (output,) = self.collect(VOTES, {'acme-large': make_system()}).outputs
+        (output,) = self.collect(VOTES, [make_system()]).outputs
 
         assert output.gate_failures == []
 
@@ -867,7 +864,7 @@ class TestCollect:
                 family=family,
             )
 
-        outputs = self.collect(family, {'acme-large': make_system()}).outputs
+        outputs = self.collect(family, [make_system()]).outputs
 
         assert [output.case for output in outputs] == (['echo'] if kept else [])
 
@@ -907,7 +904,7 @@ class TestCollect:
             family=family,
         )
 
-        (output,) = self.collect(family, {'acme-large': make_system()}).outputs
+        (output,) = self.collect(family, [make_system()]).outputs
 
         assert (output.error, output.reward, output.gate_failures) == (
             error,
@@ -979,7 +976,7 @@ class TestCollect:
                 family=family,
             )
 
-        (output,) = self.collect(family, {'acme-large': make_system()}).outputs
+        (output,) = self.collect(family, [make_system()]).outputs
 
         assert (
             output.job,
@@ -1068,7 +1065,7 @@ class TestCollect:
             seconds=100,
         )
 
-        (output,) = self.collect(family, {system.name: system}).outputs
+        (output,) = self.collect(family, [system]).outputs
 
         assert output.model_dump(
             include={
@@ -1146,7 +1143,7 @@ class TestCollect:
         )
         break_setting(case_task(family, 'echo'), ('task', 'version'), '1.1.0')
 
-        outputs = self.collect(family, {system.name: system}).outputs
+        outputs = self.collect(family, [system]).outputs
 
         assert outputs == []
 
@@ -1199,7 +1196,7 @@ class TestCollect:
         )
         break_setting(case_task(family, 'echo'), ('task', 'version'), '1.1.0')
 
-        (output,) = self.collect(family, {'acme-large': make_system()}).outputs
+        (output,) = self.collect(family, [make_system()]).outputs
 
         assert (
             output.job,
@@ -1248,7 +1245,7 @@ class TestCollect:
         diff = Mock(wraps=workspace_diff)
         monkeypatch.setattr(collection, 'workspace_diff', diff)
 
-        forward = self.collect(family, {'acme-large': make_system()}).outputs
+        forward = self.collect(family, [make_system()]).outputs
 
         assert [(output.job, output.trial) for output in forward] == [
             ('job-1', 'echo__origin')
@@ -1271,7 +1268,7 @@ class TestCollect:
             return list(reversed(ordered))
 
         monkeypatch.setattr(RunContext, 'sources', reversed_sources)
-        assert self.collect(family, {'acme-large': make_system()}).outputs == forward
+        assert self.collect(family, [make_system()]).outputs == forward
 
     def test_prefers_the_current_request_of_a_task_family_under_its_harness(
         self, families_dir: Path, data_dir: Path
@@ -1301,7 +1298,7 @@ class TestCollect:
                 )
             )
 
-        (output,) = self.collect(family, {system.name: system}).outputs
+        (output,) = self.collect(family, [system]).outputs
 
         assert output.job == 'job-2'
 
@@ -1324,7 +1321,7 @@ class TestCollect:
                 config.model_copy(update={'job_name': job}), f'reply at {bound}'
             )
 
-        outputs = self.collect(family, {system.name: system}).outputs
+        outputs = self.collect(family, [system]).outputs
 
         assert outputs == []
 
@@ -1366,7 +1363,7 @@ class TestCollect:
             family=VOTES,
         )
 
-        (output,) = self.collect(VOTES, {'acme-large': make_system()}).outputs
+        (output,) = self.collect(VOTES, [make_system()]).outputs
 
         assert output.latency_sec == latency
 
@@ -1387,21 +1384,9 @@ class TestCollect:
             context=AgentContext(metadata={'calls': calls}),
         )
 
-        (output,) = self.collect(VOTES, {'acme-large': make_system()}).outputs
+        (output,) = self.collect(VOTES, [make_system()]).outputs
 
         assert output.response_models == tuple(models)
-
-    def test_names_an_unknown_harness(self, families_dir: Path) -> None:
-        family = with_settings(voted_tasks(families_dir), harness='unknown')
-        system = make_system()
-
-        with pytest.raises(InputError) as error:
-            self.collect(family, {system.name: system})
-
-        assert str(error.value) == (
-            'Family `f`: harness `unknown` is not one of `generate`, '
-            '`terminus-2`, `claude-code`, `codex`.'
-        )
 
     @pytest.mark.parametrize('api', ['openai-chat-completions', 'openai-responses'])
     def test_leaves_a_current_system_without_a_price_unpriced(
@@ -1422,7 +1407,7 @@ class TestCollect:
             family=VOTES,
         )
 
-        (output,) = self.collect(VOTES, {system.name: system}).outputs
+        (output,) = self.collect(VOTES, [system]).outputs
 
         assert output.system == system.name
         assert output.cost_usd is None
@@ -1436,7 +1421,7 @@ class TestCollect:
         result.write_text(result.read_text()[:20])
 
         with pytest.raises(ValueError) as error:
-            self.collect(VOTES, {'acme-large': make_system()})
+            self.collect(VOTES, [make_system()])
 
         assert str(error.value).startswith(
             f"Source trial '{trial.resolve()}' has an unreadable result.json"
@@ -1474,7 +1459,7 @@ class TestCollect:
         result_file.write_text(json.dumps(payload))
         inputs = jobs.current_inputs(family, [system])
         versions = current_versions(family, {case.id: case for case in cases})
-        first = self.collect(family, {'acme': system}).outputs
+        first = self.collect(family, [system]).outputs
         assert first[0].checks is not None and not first[0].checks.passed
 
         assert cases[0].checks is not None
@@ -1488,7 +1473,7 @@ class TestCollect:
         )
         next_revision = f'{checkers.REVISION}-next'
         monkeypatch.setattr(checkers, 'REVISION', next_revision)
-        second = self.collect(family, {'acme': system}).outputs
+        second = self.collect(family, [system]).outputs
 
         assert second[0].checks is not None
         assert second[0].checks.revision == next_revision

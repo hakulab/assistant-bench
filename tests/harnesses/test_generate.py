@@ -145,9 +145,7 @@ def collect_reply(
             environment.setenv(name, value)
         context = asyncio.run(execute())
     review_publications(run_context)
-    (collected,) = collection.collect(
-        family, {system.name: system}, run_context
-    ).outputs
+    (collected,) = collection.collect(family, [system], run_context).outputs
     return context, collected
 
 

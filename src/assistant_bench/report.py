@@ -525,13 +525,19 @@ def close_tests(
     `closed_at` is an aware time, and its UTC date names the round.
     """
     categories: dict[str, Category] = {case.id: case.category for case in cases}
-    outputs = [output for output in outputs if output.case in categories]
+    configured = set(family.settings.systems)
+    outputs = [
+        output
+        for output in outputs
+        if output.case in categories and (not configured or output.system in configured)
+    ]
 
     if not outputs:
         raise InputError(f'Family `{family.name}` has no outputs on its current cases.')
 
     samples = family.settings.samples
-    _require_every_trial(outputs, categories, samples)
+    entrants = configured or {output.system for output in outputs}
+    _require_every_trial(outputs, entrants, categories, samples)
     refuse_pool_conflicts(family, outputs, specs=system_specs)
     results = _tests_results(outputs, categories, family.settings.categories, samples)
     return _report(
@@ -1089,7 +1095,10 @@ def _categories(
 
 
 def _require_every_trial(
-    outputs: Sequence[Output], tasks: Collection[str], samples: int
+    outputs: Sequence[Output],
+    entrants: set[str],
+    tasks: Collection[str],
+    samples: int,
 ) -> None:
     """Refuse a round in which a system lacks `samples` trials of a current task.
 
@@ -1099,7 +1108,7 @@ def _require_every_trial(
     trials = Counter((output.system, output.case) for output in outputs)
     missing = {
         system: short
-        for system in sorted({output.system for output in outputs})
+        for system in sorted(entrants)
         if (short := sorted(task for task in tasks if trials[system, task] < samples))
     }
     if missing:

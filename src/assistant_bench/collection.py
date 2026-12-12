@@ -40,7 +40,6 @@ from assistant_bench.jobs import (
     source_trials,
 )
 from assistant_bench.outputs import Output, tests_pass, write_outputs
-from assistant_bench.resolution import check_harness, family_systems
 from assistant_bench.runtime import RunContext
 from assistant_bench.scoring.checkers import evaluate
 from assistant_bench.scoring.gates import failed_gates
@@ -96,10 +95,10 @@ class Collection:
     generation: str
 
 
-def collect(
-    family: Family, systems: dict[str, System], context: RunContext
-) -> Collection:
+def collect(family: Family, roster: list[System], context: RunContext) -> Collection:
     """Seal the family's outputs from its pinned trial inventory and sources.
+
+    The roster contains every configured system with its effective harness.
 
     A case family requires the current source and render contract. A task family
     keeps only trials of its current tasks at a version Harbor would reuse, so a
@@ -118,8 +117,8 @@ def collect(
     Raises
     ------
     InputError
-        A source job is not a job directory, a trial record is unreadable, a
-        task is invalid, or the harness is one `check_harness` refuses.
+        A source job is not a job directory, a trial record is unreadable, or a
+        task is invalid.
     """
     previous = context.state.output_generation(family.name)
     sources = context.sources(family)
@@ -128,18 +127,9 @@ def collect(
     for entry in entries:
         if isinstance(entry, Entry):
             by_trial[(entry.job, entry.trial)].append(entry)
-    check_harness(family)
     cases = {
         case.id: case for case in load_cases(family, private_root=context.private_root)
     }
-    roster = family_systems(
-        family,
-        [
-            system
-            for system in systems.values()
-            if system.name in family.settings.systems
-        ],
-    )
     expected = current_inputs(family, roster)
     candidates = [
         candidate
@@ -218,7 +208,7 @@ def collect(
         previous=previous.id,
         code_revision=context.code_revision,
         case_revision=context.case_revision,
-        system_names={name: system.display_name for name, system in systems.items()},
+        system_names={system.name: system.display_name for system in roster},
         system_specs={system.name: generation_spec(system) for system in roster},
     )
     return Collection(outputs, summarize(entries), generation)

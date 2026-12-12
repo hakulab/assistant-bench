@@ -268,9 +268,7 @@ def run_and_collect(
                 asyncio.run(execute())
     assert context is not None and logs_dir is not None
     review_publications(run_context)
-    (collected,) = collection.collect(
-        family, {system.name: system}, run_context
-    ).outputs
+    (collected,) = collection.collect(family, [system], run_context).outputs
     return context, collected, logs_dir
 
 
