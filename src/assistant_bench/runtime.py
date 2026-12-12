@@ -16,6 +16,7 @@ from sqlalchemy import literal, select
 from assistant_bench import jobs, tasks
 from assistant_bench.arena.d1 import connect
 from assistant_bench.artifacts import ArtifactRepository, Publication, StagedArtifact
+from assistant_bench.catalog import System
 from assistant_bench.database import execute as execute_sql
 from assistant_bench.families import Case, Family, load_cases, load_family
 from assistant_bench.git import is_ancestor, is_commit_sha, run_git
@@ -102,7 +103,9 @@ class RunContext:
             self.refresh_sources(family)
         return list(self._sources[family.name])
 
-    def refresh_sources(self, family: Family) -> None:
+    def refresh_sources(
+        self, family: Family, *, systems: Collection[System] = ()
+    ) -> None:
         if family.source == 'cases':
             tasks.render_tasks(
                 family,
@@ -118,6 +121,7 @@ class RunContext:
                 self.root,
                 private_root=self.private_root,
                 generation=generation,
+                systems=systems,
             )
         )
         self._revisions[family.name] = generation.revision

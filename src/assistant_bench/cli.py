@@ -706,6 +706,7 @@ def _prepare(
                 f'Family `{family.name}` lists no systems. Add them to `systems` in '
                 f'`families/{family.name}/family.toml`.'
             )
+        context.refresh_sources(family, systems=selected)
         _refuse_drift(family, selected, context)
         tasks = (
             _render_tasks(family, root=context.root, private_root=context.private_root)
