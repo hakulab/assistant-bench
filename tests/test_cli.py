@@ -1268,13 +1268,13 @@ class TestRun:
         write_votes_family(families_dir, ['opus-5.5-high'])
 
         result = invoke(
-            'run', 'f', '--system', 'gpt-6.2-astra-high', '--system', 'opus-5.5-high'
+            'run', 'f', '--system', 'gpt-6.3-astra-high', '--system', 'opus-5.5-high'
         )
 
         assert result.exit_code == 2
         assert (
             "Invalid value for '--system': Family `f` does not list "
-            '`gpt-6.2-astra-high`. Choose among `opus-5.5-high`.'
+            '`gpt-6.3-astra-high`. Choose among `opus-5.5-high`.'
             in Text.from_ansi(result.stderr).plain
         )
         assert submitted == []
@@ -1553,7 +1553,7 @@ class TestRun:
     @pytest.mark.parametrize(
         ('name', 'hint'),
         [
-            ('gpt-6.2-astra-high', "Add it to `systems` in a family's `family.toml`."),
+            ('gpt-6.3-astra-high', "Add it to `systems` in a family's `family.toml`."),
             ('acme-missing', 'Check the name against `systems.toml`.'),
         ],
         ids=['unlisted', 'unknown'],
@@ -2676,7 +2676,7 @@ class TestCollect:
             'own-b',
             'other-a',
             'other-b',
-            systems=('opus-5.5-high', 'gpt-6.2-astra-high'),
+            systems=('opus-5.5-high', 'gpt-6.3-astra-high'),
             author_vendor='anthropic',
         )
         for name in ('other-a', 'other-b'):
@@ -2695,7 +2695,7 @@ class TestCollect:
                 reward=float(case.startswith('own') == (system == 'opus-5.5-high')),
             )
             for case in ('own-a', 'own-b', 'other-a', 'other-b')
-            for system in ('opus-5.5-high', 'gpt-6.2-astra-high')
+            for system in ('opus-5.5-high', 'gpt-6.3-astra-high')
         ]
 
         def collect(
@@ -2713,7 +2713,7 @@ class TestCollect:
             'other-vendor tasks 0/2 (0.0%).\n'
         ) in result.output
         assert (
-            'System `f/gpt-6.2-astra-high`: pass rate on own-vendor tasks '
+            'System `f/gpt-6.3-astra-high`: pass rate on own-vendor tasks '
             '2/2 (100.0%), other-vendor tasks 0/2 (0.0%).\n'
         ) in result.output
 
