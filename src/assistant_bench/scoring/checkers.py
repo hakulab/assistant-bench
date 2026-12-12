@@ -7,6 +7,7 @@ from collections.abc import Sequence, Set as AbstractSet
 from markdown_it import MarkdownIt
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
+from markdown_it.tree import SyntaxTreeNode
 from pydantic import BaseModel, ConfigDict
 
 from assistant_bench.families import CheckContext, CheckRule
@@ -165,26 +166,19 @@ def _han_punctuation(span: str) -> bool:
 
 def _list_spacing(source: str, tokens: Sequence[Token]) -> bool:
     lines = source.splitlines()
-    for index, opening in enumerate(tokens):
-        if opening.type not in {'bullet_list_open', 'ordered_list_open'}:
+    tree = SyntaxTreeNode([token for token in tokens if token.type != 'inline'])
+    for listing in tree.walk(include_self=False):
+        if listing.type not in {'bullet_list', 'ordered_list'}:
             continue
-        end = next(
-            stop
-            for stop in range(index + 1, len(tokens))
-            if tokens[stop].level == opening.level and tokens[stop].nesting == -1
-        )
-        items = [
-            item
-            for item in tokens[index + 1 : end]
-            if item.type == 'list_item_open' and item.level == opening.level + 1
-        ]
+        items = listing.children
         blocks = [
-            token
-            for token in tokens[index + 1 : end]
-            if token.level == opening.level + 2 and token.map is not None
+            (block.type, positions[0])
+            for item in items
+            for block in item.children
+            if (positions := block.map) is not None
         ]
         complex_items = len(blocks) > len(items) or any(
-            token.type != 'paragraph_open' for token in blocks
+            kind != 'paragraph' for kind, _ in blocks
         )
         for item in items[1:]:
             assert item.map is not None
@@ -192,9 +186,7 @@ def _list_spacing(source: str, tokens: Sequence[Token]) -> bool:
                 return False
         if complex_items:
             starts = {item.map[0] for item in items if item.map is not None}
-            for token in blocks:
-                assert token.map is not None
-                start = token.map[0]
+            for _, start in blocks:
                 if start not in starts and not _blank(lines[start - 1]):
                     return False
     return True
