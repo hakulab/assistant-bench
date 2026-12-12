@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Annotated, Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -12,9 +12,6 @@ from assistant_bench.messages import InputError
 
 type SpecKey = Annotated[str, Field(min_length=1)]
 type SpecValue = str | int | bool | None | dict[SpecKey, int]
-
-IGNORED_SPEC_PATHS: tuple[str, ...] = ()
-"""Dotted paths stripped from `GenerationSpec` before hashing and diffing."""
 
 _ABSENT = object()
 
@@ -41,18 +38,10 @@ def prompt_digest(prompt: str | None) -> str | None:
     return hashlib.sha256(prompt.encode()).hexdigest()
 
 
-def canonical_spec_dict(spec: GenerationSpec) -> dict[str, Any]:
-    """Return the spec's JSON dict with every `IGNORED_SPEC_PATHS` entry removed."""
-    data = spec.model_dump(mode='json')
-    for path in IGNORED_SPEC_PATHS:
-        drop_spec_path(data, path.split('.'))
-    return data
-
-
 def canonical_spec_json(spec: GenerationSpec) -> str:
     """Return the minified, sorted-key canonical JSON of `spec`."""
     return json.dumps(
-        canonical_spec_dict(spec),
+        spec.model_dump(mode='json'),
         sort_keys=True,
         separators=(',', ':'),
         ensure_ascii=False,
@@ -61,11 +50,9 @@ def canonical_spec_json(spec: GenerationSpec) -> str:
 
 def specs_json(specs: Mapping[str, GenerationSpec] | None) -> str:
     """Return minified, sorted-key JSON encoding a system-to-spec mapping."""
-    payload = (
-        {name: spec.model_dump(mode='json') for name, spec in sorted(specs.items())}
-        if specs
-        else {}
-    )
+    payload = {
+        name: spec.model_dump(mode='json') for name, spec in (specs or {}).items()
+    }
     return json.dumps(
         payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False
     )
@@ -96,8 +83,8 @@ def kwargs_pool_digest(kwargs: Mapping[str, Any]) -> str | None:
 
 def spec_diff(recorded: GenerationSpec, current: GenerationSpec) -> str:
     """Return a compact, secret-free sorted `path: old -> new` diff of two specs."""
-    left = _flatten(canonical_spec_dict(recorded))
-    right = _flatten(canonical_spec_dict(current))
+    left = _flatten(recorded.model_dump(mode='json'))
+    right = _flatten(current.model_dump(mode='json'))
     changes: list[str] = []
     for path in sorted(left.keys() | right.keys()):
         old = left.get(path, _ABSENT)
@@ -115,21 +102,6 @@ def spec_diff_detail(
         return ''
     diff = spec_diff(recorded, current)
     return f' ({diff})' if diff else ''
-
-
-def drop_spec_path(mapping: dict[str, Any], parts: Sequence[str]) -> None:
-    """Remove a dotted key path from a nested dict in place when present."""
-    if not parts:
-        return
-    head, *tail = parts
-    if head not in mapping:
-        return
-    if not tail:
-        mapping.pop(head, None)
-        return
-    child = mapping[head]
-    if isinstance(child, dict):
-        drop_spec_path(cast(dict[str, Any], child), tail)
 
 
 def _flatten(mapping: Mapping[str, Any], prefix: str = '') -> dict[str, Any]:

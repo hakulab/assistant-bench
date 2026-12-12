@@ -23,7 +23,6 @@ from assistant_bench.database import Param, Result, SQLiteDatabase
 from assistant_bench.families import Choice, Gate
 from assistant_bench.harnesses import (
     FingerprintMismatchError,
-    identity as harness_identity,
     pool_digest,
 )
 from assistant_bench.messages import InputError
@@ -731,48 +730,31 @@ class TestRestore:
 
 class TestSnapshots:
     @pytest.mark.parametrize(
-        ('ignored_paths', 'equivalent'),
-        [
-            (('options.effort',), True),
-            ((), False),
-        ],
-        ids=['ignored-option', 'different-option'],
+        ('effort', 'equivalent'),
+        [('high', True), ('medium', False)],
+        ids=['matching-option', 'different-option'],
     )
     def test_compares_ballot_fingerprints_with_active_outputs(
         self,
         arena_store: SQLiteDatabase,
         private_store: SQLiteDatabase,
-        monkeypatch: pytest.MonkeyPatch,
-        ignored_paths: tuple[str, ...],
+        effort: str,
         equivalent: bool,
     ) -> None:
         system = 'gpt-6-astra-high'
-        original_spec = make_spec(
-            system,
-            options={
-                'api': 'openai-chat-completions',
-                'effort': 'high',
-                'max_output_tokens': 4096,
-                'prompt_digest': None,
-            },
-        )
+        original_spec = make_spec(system)
         replacement_spec = make_spec(
-            system,
-            options={
-                'api': 'openai-chat-completions',
-                'effort': 'medium',
-                'max_output_tokens': 4096,
-                'prompt_digest': None,
-            },
+            system, options=original_spec.options | {'effort': effort}
         )
         original = fingerprinted_publication(system, original_spec)
-        replacement = fingerprinted_publication(system, replacement_spec)
+        replacement = fingerprinted_publication(
+            system, replacement_spec, case_id='second'
+        )
         stage_and_activate(arena_store, original, NOW)
         record_vote(arena_store, original, NOW, actor='reader', age=timedelta(hours=1))
         publication.stage(arena_store, replacement, NOW)
         publication.activate(arena_store, replacement.id, NOW, preserve_ballots=False)
 
-        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ignored_paths)
         if not equivalent:
             with pytest.raises(FingerprintMismatchError, match='options.effort'):
                 votes.read_cut(arena_store, original.family, NOW)

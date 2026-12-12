@@ -18,7 +18,6 @@ from pydantic import (
     model_validator,
 )
 from sqlalchemy import (
-    ColumnElement,
     Select,
     Subquery,
     and_,
@@ -53,7 +52,6 @@ from assistant_bench.families import (
     Gate,
     VotesSettings,
 )
-from assistant_bench.harnesses import identity as harness_identity
 from assistant_bench.harnesses.identity import (
     FingerprintMismatchError,
     GenerationSpec,
@@ -556,18 +554,6 @@ def _prior_ballot_systems(family: FamilyName) -> Subquery:
     ).subquery('prior')
 
 
-def _canonical_spec_sql(expr: ColumnElement[str]) -> ColumnElement[str]:
-    # Stored `system_specs` JSON uses sorted keys and compact separators, so
-    # SQLite `json_remove`/`json` text equality matches canonical spec equality.
-    paths = harness_identity.IGNORED_SPEC_PATHS
-    if paths:
-        quoted = (
-            '$' + ''.join(f'."{part}"' for part in path.split('.')) for path in paths
-        )
-        return func.json_remove(expr, *quoted)
-    return func.json(expr)
-
-
 def _fingerprint_conflicts(family: FamilyName, incoming_specs_json: str) -> Select[Any]:
     prior = _prior_ballot_systems(family)
     prior_pub = aliased(schema.Publications, name='prior_pub')
@@ -583,6 +569,7 @@ def _fingerprint_conflicts(family: FamilyName, incoming_specs_json: str) -> Sele
         .table_valued('key', 'value')
         .alias('incoming')
     )
+    # Both spec maps use sorted keys. SQLite json() normalizes whitespace.
     return (
         select(literal(1))
         .select_from(prior)
@@ -591,8 +578,7 @@ def _fingerprint_conflicts(family: FamilyName, incoming_specs_json: str) -> Sele
         .where(
             or_(
                 prior_spec_value.is_(None),
-                _canonical_spec_sql(prior_spec_value)
-                != _canonical_spec_sql(incoming.c.value),
+                func.json(prior_spec_value) != func.json(incoming.c.value),
             )
         )
     )

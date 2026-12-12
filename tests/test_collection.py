@@ -33,7 +33,6 @@ from assistant_bench.families import (
 from assistant_bench.harnesses import (
     fingerprint,
     generation_spec,
-    identity as harness_identity,
 )
 from assistant_bench.harnesses.usage import MeasuredUsage
 from assistant_bench.outputs import read_outputs
@@ -717,6 +716,8 @@ class TestCollect:
             pytest.param({'name': 'old-name'}, id='renamed'),
             pytest.param({'model': 'acme-old'}, id='new-fingerprint'),
             pytest.param({'api': 'openai-responses'}, id='changed-transport'),
+            pytest.param({'effort': 'low'}, id='changed-effort'),
+            pytest.param({'prompt': 'Be brief.'}, id='changed-prompt'),
         ],
     )
     def test_excludes_a_previous_system_identity(
@@ -735,50 +736,12 @@ class TestCollect:
                 family=family,
             )
 
-        outputs = self.collect(family, [system]).outputs
-
-        assert [
-            (output.system, output.fingerprint, output.text) for output in outputs
-        ] == [(system.name, fingerprint(system), 'job-2')]
-
-    @pytest.mark.parametrize(
-        ('ignored_path', 'change'),
-        [
-            pytest.param('options.effort', {'effort': 'low'}, id='effort'),
-            pytest.param(
-                'options.prompt_digest', {'prompt': 'Be brief.'}, id='prompt-digest'
-            ),
-        ],
-    )
-    def test_collects_trials_across_ignored_spec_paths_and_persists_specs(
-        self,
-        data_dir: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        ignored_path: str,
-        change: dict[str, str],
-    ) -> None:
-        family = votes_family(samples=1)
-        system = make_system()
-        previous = system.model_copy(update=change)
-        record_trial(
-            data_dir / 'jobs' / 'f' / 'job-1',
-            'a__1',
-            current_agent(family, previous),
-            task='f/a',
-            output='prior-reply',
-            context=AgentContext(metadata={'finish_reason': 'stop'}),
-            family=family,
-        )
-
-        assert self.collect(family, [system]).outputs == []
-
-        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', (ignored_path,))
         result = self.collect(family, [system])
 
         assert [
             (output.system, output.fingerprint, output.text)
             for output in result.outputs
-        ] == [(system.name, fingerprint(system), 'prior-reply')]
+        ] == [(system.name, fingerprint(system), 'job-2')]
         sealed = self.context.state.collection(result.generation)
         assert sealed is not None
         assert json.loads(sealed.system_specs_json) == {

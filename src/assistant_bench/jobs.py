@@ -1,7 +1,6 @@
 """Harbor job configs for a family's systems, and their runs."""
 
 import asyncio
-import copy
 import hashlib
 import os
 import shutil
@@ -13,7 +12,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
 from harbor.job_diff import (
@@ -47,13 +45,12 @@ from assistant_bench.harnesses import (
     INSTALLED_DOCKER_ENVIRONMENT,
     agent_kwargs,
     generation_spec,
-    identity as harness_identity,
     pool_digest,
 )
 from assistant_bench.harnesses.cache import artifact
 from assistant_bench.harnesses.docker import HOST_OVERLAY, check_local_context
 from assistant_bench.harnesses.endpoint import ENDPOINT_VARS
-from assistant_bench.harnesses.identity import drop_spec_path, kwargs_pool_digest
+from assistant_bench.harnesses.identity import kwargs_pool_digest
 from assistant_bench.harnesses.native import NativeCompletionError
 from assistant_bench.messages import InputError
 from assistant_bench.state import ArtifactGeneration, State
@@ -222,30 +219,24 @@ type AgentBehavior = tuple[trial_config.AgentConfig, str | None]
 
 
 def agent_behavior(agent: trial_config.AgentConfig) -> AgentBehavior:
-    """Return the behavior-shaping agent config and derived pool digest.
+    """Return the behavior-shaping agent config and derived `pool_digest`.
 
     Strips operational scheduling and routing fields (`model_name`,
-    `n_concurrent`, `concurrency_group`), label fields (`fingerprint`, `spec`),
-    and any `options.<path>` ignored by `IGNORED_SPEC_PATHS`.
+    `n_concurrent`, `concurrency_group`) and label fields (`fingerprint`, `spec`).
     """
-    digest = kwargs_pool_digest(agent.kwargs)
-    kwargs: dict[str, Any] = copy.deepcopy(agent.kwargs)
-    kwargs.pop('spec', None)
-    kwargs.pop('fingerprint', None)
-    for path in harness_identity.IGNORED_SPEC_PATHS:
-        if path == 'options.prompt_digest':
-            kwargs.pop('system_prompt', None)
-        elif path.startswith('options.'):
-            drop_spec_path(kwargs, path.removeprefix('options.').split('.'))
     stripped = agent.model_copy(
         update={
             'model_name': None,
             'n_concurrent': None,
             'concurrency_group': None,
-            'kwargs': kwargs,
+            'kwargs': {
+                key: value
+                for key, value in agent.kwargs.items()
+                if key not in ('fingerprint', 'spec')
+            },
         }
     )
-    return stripped, digest
+    return stripped, kwargs_pool_digest(agent.kwargs)
 
 
 def current_inputs(

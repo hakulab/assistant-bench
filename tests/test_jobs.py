@@ -30,7 +30,6 @@ from assistant_bench.harnesses import (
     HOST_ENVIRONMENT,
     fingerprint,
     generation_spec,
-    identity as harness_identity,
     pool_digest,
 )
 from assistant_bench.harnesses.docker import HOST_OVERLAY
@@ -100,19 +99,16 @@ class TestDriftedSystems:
 
         assert drifted == expected
 
-    def test_accepts_only_the_retained_trial_with_matching_ignored_spec_path(
-        self, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+    def test_checks_the_recorded_spec_for_each_retained_trial(
+        self, data_dir: Path
     ) -> None:
         system = make_system(name='gpt-6-astra-high', effort='high')
-        ignored_spec = generation_spec(
-            make_system(name='gpt-6-astra-high', effort='low')
-        )
         changed_spec = generation_spec(
             make_system(name='gpt-6-astra-high', max_output_tokens=128)
         )
         source = data_dir / 'jobs' / 'f' / 'job-1'
         for trial, spec in [
-            ('ignored', ignored_spec),
+            ('matching', generation_spec(system)),
             ('changed', changed_spec),
         ]:
             write_trial(
@@ -128,8 +124,6 @@ class TestDriftedSystems:
                 ),
                 task=f'f/{trial}',
             )
-
-        monkeypatch.setattr(harness_identity, 'IGNORED_SPEC_PATHS', ('options.effort',))
 
         assert jobs.drifted_systems([system], [jobs.job_source(source)]) == [
             (system.name, pool_digest(changed_spec), fingerprint(system))
