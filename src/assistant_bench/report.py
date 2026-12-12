@@ -937,7 +937,7 @@ def votes_results(analysis: AnalysisInput) -> VotesResults:
         reference=analysis.reference,
         cases=cases,
         votes=len(votes),
-        effective_votes=sum(row.comparison.weight for row in votes),
+        effective_votes=float(len(votes)),
         dropped_votes=analysis.dropped,
         voters=len({row.actor for row in votes}),
         standings=standings,
@@ -975,7 +975,6 @@ def _standing(
 
     finished = [output for output in outputs if not output.errored]
     graded = [output for output in outputs if output.verdict != 'ungraded']
-    effective = sum(vote.comparison.weight for vote in votes)
     metrics = _finished_metrics(finished)
 
     return Standing(
@@ -984,12 +983,7 @@ def _standing(
         rank=rank,
         votes=len(votes),
         decisive_votes=choices['a'] + choices['b'],
-        both_bad_rate=(
-            sum(vote.comparison.weight for vote in votes if vote.choice == 'both_bad')
-            / effective
-            if effective
-            else None
-        ),
+        both_bad_rate=choices['both_bad'] / len(votes) if votes else None,
         gate_failure_rate=_share(output.verdict == 'fail' for output in graded),
         pass_rate=(
             _pass_rate(_pass_shares(outputs).values())
@@ -1006,15 +1000,10 @@ def _standing(
 
 def _head_to_head(votes: list[HumanEvidence]) -> list[HeadToHead]:
     tallies: defaultdict[tuple[str, str], Counter[Choice]] = defaultdict(Counter)
-    weighted: defaultdict[tuple[str, str], defaultdict[Choice, float]] = defaultdict(
-        lambda: defaultdict(float)
-    )
     for vote in votes:
         left, right = vote.systems
         tallies[left, right][vote.choice] += 1
         tallies[right, left][SWAPPED[vote.choice]] += 1
-        weighted[left, right][vote.choice] += vote.comparison.weight
-        weighted[right, left][SWAPPED[vote.choice]] += vote.comparison.weight
 
     return [
         HeadToHead(
@@ -1026,10 +1015,9 @@ def _head_to_head(votes: list[HumanEvidence]) -> list[HeadToHead]:
             ties=tally['tie'],
             both_bad=tally['both_bad'],
             win_rate=sum(
-                ranking.LEFT_SCORE[choice] * weight
-                for choice, weight in weighted[system, opponent].items()
+                ranking.LEFT_SCORE[choice] * count for choice, count in tally.items()
             )
-            / sum(weighted[system, opponent].values()),
+            / tally.total(),
         )
         for (system, opponent), tally in sorted(tallies.items())
     ]
@@ -1051,7 +1039,6 @@ def _categories(
         category = row.category or categories[row.comparison.case]
         category_votes[category].append(row)
         by_category[category].append(row.comparison)
-        entrants[category].update(row.systems)
 
     for comparison in settlements:
         by_category[categories[comparison.case]].append(comparison)
@@ -1076,13 +1063,12 @@ def _categories(
                 CategoryStanding(system=system, score=point, votes=len(mine))
             )
 
+        vote_count = len(category_votes[name])
         boards.append(
             CategoryBoard(
                 category=name,
-                votes=len(category_votes[name]),
-                effective_votes=sum(
-                    row.comparison.weight for row in category_votes[name]
-                ),
+                votes=vote_count,
+                effective_votes=float(vote_count),
                 standings=standings,
                 unranked=sorted(entrants[name] - points.keys()),
             )
