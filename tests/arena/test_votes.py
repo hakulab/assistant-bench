@@ -29,7 +29,6 @@ from assistant_bench.harnesses import (
 from assistant_bench.messages import InputError
 from assistant_bench.outputs import read_outputs, write_outputs
 from assistant_bench.paths import REPO_ROOT
-from assistant_bench.report import Cutoff, Cutoffs
 from assistant_bench.scoring.ranking import Comparison
 from assistant_bench.state import State
 from support import (
@@ -1405,9 +1404,6 @@ class TestVotingInput:
         )
         assert report.votes_results(analysis).effective_votes == pytest.approx(102)
         assert analysis.dropped == 1
-        assert analysis.cutoffs == Cutoffs(
-            production=Cutoff(id=101, votes=101), private=Cutoff(id=2, votes=2)
-        )
 
     def test_deduplicated_cross_store_receipts_do_not_inflate_dropped_votes(
         self,
@@ -1522,9 +1518,6 @@ class TestVotingInput:
 
         assert [row.actor for row in analysis.ordinary] == ['production:actor']
         assert analysis.dropped == 5
-        assert analysis.cutoffs == Cutoffs(
-            production=Cutoff(id=4, votes=4), private=None
-        )
 
     def test_drops_a_vote_on_a_case_whose_text_changed(self) -> None:
         a, b = fact('a', 'c', 'acme-large'), fact('b', 'c', 'acme-small')
@@ -1533,15 +1526,6 @@ class TestVotingInput:
         analysis = votes.voting_input(snapshot((a, b), (stale,)), {})
 
         assert (analysis.ordinary, analysis.dropped) == ((), 1)
-
-    def test_records_cutoff_0_for_a_store_without_a_vote(self) -> None:
-        a, b = fact('a', 'c', 'acme-large'), fact('b', 'c', 'acme-small')
-
-        analysis = votes.voting_input(snapshot((a, b)), {})
-
-        assert analysis.cutoffs == Cutoffs(
-            production=Cutoff(id=0, votes=0), private=None
-        )
 
     def test_anchors_on_the_reference_the_publication_froze(self) -> None:
         a, b = fact('a', 'c', 'acme-large'), fact('b', 'c', 'acme-small')

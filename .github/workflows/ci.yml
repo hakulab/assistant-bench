@@ -166,32 +166,26 @@ jobs:
       url: https://bench.hakula.xyz
 
     steps:
-      - name: Check main's head
-        id: head
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [[ "$head" == "$GITHUB_SHA" ]]; then
-            echo "current=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "Skipping the deploy, since main has moved on to $head."
-          fi
-
       - name: Checkout
-        if: steps.head.outputs.current
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Set up Nix
-        if: steps.head.outputs.current
         uses: hakulab/devkit/.github/actions/setup-nix@v6
 
-      - name: Deploy the production site
-        if: steps.head.outputs.current
-        uses: ./.github/actions/arena-release
+      - name: Download site artifact
+        uses: actions/download-artifact@v8
         with:
-          cloudflare-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          mode: deploy
+          name: site-dist
+          path: web/dist/
+
+      - name: Deploy to Cloudflare Workers
+        uses: hakulab/devkit/.github/actions/workers@v6
+        with:
+          directory: web
+          install: 'true'
+          wrangler-environment: production
+          d1-database: DB
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

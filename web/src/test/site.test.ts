@@ -33,8 +33,8 @@ let directory: string;
 let prefixed: string;
 let fixture: string;
 let browser: Browser | undefined;
-const archivedAt = '2026-10-21T18:17:00Z';
-const releasedAt = '2026-10-21T19:00:00Z';
+const archivedAt = '2026-10-07T18:17:00Z';
+const latestAt = '2026-10-21T19:00:00Z';
 
 beforeAll(async () => {
   // Vitest sets `NODE_ENV=test`, under which Vite would bundle React's development build, and a
@@ -62,20 +62,19 @@ beforeAll(async () => {
   }
   const report = await readReport('report', 'votes');
   report.family = 'writing-zh';
+  const latest = structuredClone(report);
+  report.round = '2026-10-07';
   report.closed_at = archivedAt;
   const reports = join(fixture, 'reports', report.family);
   await mkdir(reports, { recursive: true });
   await writeFile(join(reports, `${report.round}.json`), JSON.stringify(report));
-  const arena = join(site, '.arena');
-  await mkdir(arena);
-  const current = structuredClone(report);
-  current.closed_at = releasedAt;
-  current.systems['acme-large'].display_name = 'Acme Current';
-  current.results.standings = current.results.standings.map((standing) =>
+  latest.closed_at = latestAt;
+  latest.systems['acme-large'].display_name = 'Acme Renamed';
+  latest.results.standings = latest.results.standings.map((standing) =>
     standing.system === 'acme-tiny' ? { ...standing, system: 'acme-edge' } : standing,
   );
-  current.results.unranked = current.results.unranked.filter((system) => system !== 'acme-edge');
-  await writeFile(join(arena, 'current.json'), JSON.stringify({ [report.family]: current }));
+  latest.results.unranked = latest.results.unranked.filter((system) => system !== 'acme-edge');
+  await writeFile(join(reports, `${latest.round}.json`), JSON.stringify(latest));
 
   const build = (outDir: string, extra: NodeJS.ProcessEnv = {}) =>
     promisify(execFile)(
@@ -113,40 +112,53 @@ test("bundles React's production build", async () => {
   ).toEqual([]);
 });
 
-test('uses released reports across the site and keeps the same-day round', async () => {
+test('uses the latest closed report across the site and retains earlier rounds', async () => {
   const board = 'writing/zh';
-  const dated = `${board}/rounds/2026-10-21`;
-  const [home, current, archived, system, newSystem, retired] = await Promise.all(
-    ['', board, dated, `${board}/acme-large`, `${board}/acme-edge`, `${board}/acme-tiny`].map(
-      async (path) => {
-        const html = await readFile(join(directory, path, 'index.html'), 'utf8');
-        return new JSDOM(html).window.document;
-      },
-    ),
+  const earlierRound = `${board}/rounds/2026-10-07`;
+  const latestRound = `${board}/rounds/2026-10-21`;
+  const [home, current, archived, latest, system, newSystem, retired] = await Promise.all(
+    [
+      '',
+      board,
+      earlierRound,
+      latestRound,
+      `${board}/acme-large`,
+      `${board}/acme-edge`,
+      `${board}/acme-tiny`,
+    ].map(async (path) => {
+      const html = await readFile(join(directory, path, 'index.html'), 'utf8');
+      return new JSDOM(html).window.document;
+    }),
   );
 
-  expect(home.querySelector('main')?.textContent).toContain('Acme Current');
-  expect(current.querySelector('main time')?.getAttribute('datetime')).toBe(releasedAt);
+  expect(home.querySelector('main')?.textContent).toContain('Acme Renamed');
+  expect(current.querySelector('main time')?.getAttribute('datetime')).toBe(latestAt);
   expect(current.querySelector('a[href="/writing/zh/acme-large/"]')?.textContent).toBe(
-    'Acme Current',
+    'Acme Renamed',
   );
   expect(archived.querySelector('main time')?.getAttribute('datetime')).toBe(archivedAt);
-  const currentLink = [...archived.querySelectorAll('main a')].find(
-    (link) => link.textContent === 'View the current board',
-  );
-  expect(currentLink?.getAttribute('href')).toBe(`/${board}/`);
+  expect(archived.querySelector('main')?.textContent).toContain('This is an earlier round.');
+  expect(latest.querySelector('main time')?.getAttribute('datetime')).toBe(latestAt);
+  expect(latest.querySelector('main')?.textContent).not.toContain('This is an earlier round.');
+  expect(
+    archived.querySelector(`nav[aria-label="Rounds"] a[href="/${board}/"]`)?.textContent.trim(),
+  ).toBe('2026-10-21 (latest)');
   expect(archived.querySelector('a[href="/writing/zh/acme-large/"]')?.textContent).toBe(
     'Acme Large',
   );
-  expect(system.querySelector('h1')?.textContent).toBe('Acme Current');
+  expect(system.querySelector('h1')?.textContent).toBe('Acme Renamed');
   const score = [...system.querySelectorAll('main dt')].find(
     (term) => term.textContent === 'Net points per 100',
   );
   expect(score?.nextElementSibling?.textContent).toBe('−8');
   expect(newSystem.querySelector('h1')?.textContent).toBe('Acme Edge');
-  expect(newSystem.querySelector(`main dl a[href="/${board}/"]`)?.textContent).toBe('2026-10-21');
+  expect(newSystem.querySelector(`main dl a[href="/${latestRound}/"]`)?.textContent).toBe(
+    '2026-10-21',
+  );
   expect(retired.querySelector('h1')?.textContent).toBe('Acme Tiny');
-  expect(retired.querySelector(`main dl a[href="/${dated}/"]`)?.textContent).toBe('2026-10-21');
+  expect(retired.querySelector(`main dl a[href="/${earlierRound}/"]`)?.textContent).toBe(
+    '2026-10-07',
+  );
 });
 
 describe('built vote document', () => {

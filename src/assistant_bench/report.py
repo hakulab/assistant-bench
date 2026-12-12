@@ -130,28 +130,6 @@ NET_METHOD = ExpectedNetMethod(kind='expected_net', l2_penalty=ranking.L2_PENALT
 # ── Votes Schema ──
 
 
-class Cutoff(_Model):
-    """The store watermark and eligible vote count recorded for a cut."""
-
-    id: Annotated[int, Field(strict=True, ge=0)]
-    """The largest vote ID older than the undo window, or 0 when the store held none."""
-    votes: Annotated[int, Field(strict=True, ge=0)]
-    """Votes old enough to count that no exclusion removed, before combining stores."""
-
-
-class Cutoffs(_Model):
-    """Each store's cutoff at closing, null when it contributed no cut."""
-
-    production: Cutoff | None
-    private: Cutoff | None
-
-    @model_validator(mode='after')
-    def validate_stores(self) -> Cutoffs:
-        if self.production is None and self.private is None:
-            raise ValueError('At least one store cutoff is required.')
-        return self
-
-
 class Standing(_Model):
     system: str
     score: Annotated[float, Field(ge=-1, le=1)]
@@ -402,10 +380,6 @@ class CheckersResults(_Model):
 
 
 # ── Reports ──
-
-
-class PublishedFingerprintError(FingerprintMismatchError):
-    """A conflict with a system fingerprint frozen in a dated report."""
 
 
 type Results = Annotated[
@@ -746,7 +720,7 @@ def _report(
         known_digest, known_spec = frozen.get(system, (None, None))
         if known_digest is not None and digest is not None and known_digest != digest:
             detail = spec_diff_detail(known_spec, spec)
-            raise PublishedFingerprintError(
+            raise FingerprintMismatchError(
                 f'System `{system}` changed its published fingerprint{detail}.'
             )
 
@@ -778,7 +752,7 @@ def reported_fingerprints(
 
     Raises
     ------
-    PublishedFingerprintError
+    FingerprintMismatchError
         Two closed reports froze different fingerprints under one system.
     """
     return {
@@ -801,7 +775,7 @@ def _reported_identities(
                 frozen.setdefault(system, (None, None))
             elif known is not None and known[0] is not None and known[0] != digest:
                 detail = spec_diff_detail(known[1], metadata.spec)
-                raise PublishedFingerprintError(
+                raise FingerprintMismatchError(
                     f'System `{system}` reuses an identifier across '
                     f'fingerprints{detail}.'
                 )
@@ -876,7 +850,6 @@ class AnalysisInput:
     reference: str
 
     defects: tuple[Defect, ...]
-    cutoffs: Cutoffs
     declared_categories: tuple[Category, ...]
     """The family's declared category IDs, whose order the boards keep."""
     categories: tuple[tuple[str, Category], ...]

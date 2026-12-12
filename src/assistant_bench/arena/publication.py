@@ -985,9 +985,9 @@ def activate(
 # ── Shared Helpers ──
 
 
-def canonical_digest(value: JsonValue, *, ensure_ascii: bool = False) -> str:
+def canonical_digest(value: JsonValue) -> str:
     canonical = json.dumps(
-        value, sort_keys=True, separators=(',', ':'), ensure_ascii=ensure_ascii
+        value, sort_keys=True, separators=(',', ':'), ensure_ascii=False
     )
     return hashlib.sha256(canonical.encode()).hexdigest()
 

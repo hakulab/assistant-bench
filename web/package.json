@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "astro build",
+    "deploy": "wrangler deploy",
     "dev": "astro dev",
     "lint": "astro sync && wrangler types && eslint .",
     "pretest": "playwright install --only-shell chromium",

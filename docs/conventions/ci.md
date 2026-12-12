@@ -29,21 +29,7 @@ Set each project's job timeout to several times its measured successful duration
 
 ### Production
 
-Production jobs share a queue and check the current `main` head after joining it. Scheduled jobs wait for a successful push deployment of that exact revision.
-
-| Trigger                                 | Outcome                                                                        |
-| --------------------------------------- | ------------------------------------------------------------------------------ |
-| Deploy Voting after CI Result on `main` | Build with mature reports, apply voting D1 migrations, and deploy the Worker.  |
-| Arena Release, hourly                   | Capture a candidate from the official vote stores.                             |
-| Arena Release, every 15 minutes         | Deploy when the selected reports change and have completed the two-hour delay. |
-
-Both deployment paths confirm the selected reports after a successful Worker deploy. Applying Wrangler migrations can create the `d1_migrations` table even when no migration is pending.
-
-To enable the schedule:
-
-1. Apply the private D1 migrations. The `production` environment's `CLOUDFLARE_API_TOKEN` needs Workers Scripts Edit and D1 Edit for both official stores.
-2. Wait for Deploy Voting on the current `main` revision to succeed.
-3. Set the repository variable `ARENA_PUBLICATION_ENABLED` to `true`.
+When CI Result passes on the current `main` head, Deploy Voting applies voting D1 migrations and deploys the Worker with Web Check's static site artifact. The job authenticates to Cloudflare for the Worker and its voting database using the `production` environment's credential. [Closing a round](../guide/running.md#closing-a-round) describes how to publish a report.
 
 ### GitHub previews
 

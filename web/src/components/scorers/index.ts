@@ -14,13 +14,7 @@ import TestsThenVotes from '@/components/scorers/votes/TestsThenVotes.astro';
 import { legendMarks, type LegendMark } from '@/lib/forest';
 import { formatCountOf } from '@/lib/format';
 import type { RenderSection } from '@/lib/method';
-import {
-  currentReport,
-  type CheckersFamily,
-  type Family,
-  type TestsFamily,
-  type VotesFamily,
-} from '@/lib/reports';
+import type { CheckersFamily, Family, TestsFamily, VotesFamily } from '@/lib/reports';
 
 /** How the site renders the families `F` of one scorer. */
 interface ScorerView<F extends Family> {
@@ -53,7 +47,7 @@ export const scorerViews = {
     parts: votesParts,
     marks: (family) => legendMarks(panelForest(family).rows),
     roundDetail: (family) => {
-      const round = currentReport(family);
+      const round = family.rounds.at(-1);
       return round ? formatCountOf(round.results.votes, 'vote') : null;
     },
   },

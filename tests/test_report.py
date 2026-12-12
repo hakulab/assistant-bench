@@ -327,12 +327,6 @@ def make_analysis(
         family='f',
         reference='a',
         defects=('facts',),
-        cutoffs=report.Cutoffs(
-            production=report.Cutoff(
-                id=len(ordinary) + dropped, votes=len(ordinary) + dropped
-            ),
-            private=None,
-        ),
         declared_categories=tuple(dict.fromkeys(category for _, category in resolved)),
         categories=resolved,
         ordinary=ordinary,

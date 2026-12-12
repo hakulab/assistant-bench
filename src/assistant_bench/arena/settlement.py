@@ -6,6 +6,7 @@ from assistant_bench import report
 from assistant_bench.arena import publication, votes
 from assistant_bench.database import Database
 from assistant_bench.families import Family, VotesSettings
+from assistant_bench.messages import InputError
 from assistant_bench.outputs import Output, read_outputs
 from assistant_bench.state import State
 
@@ -15,8 +16,8 @@ def capture(
     private: Database,
     production: Database,
     taken_at: datetime,
-    revision: str | None,
-) -> votes.Snapshot | None:
+    revision: str,
+) -> votes.Snapshot:
     assert isinstance(family.settings, VotesSettings)
     published = _pin(
         private,
@@ -29,7 +30,11 @@ def capture(
     )
     held = _pin(private, votes.read_cut(private, family.name, taken_at))
     if published is None and held is None:
-        return None
+        raise InputError(
+            f'Family `{family.name}` has no active voting publication '
+            'or eligible voting history. '
+            'Prepare and publish a production or private voting round first.'
+        )
 
     votes.validate_cut_fingerprints(cut for cut in (published, held) if cut is not None)
     return votes.Snapshot(

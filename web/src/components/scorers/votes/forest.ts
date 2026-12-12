@@ -1,6 +1,6 @@
 import { roundRows, unmeasuredRows, type ForestRow } from '@/lib/forest';
 import { displayVoteScores, NET_DOMAIN } from '@/lib/ranking';
-import { currentReport, systemPath, type VotesFamily } from '@/lib/reports';
+import { systemPath, type VotesFamily } from '@/lib/reports';
 import { reportNames } from '@/lib/systems';
 
 /** A voted family's home panel rows and axis: its latest round, or its systems before one. */
@@ -9,7 +9,7 @@ export function panelForest(family: VotesFamily): {
   caption: string;
   domain: [number, number];
 } {
-  const report = currentReport(family);
+  const report = family.rounds.at(-1);
   if (!report) {
     return {
       rows: unmeasuredRows(family.config.systems, family.systemNames),
