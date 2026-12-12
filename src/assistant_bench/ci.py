@@ -57,7 +57,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('base', nargs='?')
     args = parser.parse_args()
-    tasks = selected_tasks(args.base)
+    tasks = selected_tasks(args.base or None)
     if tasks == []:
         print('No coding tasks changed.')
         return

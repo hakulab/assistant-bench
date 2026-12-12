@@ -16,6 +16,8 @@ concurrency:
 jobs:
   nix:
     uses: hakulab/devkit/.github/workflows/nix.yml@v6
+    with:
+      macos: ${{ github.event_name != 'pull_request' }}
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
@@ -65,15 +67,9 @@ jobs:
         run: nix develop -c uv run --locked pytest -m docker
 
       - name: Check the coding family
-        shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          args=()
-          if [[ -n "$BASE_SHA" ]]; then
-            args+=("$BASE_SHA")
-          fi
-          nix develop -c uv run --locked python -m assistant_bench.ci "${args[@]}"
+        run: nix develop -c uv run --locked python -m assistant_bench.ci "$BASE_SHA"
 
       - name: Diagnose Docker failure
         if: failure()

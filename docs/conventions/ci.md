@@ -7,7 +7,7 @@ GitHub Actions runs on pushes to `main`, pull requests, and manual dispatch. The
 | Job                           | Responsibility                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------ |
 | nix / Nix (Linux)             | Flake checks, including the GitLab Pages pins, and all pre-commit hooks.             |
-| nix / Nix (macOS)             | Flake checks and the native Darwin dev shell build.                                  |
+| nix / Nix (macOS)             | Native Darwin flake checks and dev shell build on `main` pushes and manual dispatch. |
 | python / Python Check (Linux) | Python tests and Python coverage upload.                                             |
 | node / Node Check (Linux)     | Site and voting Worker tests and web coverage upload.                                |
 | Bench Check                   | Editor types, closed-report fingerprints, Docker trials, and affected coding tasks.  |
