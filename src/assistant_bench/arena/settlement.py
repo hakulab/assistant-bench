@@ -15,7 +15,7 @@ def capture(
     private: Database,
     production: Database,
     taken_at: datetime,
-    revision: str | None,
+    revision: str,
 ) -> votes.Snapshot | None:
     assert isinstance(family.settings, VotesSettings)
     published = _pin(

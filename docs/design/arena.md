@@ -24,11 +24,7 @@ Closing verifies the counts and canonical digest of both cuts before sealing the
 - **Ballots.** A vote counts once its [undo window](#vote-api) expires if both original outputs passed on its case and have different content. Each vote follows its publication ID to the original case, category, split, and output metadata. An edit to the instruction or checklist creates a new case key and leaves the old ballots attached to the original question. Excluded and ineligible votes count in `dropped_votes`.
 - **Pooling.** Active cuts must agree on the reference, defects, and shared system labels, and their case and output keys must be disjoint. Each system's canonical fingerprint must match across active and historical evidence. Current labels take precedence for published systems, and retired systems retain a label from their ballots. Browser identities are scoped to their store. Eligible copies of the same submission in both stores count once. Conflicting copies stop closing. Moderation still applies to each store separately.
 - **Settlements and measurements.** Active inventory supplies settled comparisons and pins the output collection used for latency, tokens, and cost. Historical ballots contribute votes and their own tags and lengths.
-- **Report.** Each store's cutoff is the largest vote ID older than the undo window, or zero. The report records the count of votes included in each cut. Candidate contents and network tags stay outside the sealed facts and public report.
-
-### Delayed standings
-
-The leaderboard command captures one aggregate per public votes family per UTC hour. It compares each capture with the previous candidate and skips identical standings. A changed candidate stays in private D1 for two hours after capture. The deploy exports the latest eligible aggregate for each family and confirms it after the site deploy succeeds. Captures with no eligible comparisons clear the current standings once the delay expires. Dated reports in `reports/` remain available at their existing dates.
+- **Report.** The sealed snapshot records each store's largest vote ID older than the undo window, or zero. The public report records the count of votes included in each cut. Candidate contents and network tags stay outside the sealed facts and public report.
 
 ## Blinding
 

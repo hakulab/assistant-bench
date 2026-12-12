@@ -58,13 +58,7 @@ from assistant_bench.harnesses.identity import (
 )
 from assistant_bench.messages import InputError, error_lines
 from assistant_bench.outputs import Output
-from assistant_bench.report import (
-    AnalysisInput,
-    Cutoff,
-    Cutoffs,
-    HumanEvidence,
-    OutputMeasurement,
-)
+from assistant_bench.report import AnalysisInput, HumanEvidence, OutputMeasurement
 from assistant_bench.scoring import ranking
 
 
@@ -1240,16 +1234,6 @@ def voting_input(
         family=snapshot.family,
         reference=policy.reference,
         defects=tuple(defects),
-        cutoffs=Cutoffs(
-            production=None
-            if snapshot.production is None
-            else Cutoff(
-                id=snapshot.production.cutoff, votes=len(snapshot.production.votes)
-            ),
-            private=None
-            if snapshot.private is None
-            else Cutoff(id=snapshot.private.cutoff, votes=len(snapshot.private.votes)),
-        ),
         declared_categories=tuple(categories),
         categories=tuple((case.key, case.category) for case in cases),
         ordinary=ordinary,
