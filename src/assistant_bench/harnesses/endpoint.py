@@ -387,7 +387,7 @@ class ConfirmedResponse:
 
 
 def confirmed_response(response: httpx2.Response) -> ConfirmedResponse | None:
-    """Read the confirmed receipt and usage for a non-streaming response."""
+    """Read the durable receipt and whether the buffered response included usage."""
     confirmed = response.extensions.get(_CONFIRMED_RESPONSE)
     return confirmed if isinstance(confirmed, ConfirmedResponse) else None
 
@@ -470,12 +470,12 @@ async def _confirm_response(
         values = {}
     recorded = await recorder.confirm(
         admission_id,
-        receipt(api, values, response.status_code, request_id(api, response.headers)),
+        _receipt(api, values, response.status_code, request_id(api, response.headers)),
     )
     return ConfirmedResponse(recorded, usage_reported=values.get('usage') is not None)
 
 
-def receipt(
+def _receipt(
     api: Api,
     values: Mapping[str, Any],
     http_status: int,

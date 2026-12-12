@@ -156,7 +156,9 @@ def record_calls(context: AgentContext, calls: list[dict[str, Any]]) -> None:
 
 def measured_usage(api: Api, reported: object) -> MeasuredUsage | None:
     try:
-        reported = _reported.validate_python(_payload(reported), strict=True)
+        if isinstance(reported, BaseModel):
+            reported = reported.model_dump(mode='json', exclude_unset=True)
+        reported = _reported.validate_python(reported, strict=True)
         write_value: object
         cache_write_unpriced = False
         match api:
@@ -252,14 +254,6 @@ class Attempt(BaseModel):
     finished_at: datetime
     responses: list[MeasuredUsage | None]
     """`None` for a response without valid usage."""
-
-
-def _payload(reported: object) -> object:
-    return (
-        reported.model_dump(mode='json', exclude_unset=True)
-        if isinstance(reported, BaseModel)
-        else reported
-    )
 
 
 def _detail(
