@@ -236,13 +236,17 @@ def run_and_collect(
     task = case_task(family, 'echo', private_root=run_context.private_root)
     config = jobs.job(family, [system], [task], root=run_context.root, sources=[])
     config.n_samples = 1
-    endpoint_env = endpoint.env | {HEADERS_VAR: '{"x-trace": "synthetic-endpoint-trace"}'}
+    endpoint_env = endpoint.env | {
+        HEADERS_VAR: '{"x-trace": "synthetic-endpoint-trace"}'
+    }
     context: AgentContext | None = None
     logs_dir: Path | None = None
 
     async def execute() -> None:
         nonlocal context, logs_dir
-        async with executed_trial(run_context, config, system, scope=family.name) as trial:
+        async with executed_trial(
+            run_context, config, system, scope=family.name
+        ) as trial:
             context = trial.result.agent_result
             assert context is not None
             logs_dir = trial.paths.agent_dir
@@ -324,9 +328,13 @@ class TestTerminus:
         assert endpoint.requests == []
 
     class TestPreflight:
-        def test_rejects_an_effort_the_agent_does_not_accept(self, endpoint: StubEndpoint) -> None:
+        def test_rejects_an_effort_the_agent_does_not_accept(
+            self, endpoint: StubEndpoint
+        ) -> None:
             with pytest.raises(ValueError, match='reasoning_effort'):
-                Terminus.preflight(OPTIONS | {'reasoning_effort': 'turbo'}, endpoint.env)
+                Terminus.preflight(
+                    OPTIONS | {'reasoning_effort': 'turbo'}, endpoint.env
+                )
 
     class TestCheckModelCredentials:
         @pytest.mark.parametrize(
@@ -469,7 +477,10 @@ class TestTerminus:
                 chat.total_output_tokens,
             ) == (390, 300, 120)
             assert isinstance(messages_agent.client, MessagesLLM)
-            assert sum(result['input_tokens'] for result in messages_agent.client.calls) == 780
+            assert (
+                sum(result['input_tokens'] for result in messages_agent.client.calls)
+                == 780
+            )
 
         @pytest.mark.parametrize('empty', [False, True], ids=['text', 'reasoning-only'])
         def test_keeps_each_subagent_and_the_handoff_on_its_own_native_items(
@@ -525,7 +536,10 @@ class TestTerminus:
             ]
             assert 'Answers.' in handoff
             assert all(request.body['store'] is False for request in endpoint.requests)
-            assert all('previous_response_id' not in request.body for request in endpoint.requests)
+            assert all(
+                'previous_response_id' not in request.body
+                for request in endpoint.requests
+            )
 
         def test_discards_items_from_a_failed_summary_before_the_next_summary(
             self,
@@ -592,7 +606,9 @@ class TestTerminus:
             if api == 'openai-responses':
                 payload = response(payload['choices'][0]['message']['content'])
             details = (
-                'input_tokens_details' if api == 'openai-responses' else 'prompt_tokens_details'
+                'input_tokens_details'
+                if api == 'openai-responses'
+                else 'prompt_tokens_details'
             )
             payload['usage'][details]['cache_write_tokens'] = 10
             endpoint.responses = [payload, payload]
@@ -622,10 +638,9 @@ class TestTerminus:
             assert collected.cost_usd is None
             assert collected.finish_reason is None
             assert context.metadata is not None
-            assert [result['cache_write_tokens'] for result in context.metadata['calls']] == [
-                10,
-                10,
-            ]
+            assert [
+                result['cache_write_tokens'] for result in context.metadata['calls']
+            ] == [10, 10]
             assert len(endpoint.requests) == 2
 
         def test_uncertain_native_attempt_keeps_its_artifact_and_refuses_retry(
@@ -654,13 +669,14 @@ class TestTerminus:
             assert [request.body['messages'] for request in endpoint.requests] == [
                 [{'role': 'user', 'content': 'Greet me.'}]
             ]
-            assert json.loads((logs_dir / 'message-1.json').read_text())['id'] == 'partial'
+            assert (
+                json.loads((logs_dir / 'message-1.json').read_text())['id'] == 'partial'
+            )
             assert not (logs_dir / 'message-2.json').exists()
             assert isinstance(messages_agent.client, MessagesLLM)
-            assert [attempt['response_status'] for attempt in messages_agent.client.attempts] == [
-                'incomplete',
-                'incomplete',
-            ]
+            assert [
+                attempt['response_status'] for attempt in messages_agent.client.attempts
+            ] == ['incomplete', 'incomplete']
             assert messages_agent.client.calls == []
 
         @pytest.mark.parametrize(
@@ -731,7 +747,9 @@ class TestTerminus:
             )
             if scenario == 'negative-input':
                 payload['usage'][
-                    'prompt_tokens' if api == 'openai-chat-completions' else 'input_tokens'
+                    'prompt_tokens'
+                    if api == 'openai-chat-completions'
+                    else 'input_tokens'
                 ] = -1
             else:
                 payload['usage'][
@@ -775,7 +793,9 @@ class TestTerminus:
                 'category': 'cyber',
                 'explanation': 'Exploit development.',
             }
-            payload = message('Cannot answer.', stop_reason='refusal', stop_details=details)
+            payload = message(
+                'Cannot answer.', stop_reason='refusal', stop_details=details
+            )
             endpoint.stream = message_stream(payload)
             system = make_system(
                 harness='terminus-2',
@@ -823,7 +843,9 @@ class TestTerminus:
             usage: str,
             tokens: tuple[int | None, ...],
         ) -> None:
-            text = terminus_completion(task_complete=False)['choices'][0]['message']['content']
+            text = terminus_completion(task_complete=False)['choices'][0]['message'][
+                'content'
+            ]
             first = message(text)
             if usage == 'zero':
                 first['usage'] = dict.fromkeys(first['usage'], 0)
@@ -840,7 +862,9 @@ class TestTerminus:
             context = AgentContext()
 
             async def cancel() -> None:
-                waiting = asyncio.create_task(asyncio.to_thread(endpoint.response_waiting.wait))
+                waiting = asyncio.create_task(
+                    asyncio.to_thread(endpoint.response_waiting.wait)
+                )
                 task = asyncio.create_task(
                     messages_agent.execute(private_state, terminal_session, context)
                 )
@@ -874,11 +898,12 @@ class TestTerminus:
             assert isinstance(pending['claim_id'], str)
             assert private_state.claim_state(pending['claim_id']) == 'uncertain'
             assert context.metadata is not None
-            assert [call['response_status'] for call in context.metadata['calls']] == ['completed']
-            assert [call['response_status'] for call in context.metadata['attempts']] == [
-                'completed',
-                'incomplete',
+            assert [call['response_status'] for call in context.metadata['calls']] == [
+                'completed'
             ]
+            assert [
+                call['response_status'] for call in context.metadata['attempts']
+            ] == ['completed', 'incomplete']
             (client,) = messages_clients
             assert client.is_closed()
             assert len(endpoint.requests) == 2
@@ -902,7 +927,9 @@ class TestTerminus:
             context = AgentContext()
 
             with pytest.raises(MessageStreamError):
-                asyncio.run(messages_agent.execute(private_state, terminal_session, context))
+                asyncio.run(
+                    messages_agent.execute(private_state, terminal_session, context)
+                )
 
             assert context.metadata is not None
             assert context.metadata['calls'] == []
@@ -933,7 +960,9 @@ class TestTerminus:
             ]
             context = AgentContext()
 
-            asyncio.run(messages_agent.execute(private_state, terminal_session, context))
+            asyncio.run(
+                messages_agent.execute(private_state, terminal_session, context)
+            )
 
             first, reissued, confirmed = endpoint.requests
             assert reissued.body['messages'][:-1] == [
@@ -958,7 +987,8 @@ class TestTerminus:
                 'stop',
             ]
             assert all(
-                request.body['output_config'] == {'effort': 'high'} for request in endpoint.requests
+                request.body['output_config'] == {'effort': 'high'}
+                for request in endpoint.requests
             )
             assert all('tools' not in request.body for request in endpoint.requests)
 
@@ -1000,10 +1030,14 @@ class TestTerminus:
             ) -> tuple[str, list[SubagentTrajectoryRef] | None] | None:
                 if len(endpoint.requests) == 1:
                     assert isinstance(self, NativeProbe)
-                    return await self.summarize_result(chat, original_instruction, session)
+                    return await self.summarize_result(
+                        chat, original_instruction, session
+                    )
                 return None
 
-            monkeypatch.setattr(Terminus2, '_check_proactive_summarization', summarize_once)
+            monkeypatch.setattr(
+                Terminus2, '_check_proactive_summarization', summarize_once
+            )
 
             asyncio.run(agent.execute(private_state, terminal_session, context))
 
@@ -1023,7 +1057,10 @@ class TestTerminus:
             assert context.metadata is not None
             assert context.metadata['summarization_count'] == 1
             assert [
-                tuple(result[key] for key in ('input_tokens', 'cache_tokens', 'output_tokens'))
+                tuple(
+                    result[key]
+                    for key in ('input_tokens', 'cache_tokens', 'output_tokens')
+                )
                 for result in context.metadata['calls']
             ] == [(120, 100, 40)] * 6
             logged = json.loads(api_log.read_text())
@@ -1069,9 +1106,12 @@ class TestTerminus:
             with pytest.raises(ServiceUnavailableError):
                 asyncio.run(agent.request('Greet me.'))
 
-            assert [request.path for request in endpoint.requests] == ['/v1/chat/completions']
+            assert [request.path for request in endpoint.requests] == [
+                '/v1/chat/completions'
+            ]
             assert [
-                request.headers['x-stainless-retry-count'] for request in endpoint.requests
+                request.headers['x-stainless-retry-count']
+                for request in endpoint.requests
             ] == ['0']
             (client,) = endpoint_clients
             assert client.max_retries == 0
@@ -1150,7 +1190,9 @@ class TestTerminus:
             context = AgentContext()
 
             async def cancel() -> None:
-                task = asyncio.create_task(agent.execute(private_state, terminal_session, context))
+                task = asyncio.create_task(
+                    agent.execute(private_state, terminal_session, context)
+                )
                 try:
                     assert await asyncio.to_thread(endpoint.response_waiting.wait, 5)
                     task.cancel()
@@ -1164,7 +1206,9 @@ class TestTerminus:
 
             asyncio.run(cancel())
 
-            path = '/v1/responses' if api == 'openai-responses' else '/v1/chat/completions'
+            path = (
+                '/v1/responses' if api == 'openai-responses' else '/v1/chat/completions'
+            )
             assert [request.path for request in endpoint.requests] == [path] * (
                 1 if prior_usage is None else 2
             )
@@ -1190,15 +1234,17 @@ class TestTerminus:
                 context.n_output_tokens,
             ) == tokens
             if api == 'openai-responses':
-                assert [result['response_status'] for result in context.metadata['calls']] == (
-                    [] if prior_usage is None else ['completed']
-                )
-                assert sorted(path.name for path in logs_dir.glob('response-*.json')) == (
-                    [] if prior_usage is None else ['response-1.json']
-                )
+                assert [
+                    result['response_status'] for result in context.metadata['calls']
+                ] == ([] if prior_usage is None else ['completed'])
+                assert sorted(
+                    path.name for path in logs_dir.glob('response-*.json')
+                ) == ([] if prior_usage is None else ['response-1.json'])
             trajectory = json.loads((logs_dir / 'trajectory.json').read_text())
             assert [
-                step['message'] for step in trajectory['steps'] if step['source'] == 'agent'
+                step['message']
+                for step in trajectory['steps']
+                if step['source'] == 'agent'
             ] == ([] if prior_usage is None else [''])
             assert [sent.extensions['timeout'] for sent in model_requests] == [
                 {'connect': 30.0, 'read': None, 'write': 600.0, 'pool': 600.0}
@@ -1217,7 +1263,9 @@ class TestTerminus:
             context = AgentContext()
 
             with pytest.raises(openai.InternalServerError):
-                asyncio.run(responses_agent.execute(private_state, terminal_session, context))
+                asyncio.run(
+                    responses_agent.execute(private_state, terminal_session, context)
+                )
 
             assert len(endpoint.requests) == 1
             assert (
@@ -1228,9 +1276,9 @@ class TestTerminus:
             ) == (None, None, None, None)
             assert context.metadata is not None
             assert context.metadata['calls'] == []
-            assert [call['response_status'] for call in context.metadata['attempts']] == [
-                'request_failed'
-            ]
+            assert [
+                call['response_status'] for call in context.metadata['attempts']
+            ] == ['request_failed']
 
         def test_maps_the_provider_context_error_to_native_context_management(
             self, endpoint: StubEndpoint, responses_agent: NativeProbe
@@ -1297,7 +1345,9 @@ class TestTerminus:
             ]
             context = AgentContext()
 
-            asyncio.run(responses_agent.execute(private_state, terminal_session, context))
+            asyncio.run(
+                responses_agent.execute(private_state, terminal_session, context)
+            )
 
             first, reissued, confirmed = endpoint.requests
             assert reissued.body['input'][:-1] == [
@@ -1306,7 +1356,10 @@ class TestTerminus:
             ]
             assert reissued.body['input'][-1]['role'] == 'user'
             assert '32768 tokens' in reissued.body['input'][-1]['content']
-            assert confirmed.body['input'][: len(reissued.body['input'])] == reissued.body['input']
+            assert (
+                confirmed.body['input'][: len(reissued.body['input'])]
+                == reissued.body['input']
+            )
             assert (
                 context.n_input_tokens,
                 context.n_cache_tokens,
@@ -1319,7 +1372,9 @@ class TestTerminus:
                 'stop',
             ]
 
-        @pytest.mark.parametrize('missing_usage', [False, True], ids=['reported', 'omitted'])
+        @pytest.mark.parametrize(
+            'missing_usage', [False, True], ids=['reported', 'omitted']
+        )
         def test_chat_budget_reissue_preserves_partial_text_and_reported_usage(
             self,
             private_state: State,
@@ -1369,11 +1424,13 @@ class TestTerminus:
             assert ('input_tokens' not in recorded) == missing_usage
             if not missing_usage:
                 assert tuple(
-                    recorded[key] for key in ('input_tokens', 'cache_tokens', 'output_tokens')
+                    recorded[key]
+                    for key in ('input_tokens', 'cache_tokens', 'output_tokens')
                 ) == (120, 100, 40)
             assert reissued_usage == confirmed_usage
             assert tuple(
-                reissued_usage[key] for key in ('input_tokens', 'cache_tokens', 'output_tokens')
+                reissued_usage[key]
+                for key in ('input_tokens', 'cache_tokens', 'output_tokens')
             ) == (120, 100, 40)
 
         @pytest.mark.parametrize(
@@ -1599,12 +1656,16 @@ class TestTerminus:
             )
             chat = agent.conversation()
 
-            async def converse() -> tuple[LLMResponse, LLMResponse, LLMResponse, LLMResponse]:
+            async def converse() -> tuple[
+                LLMResponse, LLMResponse, LLMResponse, LLMResponse
+            ]:
                 try:
                     first = await agent.follow(chat, 'Read the greeting.')
                     second = await agent.follow(chat, 'Terminal output: hello')
                     chat.reset_response_chain()
-                    third = await agent.follow(chat, 'Continue using the earlier result.')
+                    third = await agent.follow(
+                        chat, 'Continue using the earlier result.'
+                    )
                     chat.messages[:] = [
                         {'role': 'user', 'content': 'Summary: the greeting is hello.'}
                     ]
@@ -1632,7 +1693,9 @@ class TestTerminus:
                 assert 'max_completion_tokens' not in request.body
                 assert request.headers['authorization'] == 'Bearer test-key'
                 assert request.headers['x-trace'] == 'bench'
-            assert initial.body['input'] == [{'role': 'user', 'content': 'Read the greeting.'}]
+            assert initial.body['input'] == [
+                {'role': 'user', 'content': 'Read the greeting.'}
+            ]
             assert followup.body['input'] == [
                 {'role': 'user', 'content': 'Read the greeting.'},
                 *tool_response['output'],
@@ -1770,7 +1833,9 @@ class TestTerminus:
 
             async def run() -> None:
                 try:
-                    await agent.check_proactive_summarization(chat, 'Greet me.', terminal_session)
+                    await agent.check_proactive_summarization(
+                        chat, 'Greet me.', terminal_session
+                    )
                 finally:
                     await agent.close()
 
@@ -1865,9 +1930,13 @@ class TestTerminus:
             with accounted_trial(private_state):
                 if fails:
                     with pytest.raises(RuntimeError, match='agent failed'):
-                        asyncio.run(agent.run('Go.', MagicMock(spec=BaseEnvironment), context))
+                        asyncio.run(
+                            agent.run('Go.', MagicMock(spec=BaseEnvironment), context)
+                        )
                 else:
-                    asyncio.run(agent.run('Go.', MagicMock(spec=BaseEnvironment), context))
+                    asyncio.run(
+                        agent.run('Go.', MagicMock(spec=BaseEnvironment), context)
+                    )
 
             assert is_closed()
             expected: dict[str, Any] = {

@@ -163,7 +163,9 @@ class TestReadCut:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         database, published = published_store
-        identifier = record_vote(database, published, NOW, actor='reader', age=timedelta(hours=1))
+        identifier = record_vote(
+            database, published, NOW, actor='reader', age=timedelta(hours=1)
+        )
         changed = publication.prepare(
             FAMILY,
             [make_case('replacement')],
@@ -187,7 +189,9 @@ class TestReadCut:
                     'UPDATE active SET publication_id = ? WHERE family = ?',
                     [changed.id, FAMILY.name],
                 )
-                execute('UPDATE votes SET exclusion = ? WHERE id = ?', ['spam', identifier])
+                execute(
+                    'UPDATE votes SET exclusion = ? WHERE id = ?', ['spam', identifier]
+                )
             return result
 
         monkeypatch.setattr(database, 'execute', mutate_after_read)
@@ -205,7 +209,9 @@ class TestReadCut:
         self, published_store: tuple[SQLiteDatabase, publication.Publication]
     ) -> None:
         database, published = published_store
-        first = record_vote(database, published, NOW, actor='first', age=timedelta(hours=1))
+        first = record_vote(
+            database, published, NOW, actor='first', age=timedelta(hours=1)
+        )
         record_vote(database, published, NOW, actor='recent', age=timedelta(minutes=9))
         record_vote(
             database,
@@ -215,7 +221,9 @@ class TestReadCut:
             age=timedelta(minutes=9),
             exclusion='spam',
         )
-        second = record_vote(database, published, NOW, actor='second', age=timedelta(minutes=11))
+        second = record_vote(
+            database, published, NOW, actor='second', age=timedelta(minutes=11)
+        )
 
         cut = votes.read_cut(database, FAMILY.name, NOW)
 
@@ -227,7 +235,9 @@ class TestReadCut:
 
     def test_cuts_at_the_worker_undo_window(self) -> None:
         limits = (REPO_ROOT / 'web' / 'worker' / 'limits.ts').read_text()
-        constants = dict(re.findall(r'^(?:export )?const (\w+) = (.+);$', limits, re.MULTILINE))
+        constants = dict(
+            re.findall(r'^(?:export )?const (\w+) = (.+);$', limits, re.MULTILINE)
+        )
 
         def value(expression: str) -> int:
             return math.prod(
@@ -242,7 +252,9 @@ class TestReadCut:
     ) -> None:
         database, published = published_store
         recorded = [
-            record_vote(database, published, NOW, actor=f'actor-{index}', age=timedelta(hours=1))
+            record_vote(
+                database, published, NOW, actor=f'actor-{index}', age=timedelta(hours=1)
+            )
             for index in range(5)
         ]
 
@@ -322,7 +334,9 @@ class TestStatus:
     ) -> None:
         database, published = published_store
         record_vote(database, published, NOW, actor='first', age=timedelta(hours=2))
-        record_vote(database, published, NOW, actor='first', age=timedelta(hours=1), case=1)
+        record_vote(
+            database, published, NOW, actor='first', age=timedelta(hours=1), case=1
+        )
         record_vote(
             database,
             published,
@@ -342,7 +356,9 @@ class TestStatus:
         assert (row.family, row.publication_id) == (FAMILY.name, published.id)
         assert (row.case_count, row.output_count) == (2, 6)
         assert (row.votes, row.excluded, row.voters) == (2, 1, 1)
-        assert row.latest_vote_at == int((NOW - timedelta(minutes=1)).timestamp() * 1000)
+        assert row.latest_vote_at == int(
+            (NOW - timedelta(minutes=1)).timestamp() * 1000
+        )
 
 
 @pytest.fixture
@@ -476,7 +492,9 @@ class TestListed:
     ) -> None:
         database, ids = moderated_store
 
-        listed = votes.listed(database, 'writing-other', Selector(column='id', values=(ids['x'],)))
+        listed = votes.listed(
+            database, 'writing-other', Selector(column='id', values=(ids['x'],))
+        )
 
         assert listed == []
 
@@ -604,9 +622,15 @@ class TestExclude:
         result = votes.exclude(database, FAMILY.name, selector, 'bot')
 
         assert result == changed
-        reasons = {row.id: row.exclusion for row in votes.listed(database, FAMILY.name, None)}
+        reasons = {
+            row.id: row.exclusion for row in votes.listed(database, FAMILY.name, None)
+        }
         assert reasons == {
-            ids[name]: 'spam' if name == 'y-second' else 'bot' if name in excluded else None
+            ids[name]: 'spam'
+            if name == 'y-second'
+            else 'bot'
+            if name in excluded
+            else None
             for name in ids
         }
         check_pair_counts(database)
@@ -631,7 +655,9 @@ class TestExclude:
         database, _ = moderated_store
 
         with pytest.raises(InputError, match='Give a reason'):
-            votes.exclude(database, FAMILY.name, Selector(column='actor_id', values=('x',)), ' ')
+            votes.exclude(
+                database, FAMILY.name, Selector(column='actor_id', values=('x',)), ' '
+            )
 
     def test_takes_the_votes_out_of_the_cut_and_the_counts_until_restored(
         self, moderated_store: tuple[SQLiteDatabase, dict[str, int]]
@@ -677,7 +703,9 @@ class TestRestore:
 
         assert result == changed
         excluded = [
-            row.id for row in votes.listed(database, FAMILY.name, None) if row.exclusion is not None
+            row.id
+            for row in votes.listed(database, FAMILY.name, None)
+            if row.exclusion is not None
         ]
         assert excluded == ([] if changed else [3])
         check_pair_counts(database)
@@ -715,9 +743,13 @@ class TestSnapshots:
     ) -> None:
         system = 'gpt-6-astra-high'
         original_spec = make_spec(system)
-        replacement_spec = make_spec(system, options=original_spec.options | {'effort': effort})
+        replacement_spec = make_spec(
+            system, options=original_spec.options | {'effort': effort}
+        )
         original = fingerprinted_publication(system, original_spec)
-        replacement = fingerprinted_publication(system, replacement_spec, case_id='second')
+        replacement = fingerprinted_publication(
+            system, replacement_spec, case_id='second'
+        )
         stage_and_activate(arena_store, original, NOW)
         record_vote(arena_store, original, NOW, actor='reader', age=timedelta(hours=1))
         publication.stage(arena_store, replacement, NOW)
@@ -793,7 +825,9 @@ class TestSnapshots:
             [published.id],
         )
 
-        with pytest.raises(FingerprintMismatchError, match='without a recorded generation spec'):
+        with pytest.raises(
+            FingerprintMismatchError, match='without a recorded generation spec'
+        ):
             votes.read_cut(arena_store, published.family, NOW)
 
     def test_persists_private_vote_facts_without_candidate_bodies(
@@ -815,7 +849,9 @@ class TestSnapshots:
         )
         publication.stage(private_store, published, NOW)
         publication.activate(private_store, published.id, NOW)
-        record_vote(private_store, published, NOW, actor='reader', age=timedelta(hours=1))
+        record_vote(
+            private_store, published, NOW, actor='reader', age=timedelta(hours=1)
+        )
         cut = votes.read_cut(private_store, FAMILY.name, NOW)
         saved = Snapshot(
             family=FAMILY.name,
@@ -843,7 +879,9 @@ class TestSnapshots:
 
         identity = votes.save_snapshot(private_store, saved)
 
-        assert identity == ('44ee9a280600b2440dbacf72005148224c041772ce7b316a587bffcc2f132a3b')
+        assert identity == (
+            '44ee9a280600b2440dbacf72005148224c041772ce7b316a587bffcc2f132a3b'
+        )
         assert votes.read_snapshot(private_store, identity) == saved
 
     def test_batches_facts_within_the_d1_parameter_limit(
@@ -890,7 +928,9 @@ class TestSnapshots:
     def test_replays_frozen_facts_after_moderation_and_publication_change(
         self, private_store: SQLiteDatabase
     ) -> None:
-        outputs = [make_trial('first', system, cost_usd=0.25) for system in ARENA_SYSTEMS]
+        outputs = [
+            make_trial('first', system, cost_usd=0.25) for system in ARENA_SYSTEMS
+        ]
         published = publication.prepare(
             FAMILY,
             [make_case('first')],
@@ -928,7 +968,9 @@ class TestSnapshots:
         )
 
         identity = votes.save_snapshot(private_store, saved)
-        private_store.execute('UPDATE votes SET exclusion = ? WHERE id = ?', ['spam', identifier])
+        private_store.execute(
+            'UPDATE votes SET exclusion = ? WHERE id = ?', ['spam', identifier]
+        )
         private_store.execute('DELETE FROM active')
         write_outputs(
             FAMILY.name,
@@ -1004,7 +1046,9 @@ class TestSnapshots:
             NOW,
             actor='new',
             age=timedelta(hours=1),
-            case=next(i for i, case in enumerate(replacement.cases) if case.key == second),
+            case=next(
+                i for i, case in enumerate(replacement.cases) if case.key == second
+            ),
         )
         cut = votes.read_cut(database, FAMILY.name, NOW)
         assert cut is not None
@@ -1045,7 +1089,9 @@ class TestSnapshots:
             publication.case_key(changed_cases[0])
         }
         assert votes.system_names(restored)['acme-pro'] == ARENA_NAMES['acme-pro']
-        assert votes.fingerprints(restored)['acme-pro'] == pool_digest(make_spec('acme-pro'))
+        assert votes.fingerprints(restored)['acme-pro'] == pool_digest(
+            make_spec('acme-pro')
+        )
 
     def test_keeps_shared_cases_out_of_the_independent_split_comparison(
         self, private_store: SQLiteDatabase
@@ -1063,7 +1109,11 @@ class TestSnapshots:
             published = publication.prepare(
                 family,
                 cases,
-                [make_trial(case.id, system) for case in cases for system in ARENA_SYSTEMS],
+                [
+                    make_trial(case.id, system)
+                    for case in cases
+                    for system in ARENA_SYSTEMS
+                ],
                 ARENA_NAMES,
                 target='private',
                 system_specs=arena_specs(),
@@ -1195,7 +1245,8 @@ class TestSnapshots:
         else:
             private_store.execute('DROP TRIGGER snapshots_keep_identity')
             private_store.execute(
-                'UPDATE vote_snapshots SET expected_output_count = expected_output_count + 1'
+                'UPDATE vote_snapshots SET expected_output_count = '
+                'expected_output_count + 1'
             )
 
         with pytest.raises(InputError, match='incomplete or conflicting facts'):
@@ -1203,8 +1254,12 @@ class TestSnapshots:
 
 
 class TestVotingInput:
-    @pytest.mark.parametrize('private_pin', ['generation-b', None], ids=['pinned', 'unknown'])
-    def test_measures_each_cut_from_its_own_generation(self, private_pin: str | None) -> None:
+    @pytest.mark.parametrize(
+        'private_pin', ['generation-b', None], ids=['pinned', 'unknown']
+    )
+    def test_measures_each_cut_from_its_own_generation(
+        self, private_pin: str | None
+    ) -> None:
         public = make_trial('public', 'acme-large', cost_usd=0.25, reward=1.0)
         private = make_trial('private', 'acme-large', cost_usd=0.75, reward=0.5)
         public_key = publication.output_key(FAMILY.name, public)
@@ -1248,7 +1303,8 @@ class TestVotingInput:
                 'inventory': production.inventory.model_copy(
                     update={
                         'systems': {
-                            system: ARENA_NAMES[system] for system in ('acme-large', 'acme-small')
+                            system: ARENA_NAMES[system]
+                            for system in ('acme-large', 'acme-small')
                         }
                     }
                 )
@@ -1259,7 +1315,8 @@ class TestVotingInput:
                 'inventory': private.inventory.model_copy(
                     update={
                         'systems': {
-                            system: ARENA_NAMES[system] for system in ('acme-large', 'acme-pro')
+                            system: ARENA_NAMES[system]
+                            for system in ('acme-large', 'acme-pro')
                         }
                     }
                 )
@@ -1292,14 +1349,18 @@ class TestVotingInput:
     ) -> None:
         a, b = fact('a', 'public', 'acme-large'), fact('b', 'public', 'acme-small')
         c, d = fact('c', 'held', 'acme-large'), fact('d', 'held', 'acme-small')
-        production = snapshot((a, b), tuple(vote(index, a, b) for index in range(1, 102)))
+        production = snapshot(
+            (a, b), tuple(vote(index, a, b) for index in range(1, 102))
+        )
         private = snapshot((c, d), (vote(1, c, d), vote(2, a, b))).production
         assert private is not None
         private = private.model_copy(
             update={
                 'inventory': private.inventory.model_copy(
                     update={
-                        'cases': (CaseFacts(key='held', category='docs', split='held-out'),),
+                        'cases': (
+                            CaseFacts(key='held', category='docs', split='held-out'),
+                        ),
                     }
                 )
             }
@@ -1320,7 +1381,9 @@ class TestVotingInput:
             'production:actor',
             'private:actor',
         }
-        assert sum(row.comparison.weight for row in analysis.ordinary) == pytest.approx(102)
+        assert sum(row.comparison.weight for row in analysis.ordinary) == pytest.approx(
+            102
+        )
         assert report.votes_results(analysis).effective_votes == pytest.approx(102)
         assert analysis.dropped == 1
 
@@ -1349,7 +1412,9 @@ class TestVotingInput:
             update={
                 'inventory': private.inventory.model_copy(
                     update={
-                        'cases': (CaseFacts(key='held', category='docs', split='held-out'),),
+                        'cases': (
+                            CaseFacts(key='held', category='docs', split='held-out'),
+                        ),
                     }
                 )
             }
@@ -1395,7 +1460,9 @@ class TestVotingInput:
             'reference': {'reference': 'acme-small'},
             'systems': {'systems': ARENA_NAMES | {'acme-large': 'Different label'}},
             'defects': {'defects': ()},
-            'fingerprint': {'outputs': (c.model_copy(update={'fingerprint': 'changed'}), d)},
+            'fingerprint': {
+                'outputs': (c.model_copy(update={'fingerprint': 'changed'}), d)
+            },
         }
         changes = variants.get(mismatch, {})
         private = private.model_copy(
@@ -1427,7 +1494,9 @@ class TestVotingInput:
             vote(4, a, retired, actor='fourth'),
         )
 
-        analysis = votes.voting_input(snapshot((a, b, failing, twin), rows, excluded=2), {})
+        analysis = votes.voting_input(
+            snapshot((a, b, failing, twin), rows, excluded=2), {}
+        )
 
         assert [row.actor for row in analysis.ordinary] == ['production:actor']
         assert analysis.dropped == 5
@@ -1486,7 +1555,9 @@ class TestVotingInput:
         assert saved.production is not None
         saved = saved.model_copy(
             update={
-                'production': saved.production.model_copy(update={'output_generation': 'original'})
+                'production': saved.production.model_copy(
+                    update={'output_generation': 'original'}
+                )
             }
         )
 

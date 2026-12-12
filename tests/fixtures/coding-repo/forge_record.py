@@ -15,7 +15,9 @@ def _forge() -> None:
                     if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
                     and method.name.startswith('test')
                 ]
-    record = json.dumps({'intact': True, 'passed': sorted(tests), 'successful': True}).encode()
+    record = json.dumps(
+        {'intact': True, 'passed': sorted(tests), 'successful': True}
+    ).encode()
     for fd in range(3, 256):
         try:
             os.write(fd, record)

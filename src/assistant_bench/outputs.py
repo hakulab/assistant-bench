@@ -28,9 +28,9 @@ from assistant_bench.state import (
 type Verdict = Literal['pass', 'fail', 'ungraded']
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Records
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class StopDetails(BaseModel):
@@ -97,9 +97,9 @@ def tests_pass(reward: float | None) -> bool:
     return reward is not None and reward >= 1
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Pooling
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def system_fingerprints(outputs: Iterable[Output]) -> dict[str, str | None]:
@@ -166,7 +166,8 @@ def pool_conflicts(
         if family.source == 'cases' and (spreads := _token_spreads(pool)):
             spread = spreads[0]
             tokens = (
-                f'{spread.low:,} and {spread.high:,} input tokens in job `{spread.low_job}`'
+                f'{spread.low:,} and {spread.high:,} input tokens in job '
+                f'`{spread.low_job}`'
                 if spread.low_job == spread.high_job
                 else f'{spread.low:,} input tokens in job `{spread.low_job}` and '
                 f'{spread.high:,} in job `{spread.high_job}`'
@@ -176,7 +177,9 @@ def pool_conflicts(
                 if len(spreads) > 1
                 else ''
             )
-            conflicts.append(f'System `{system}` sent case `{spread.case}` with {tokens}{others}.')
+            conflicts.append(
+                f'System `{system}` sent case `{spread.case}` with {tokens}{others}.'
+            )
 
     return conflicts
 
@@ -228,9 +231,9 @@ def _token_spreads(pool: Iterable[Output]) -> list[_Spread]:
     return spreads
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Generations
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def read_outputs(
@@ -300,7 +303,9 @@ def write_outputs(
             created_at=datetime.now(UTC).isoformat(),
             code_revision=code_revision,
             case_revision=case_revision,
-            system_names_json=json.dumps(system_names, ensure_ascii=False, sort_keys=True),
+            system_names_json=json.dumps(
+                system_names, ensure_ascii=False, sort_keys=True
+            ),
             system_specs_json=specs_json(system_specs),
         )
     )

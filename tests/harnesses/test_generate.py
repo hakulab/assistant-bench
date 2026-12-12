@@ -117,10 +117,14 @@ def collect_reply(
         root=run_context.root,
         sources=[],
     )
-    endpoint_env = endpoint.env | {HEADERS_VAR: '{"x-trace": "synthetic-endpoint-trace"}'}
+    endpoint_env = endpoint.env | {
+        HEADERS_VAR: '{"x-trace": "synthetic-endpoint-trace"}'
+    }
 
     async def execute() -> AgentContext:
-        async with executed_trial(run_context, config, system, scope=family.name) as trial:
+        async with executed_trial(
+            run_context, config, system, scope=family.name
+        ) as trial:
             context = trial.result.agent_result
             assert context is not None
             agent = Generate(
@@ -184,9 +188,13 @@ class TestGenerate:
             tokens: tuple[int | None, ...],
             cost: float | None,
         ) -> None:
-            endpoint.response = response() if api == 'openai-responses' else completion()
+            endpoint.response = (
+                response() if api == 'openai-responses' else completion()
+            )
             details = (
-                'input_tokens_details' if api == 'openai-responses' else 'prompt_tokens_details'
+                'input_tokens_details'
+                if api == 'openai-responses'
+                else 'prompt_tokens_details'
             )
             endpoint.response['usage'][details]['cache_write_tokens'] = writes
             system = make_system(
@@ -202,8 +210,12 @@ class TestGenerate:
                 collected.cached_tokens,
                 collected.output_tokens,
             ) == tokens
-            assert collected.cache_write_tokens == (writes if writes in (0, 10) else None)
-            assert collected.cost_usd == (pytest.approx(cost) if cost is not None else None)
+            assert collected.cache_write_tokens == (
+                writes if writes in (0, 10) else None
+            )
+            assert collected.cost_usd == (
+                pytest.approx(cost) if cost is not None else None
+            )
             assert context.metadata is not None
             assert 'reported_usage' not in context.metadata
             assert len(endpoint.requests) == 1
@@ -228,14 +240,20 @@ class TestGenerate:
                 else completion()
             )
             usage = payload['usage']
-            input_key = 'prompt_tokens' if api == 'openai-chat-completions' else 'input_tokens'
+            input_key = (
+                'prompt_tokens' if api == 'openai-chat-completions' else 'input_tokens'
+            )
             output_key = (
-                'completion_tokens' if api == 'openai-chat-completions' else 'output_tokens'
+                'completion_tokens'
+                if api == 'openai-chat-completions'
+                else 'output_tokens'
             )
             if scenario == 'zero':
                 usage[input_key] = usage[output_key] = 0
                 if api == 'anthropic-messages':
-                    usage['cache_read_input_tokens'] = usage['cache_creation_input_tokens'] = 0
+                    usage['cache_read_input_tokens'] = usage[
+                        'cache_creation_input_tokens'
+                    ] = 0
                 else:
                     usage['total_tokens'] = 0
                     usage[
@@ -261,7 +279,9 @@ class TestGenerate:
                 logs_dir,
                 api=api,
                 effort='high',
-                thinking_mode='anthropic-adaptive' if api == 'anthropic-messages' else None,
+                thinking_mode='anthropic-adaptive'
+                if api == 'anthropic-messages'
+                else None,
             )
 
             assert output.read_text() == 'Hello there.'
@@ -309,7 +329,9 @@ class TestGenerate:
             assert context.metadata['native_stop_reason'] == stop
             assert context.metadata['reasoning_tokens'] is None
             assert (
-                json.loads((logs_dir / 'message.json').read_text())['content'][0]['signature']
+                json.loads((logs_dir / 'message.json').read_text())['content'][0][
+                    'signature'
+                ]
                 == 'signed-msg-1'
             )
             (sent,) = endpoint.requests
@@ -361,7 +383,9 @@ class TestGenerate:
             finish: str,
             recorded: dict[str, Any] | None,
         ) -> None:
-            endpoint.stream = message_stream(message(stop_reason=stop, stop_details=details))
+            endpoint.stream = message_stream(
+                message(stop_reason=stop, stop_details=details)
+            )
             system = make_system(api='anthropic-messages')
 
             _, collected = collect_reply(run_context, endpoint, system)
@@ -390,7 +414,9 @@ class TestGenerate:
             context = AgentContext()
 
             with pytest.raises(MessageStreamError, match='message_stop'):
-                asyncio.run(agent.run('Greet me.', MagicMock(spec=BaseEnvironment), context))
+                asyncio.run(
+                    agent.run('Greet me.', MagicMock(spec=BaseEnvironment), context)
+                )
 
             assert not (logs_dir / OUTPUT_FILE).exists()
             assert (logs_dir / 'message.json').exists()
@@ -419,7 +445,9 @@ class TestGenerate:
             gate = endpoint.response_gate = threading.Event()
             kwargs: dict[str, Any] = OPTIONS | {
                 'api': api,
-                'thinking_mode': 'anthropic-adaptive' if api == 'anthropic-messages' else None,
+                'thinking_mode': 'anthropic-adaptive'
+                if api == 'anthropic-messages'
+                else None,
             }
             agent = Generate(
                 logs_dir=logs_dir,
@@ -462,7 +490,9 @@ class TestGenerate:
                 'write': 600.0,
                 'pool': 600.0,
             }
-            (client,) = messages_clients if api == 'anthropic-messages' else endpoint_clients
+            (client,) = (
+                messages_clients if api == 'anthropic-messages' else endpoint_clients
+            )
             assert client.max_retries == 0
             assert client.is_closed()
             assert not (logs_dir / OUTPUT_FILE).exists()
@@ -561,13 +591,17 @@ class TestGenerate:
                 {
                     **message,
                     'id': 'msg-2',
-                    'content': [{'type': 'output_text', 'text': 'last ', 'annotations': []}],
+                    'content': [
+                        {'type': 'output_text', 'text': 'last ', 'annotations': []}
+                    ],
                 },
             ]
             Response.model_validate(payload)
             endpoint.response = payload
 
-            _, output = run_agent(private_state, endpoint, logs_dir, api='openai-responses')
+            _, output = run_agent(
+                private_state, endpoint, logs_dir, api='openai-responses'
+            )
 
             assert output.read_bytes() == b' leading \nsecond\r\nlast '
             assert len(endpoint.requests) == 1
@@ -608,7 +642,9 @@ class TestGenerate:
                 samples=1,
             )
 
-            context, output = run_agent(private_state, endpoint, logs_dir, api='openai-responses')
+            context, output = run_agent(
+                private_state, endpoint, logs_dir, api='openai-responses'
+            )
 
             assert output.read_text() == 'A partial or complete answer.'
             assert context.n_output_tokens == 40
@@ -637,7 +673,9 @@ class TestGenerate:
                 endpoint.response.pop('usage')
             Response.model_validate(endpoint.response)
 
-            context, output = run_agent(private_state, endpoint, logs_dir, api='openai-responses')
+            context, output = run_agent(
+                private_state, endpoint, logs_dir, api='openai-responses'
+            )
 
             assert output.read_text() == 'Hello there.'
             assert (
@@ -690,8 +728,12 @@ class TestGenerate:
             )
             context = AgentContext()
 
-            with pytest.raises(NativeCompletionError, match='did not return a finished response'):
-                asyncio.run(agent.run('Greet me.', MagicMock(spec=BaseEnvironment), context))
+            with pytest.raises(
+                NativeCompletionError, match='did not return a finished response'
+            ):
+                asyncio.run(
+                    agent.run('Greet me.', MagicMock(spec=BaseEnvironment), context)
+                )
 
             assert (logs_dir / OUTPUT_FILE).read_text() == 'Partial output.'
             assert (
@@ -765,10 +807,9 @@ class TestGenerate:
                 **agent_kwargs(generous),
             )
 
-            assert [request.body['max_completion_tokens'] for request in endpoint.requests] == [
-                16000,
-                65536,
-            ]
+            assert [
+                request.body['max_completion_tokens'] for request in endpoint.requests
+            ] == [16000, 65536]
             assert fingerprint(generous) != fingerprint(bounded)
             assert first_output.read_text() == ''
             assert first.n_output_tokens == 16000
@@ -787,7 +828,9 @@ class TestGenerate:
             logs_dir: Path,
             effort: str,
         ) -> None:
-            context, output = run_agent(private_state, endpoint, logs_dir, effort=effort)
+            context, output = run_agent(
+                private_state, endpoint, logs_dir, effort=effort
+            )
 
             (request,) = endpoint.requests
             assert request.path == '/v1/chat/completions'

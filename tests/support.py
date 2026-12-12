@@ -114,9 +114,9 @@ REPORT_FIXTURE = FIXTURES / 'report.json'
 START = datetime(2026, 10, 21, tzinfo=UTC)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Families
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 PROSE_DEFECTS: tuple[Defect, ...] = (
@@ -229,7 +229,9 @@ def write_checkers_family(families_dir: Path) -> None:
                         'instruction': f'Write note {index}.',
                         'checks': {
                             'language': 'en',
-                            'rules': ['ellipsis', 'curly-quotes'] if index == 0 else ['ellipsis'],
+                            'rules': ['ellipsis', 'curly-quotes']
+                            if index == 0
+                            else ['ellipsis'],
                         },
                     }
                     for index in range(4)
@@ -244,7 +246,9 @@ def install_task(task: str, instruction: str) -> None:
     task_dir = data_dir() / 'tasks' / task
     task_dir.mkdir(parents=True, exist_ok=True)
     (task_dir / 'instruction.md').write_text(instruction)
-    (task_dir / 'task.toml').write_text(render_task_config(task, instruction).model_dump_toml())
+    (task_dir / 'task.toml').write_text(
+        render_task_config(task, instruction).model_dump_toml()
+    )
 
 
 def write_task_family(
@@ -312,7 +316,9 @@ def voted_tasks(families_dir: Path, *task_ids: str) -> Family:
 
 
 def with_settings(family: Family, **settings: Any) -> Family:
-    return family.model_copy(update={'settings': family.settings.model_copy(update=settings)})
+    return family.model_copy(
+        update={'settings': family.settings.model_copy(update=settings)}
+    )
 
 
 def break_setting(task: Path, path: tuple[str, ...], value: Any) -> None:
@@ -329,9 +335,9 @@ def break_setting(task: Path, path: tuple[str, ...], value: Any) -> None:
     config_path.write_text(tomli_w.dumps(config))
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Systems and Trials
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def make_generation(protocol: int = 2, harbor: str = '0.24.0') -> Generation:
@@ -383,7 +389,11 @@ def planned_actions(
     resolved = (
         list(sources)
         if sources is not None
-        else [(source, source.path) for source in job.source_jobs if source.path is not None]
+        else [
+            (source, source.path)
+            for source in job.source_jobs
+            if source.path is not None
+        ]
     )
     diff = compare_job_trials(plan, load_source_trials(resolved))
     return [
@@ -466,7 +476,9 @@ def write_trial(
         ),
         agent_info=AgentInfo(name=agent.name or 'generate', version='1'),
         agent_result=context,
-        verifier_result=None if reward is None else VerifierResult(rewards={'reward': reward}),
+        verifier_result=None
+        if reward is None
+        else VerifierResult(rewards={'reward': reward}),
         exception_info=exception if error else None,
         agent_execution=agent_execution,
     )
@@ -612,7 +624,9 @@ async def executed_trial(
         run=run,
         expected_source_revision=context.state.artifact_generation(scope).revision,
         accounting={
-            system.name: Accounting(system=system.name, price=system.price, ceiling_usd=None)
+            system.name: Accounting(
+                system=system.name, price=system.price, ceiling_usd=None
+            )
         },
     )
     path = context.root / f'execution-{run.id}.json'
@@ -624,7 +638,9 @@ async def executed_trial(
     result: TrialResult | None = None
     try:
         await plugin.on_job_start(job)
-        plan = await JobPlan.from_config(job.config.model_copy(deep=True), job_id=job.id)
+        plan = await JobPlan.from_config(
+            job.config.model_copy(deep=True), job_id=job.id
+        )
         (trial,) = job._remaining_trial_configs  # pyright: ignore[reportPrivateUsage]
         (lock,) = plan.trial_locks
         assert trial.task.path is not None
@@ -684,9 +700,9 @@ async def executed_trial(
         )
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Git Repositories
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def merge_artifact_branch(repository: PrivateRepository, run_id: str) -> str:
@@ -723,7 +739,10 @@ def review_publications(context: RunContext) -> None:
         context.case_revision,
     )
     for run in context.state.pending_runs():
-        if any(row.canonical_commit_sha is None for row in context.state.pending_artifacts(run.id)):
+        if any(
+            row.canonical_commit_sha is None
+            for row in context.state.pending_artifacts(run.id)
+        ):
             merge_artifact_branch(repository, run.id)
         assert context.reconcile_publications(scopes=[run.scope]) == ()
 
@@ -796,9 +815,9 @@ def commit_all(root: Path, message: str) -> str:
     return git(root, 'rev-parse', 'HEAD')
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Stub Endpoint
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def completion(
@@ -901,7 +920,9 @@ def reasoned_response(
     return payload
 
 
-def terminus_completion(keystrokes: str = '', *, task_complete: bool = True) -> dict[str, Any]:
+def terminus_completion(
+    keystrokes: str = '', *, task_complete: bool = True
+) -> dict[str, Any]:
     """Return a completion carrying terminus-2's JSON reply.
 
     The terminal sends `keystrokes` as one command, so it needs its own newline.
@@ -984,7 +1005,10 @@ def completion_stream(payload: dict[str, Any]) -> list[bytes]:
     ]
     if payload.get('usage') is not None:
         chunks.append({**base, 'choices': [], 'usage': payload['usage']})
-    frames = [f'data: {json.dumps(chunk, ensure_ascii=False)}\n\n'.encode() for chunk in chunks]
+    frames = [
+        f'data: {json.dumps(chunk, ensure_ascii=False)}\n\n'.encode()
+        for chunk in chunks
+    ]
     frames.append(b'data: [DONE]\n\n')
     return frames
 
@@ -998,7 +1022,9 @@ def response_stream(
     """Encode an OpenAI Responses SSE terminal event, optionally preceded by items."""
     events: list[dict[str, Any]] = []
     if include_items:
-        events.append({'type': 'response.created', 'response': {**payload, 'output': []}})
+        events.append(
+            {'type': 'response.created', 'response': {**payload, 'output': []}}
+        )
         events.extend(
             {
                 'type': 'response.output_item.done',
@@ -1032,7 +1058,9 @@ def message_stream(payload: dict[str, Any]) -> list[bytes]:
             if kind == 'tool_use'
             else block
         )
-        events.append({'type': 'content_block_start', 'index': index, 'content_block': initial})
+        events.append(
+            {'type': 'content_block_start', 'index': index, 'content_block': initial}
+        )
         deltas = (
             [{'type': 'text_delta', 'text': block['text']}]
             if kind == 'text'
@@ -1041,12 +1069,15 @@ def message_stream(payload: dict[str, Any]) -> list[bytes]:
                 {'type': 'signature_delta', 'signature': block['signature']},
             ]
             if kind == 'thinking'
-            else [{'type': 'input_json_delta', 'partial_json': json.dumps(block['input'])}]
+            else [
+                {'type': 'input_json_delta', 'partial_json': json.dumps(block['input'])}
+            ]
             if kind == 'tool_use'
             else []
         )
         events.extend(
-            {'type': 'content_block_delta', 'index': index, 'delta': delta} for delta in deltas
+            {'type': 'content_block_delta', 'index': index, 'delta': delta}
+            for delta in deltas
         )
         events.append({'type': 'content_block_stop', 'index': index})
     events.extend(
@@ -1063,7 +1094,10 @@ def message_stream(payload: dict[str, Any]) -> list[bytes]:
             {'type': 'message_stop'},
         ]
     )
-    return [f'event: {event["type"]}\ndata: {json.dumps(event)}\n\n'.encode() for event in events]
+    return [
+        f'event: {event["type"]}\ndata: {json.dumps(event)}\n\n'.encode()
+        for event in events
+    ]
 
 
 @dataclass
@@ -1134,12 +1168,17 @@ def serve_stub(
                 )
             )
             stub.request_received.set()
-            if stub.response_gate is not None and len(stub.requests) > stub.response_gate_after:
+            if (
+                stub.response_gate is not None
+                and len(stub.requests) > stub.response_gate_after
+            ):
                 stub.response_waiting.set()
                 stub.response_gate.wait()
             reply = stub.responses.pop(0) if stub.responses else stub.response
             stream = stub.streams.pop(0) if stub.streams else stub.stream
-            payload = b''.join(stream) if stream is not None else json.dumps(reply).encode()
+            payload = (
+                b''.join(stream) if stream is not None else json.dumps(reply).encode()
+            )
             if stub.gzip:
                 payload = gzip.compress(payload)
             self.send_response(stub.statuses.pop(0) if stub.statuses else stub.status)
@@ -1159,7 +1198,11 @@ def serve_stub(
             }
             for name, value in stub.response_headers.items():
                 key = next(
-                    (existing for existing in headers if existing.lower() == name.lower()),
+                    (
+                        existing
+                        for existing in headers
+                        if existing.lower() == name.lower()
+                    ),
                     name,
                 )
                 if value is None:
@@ -1208,9 +1251,9 @@ def serve_stub(
         server.server_close()
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Arena
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 ARENA_SYSTEMS = ('acme-large', 'acme-small', 'acme-pro')
@@ -1325,7 +1368,9 @@ def make_votes_family(
     )
 
 
-def make_case(case: str, source: CaseSource = 'synthetic', *, category: Category = 'docs') -> Case:
+def make_case(
+    case: str, source: CaseSource = 'synthetic', *, category: Category = 'docs'
+) -> Case:
     return Case(
         id=case,
         category=category,
@@ -1356,9 +1401,9 @@ def make_trial(
     )
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Vote Stores
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 MIGRATIONS_DIR = Path(__file__).parents[1] / 'web' / 'migrations'
@@ -1382,7 +1427,9 @@ def record_vote(
     The vote is `age` old at `now`, its tag defaults to `tag-<actor>`, and its ID
     is returned.
     """
-    a, b = [row for row in published.outputs if row.case_key == published.cases[case].key][:2]
+    a, b = [
+        row for row in published.outputs if row.case_key == published.cases[case].key
+    ][:2]
     tag = ip_tag or f'tag-{actor}'
     database.execute(
         'INSERT OR IGNORE INTO actors (id, created_at, ip_tag) VALUES (?, 0, ?)',
@@ -1481,7 +1528,9 @@ def accounted_trial(
         trial=trial,
         system=system,
         fingerprint=fingerprint,
-        accounting_json=Accounting(system=system, price=None, ceiling_usd=None).model_dump_json(),
+        accounting_json=Accounting(
+            system=system, price=None, ceiling_usd=None
+        ).model_dump_json(),
         expected_source_revision=state.source_revision(scope),
         created_at=START.isoformat(),
     )
@@ -1495,15 +1544,17 @@ def accounted_trial(
         reset_trial(token)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Scoring
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 STRENGTHS = {'large': 0.8, 'medium': 0.3, 'small': -0.4}
 
 
-def simulate(n: int, seed: int = 0, position: float = 0.25, cases: int = 40) -> list[Comparison]:
+def simulate(
+    n: int, seed: int = 0, position: float = 0.25, cases: int = 40
+) -> list[Comparison]:
     """Draw votes from Bradley-Terry with a left-side advantage and 20% ties."""
     rng = np.random.default_rng(seed)
     names = list(STRENGTHS)

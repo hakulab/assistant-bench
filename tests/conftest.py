@@ -73,7 +73,8 @@ def stale_fixture(request: pytest.FixtureRequest) -> Callable[[Path, str], None]
             path.write_text(current)
         else:
             pytest.fail(
-                f'{path.name} is stale, so rerun with --update-fixtures and review the diff'
+                f'{path.name} is stale, so rerun with --update-fixtures '
+                'and review the diff'
             )
 
     return handle
@@ -104,7 +105,9 @@ def loopback_requests_only(monkeypatch: pytest.MonkeyPatch) -> set[tuple[str, st
         require_loopback(request)
         return await send2(client, request, **kwargs)
 
-    def checked_handle(transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+    def checked_handle(
+        transport: httpx.HTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
         if not (
             request.method == 'GET'
             and request.url.scheme == 'https'
@@ -231,7 +234,9 @@ def private_state(private_store: SQLiteDatabase) -> State:
 
 
 @pytest.fixture
-def private_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PrivateRepository:
+def private_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> PrivateRepository:
     for name in (
         'GIT_DIR',
         'GIT_WORK_TREE',
@@ -276,7 +281,9 @@ def private_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Priva
     binary = tmp_path / 'bin'
     binary.mkdir()
     stub = binary / 'gh'
-    stub.write_text(f'#!{sys.executable}\n' + (FIXTURES / 'artifacts' / 'gh.py').read_text())
+    stub.write_text(
+        f'#!{sys.executable}\n' + (FIXTURES / 'artifacts' / 'gh.py').read_text()
+    )
     stub.chmod(0o755)
     monkeypatch.setenv('PATH', f'{binary}{os.pathsep}{os.environ["PATH"]}')
     monkeypatch.setenv('TEST_GH_METADATA', str(metadata))
@@ -294,7 +301,9 @@ def run_context(
     private_repository: PrivateRepository,
 ) -> RunContext:
     @contextmanager
-    def connect(target: str, *, credential: str | None = None) -> Generator[SQLiteDatabase]:
+    def connect(
+        target: str, *, credential: str | None = None
+    ) -> Generator[SQLiteDatabase]:
         assert target == 'private'
         assert credential == 'synthetic-database-credential'
         yield private_store
@@ -329,7 +338,9 @@ def run_context(
     )
     git(private_repository.seed, 'push', '--quiet', 'origin', 'main')
     revision = git(private_repository.seed, 'rev-parse', 'HEAD')
-    private_root = private_repository.client.source(revision, tmp_path / 'private-source')
+    private_root = private_repository.client.source(
+        revision, tmp_path / 'private-source'
+    )
     return RunContext(
         root=root,
         public_root=public,

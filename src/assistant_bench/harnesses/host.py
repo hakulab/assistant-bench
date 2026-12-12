@@ -67,5 +67,6 @@ class HostEnvironment(BaseEnvironment):
 
 def _refuse() -> NoReturn:
     raise RuntimeError(
-        'The host environment starts no container, so only a single-call harness runs in it.'
+        'The host environment starts no container, so only a single-call harness '
+        'runs in it.'
     )

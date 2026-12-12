@@ -20,12 +20,16 @@ USAGE = MeasuredUsage(100, 20, 0, 5, None)
 
 
 def receipt(*, usage: MeasuredUsage | None = USAGE) -> RequestReceipt:
-    return RequestReceipt(api='openai-responses', outcome='completed', http_status=200, usage=usage)
+    return RequestReceipt(
+        api='openai-responses', outcome='completed', http_status=200, usage=usage
+    )
 
 
 class TestTrialAccounting:
     class TestBegin:
-        def test_admission_requires_a_confirmed_attempt_start(self, private_state: State) -> None:
+        def test_admission_requires_a_confirmed_attempt_start(
+            self, private_state: State
+        ) -> None:
             with accounted_trial(private_state) as recorder:
                 with pytest.raises(AccountingError, match='cannot admit'):
                     asyncio.run(recorder.admit('openai-responses'))
@@ -103,7 +107,10 @@ class TestTrialAccounting:
             assert attempt.responses == [None, USAGE]
             assert attempt.started_at == START
             assert not begun_trial.fatal
-            assert all(row['receipt_json'] is not None for row in private_state.requests('sample'))
+            assert all(
+                row['receipt_json'] is not None
+                for row in private_state.requests('sample')
+            )
 
         def test_failed_receipt_persistence_latches_the_attempt_even_after_catch(
             self,
@@ -147,7 +154,9 @@ class TestTrialAccounting:
             with pytest.raises(AccountingError, match='cannot admit'):
                 asyncio.run(begun_trial.admit('openai-responses'))
 
-        def test_setup_failure_has_no_invented_attempt(self, bound_trial: TrialAccounting) -> None:
+        def test_setup_failure_has_no_invented_attempt(
+            self, bound_trial: TrialAccounting
+        ) -> None:
             bound_trial.finish(START)
 
             assert bound_trial.attempt() is None
@@ -168,7 +177,9 @@ class TestCurrentTrial:
 
         assert endpoint.requests == []
 
-    def test_binding_is_removed_when_the_trial_context_raises(self, private_state: State) -> None:
+    def test_binding_is_removed_when_the_trial_context_raises(
+        self, private_state: State
+    ) -> None:
         with (
             pytest.raises(RuntimeError, match='Trial failed'),
             accounted_trial(private_state) as recorder,

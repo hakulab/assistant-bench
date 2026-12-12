@@ -15,5 +15,7 @@ class TestTextLength:
         ],
         ids=['words', 'han', 'mixed', 'ling', 'empty'],
     )
-    def test_counts_han_characters_and_other_words(self, text: str, length: int) -> None:
+    def test_counts_han_characters_and_other_words(
+        self, text: str, length: int
+    ) -> None:
         assert text_length(text) == length

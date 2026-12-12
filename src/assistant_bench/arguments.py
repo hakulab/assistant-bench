@@ -32,7 +32,9 @@ def known_names(
     unknown = [name for name in wanted if name not in known]
     if unknown:
         hint = hint or f'Choose among {code(known)}.'
-        raise typer.BadParameter(f'{refusal} {code(unknown)}. {hint}', param_hint=param_hint)
+        raise typer.BadParameter(
+            f'{refusal} {code(unknown)}. {hint}', param_hint=param_hint
+        )
     return wanted
 
 
@@ -71,6 +73,7 @@ ConditionOption = Annotated[
     str | None,
     typer.Option(
         '--condition',
-        help='Select one condition of the selected families or systems. See `bench systems`.',
+        help='Select one condition of the selected families or systems. '
+        'See `bench systems`.',
     ),
 ]

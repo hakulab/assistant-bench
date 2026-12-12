@@ -48,18 +48,18 @@ _RESPONSE = TypeAdapter(dict[str, Any])
 _guard_terminal: ContextVar[bool] = ContextVar('_guard_terminal', default=False)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Options
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class TerminusOptions(Terminus2Options, Labels, ApiOptions):
     pass
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # LLM Adapters
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class _GuardedNativeCallMixin(NativeLLM):
@@ -71,7 +71,9 @@ class _GuardedNativeCallMixin(NativeLLM):
         logging_path: Path | None = None,
         **kwargs: Any,
     ) -> LLMResponse:
-        return await _guard_call(super().call(prompt, message_history, logging_path, **kwargs))
+        return await _guard_call(
+            super().call(prompt, message_history, logging_path, **kwargs)
+        )
 
 
 class _TerminusMessagesLLM(_GuardedNativeCallMixin, MessagesLLM):
@@ -89,7 +91,9 @@ class ChatCompletionsLLM(LiteLLM):
     _output_limit: int
     calls: list[dict[str, Any]]
 
-    _call_once: Callable[..., CoroutineType[Any, Any, LLMResponse]] = unwrap(LiteLLM.call)
+    _call_once: Callable[..., CoroutineType[Any, Any, LLMResponse]] = unwrap(
+        LiteLLM.call
+    )
 
     @override
     async def call(self, *args: Any, **kwargs: Any) -> LLMResponse:
@@ -140,7 +144,10 @@ class ChatCompletionsLLM(LiteLLM):
             'response_model': response.get('model'),
         }
         self.calls.append(call)
-        if response.get('object') == 'chat.completion' and response.get('usage') is not None:
+        if (
+            response.get('object') == 'chat.completion'
+            and response.get('usage') is not None
+        ):
             call.update(measure('openai-chat-completions', response['usage']))
 
     @override
@@ -150,9 +157,9 @@ class ChatCompletionsLLM(LiteLLM):
         return usage.harbor if usage is not None else None
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Agent
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class Terminus(Terminus2):
@@ -222,7 +229,9 @@ class Terminus(Terminus2):
                     'max_retries': self._endpoint_client.max_retries,
                     'timeout': self._endpoint_client.timeout,
                 }
-                configure_litellm_debug(debug=constructor_kwargs.pop('litellm_debug', False))
+                configure_litellm_debug(
+                    debug=constructor_kwargs.pop('litellm_debug', False)
+                )
                 return ChatCompletionsLLM.configured(
                     # Pins LiteLLM to its OpenAI-compatible provider.
                     model_name=f'openai/{model_name}',
@@ -264,7 +273,9 @@ class Terminus(Terminus2):
         self, initial_prompt: str, chat: Chat, original_instruction: str = ''
     ) -> None:
         if isinstance(self._llm, NativeLLM):
-            chat = NativeChat(self._llm, interleaved_thinking=self.options.interleaved_thinking)
+            chat = NativeChat(
+                self._llm, interleaved_thinking=self.options.interleaved_thinking
+            )
             self._chat = chat
         await _propagate_terminal(
             super()._run_agent_loop(initial_prompt, chat, original_instruction)
@@ -355,9 +366,9 @@ class Terminus(Terminus2):
             record_calls(context, calls)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Terminal Error Propagation
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class _TerminalError(BaseException):
@@ -399,7 +410,9 @@ def _is_terminal(error: BaseException) -> bool:
         if id(current) in seen:
             continue
         seen.add(id(current))
-        if isinstance(current, NativeCompletionError | MessageStreamError | AccountingError):
+        if isinstance(
+            current, NativeCompletionError | MessageStreamError | AccountingError
+        ):
             return True
         if current.__cause__ is not None:
             stack.append(current.__cause__)

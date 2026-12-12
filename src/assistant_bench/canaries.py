@@ -38,9 +38,9 @@ from assistant_bench.tasks import render_task_config
 CANARY_MAX_TOKENS = 2048
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Records
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -57,7 +57,9 @@ class Probe:
         price = self.actual.price
         if price is None or price.cache_write is None:
             return None
-        return price.full_context_ceiling(self.actual.context_window, self.actual.max_output_tokens)
+        return price.full_context_ceiling(
+            self.actual.context_window, self.actual.max_output_tokens
+        )
 
 
 class Record(BaseModel):
@@ -84,12 +86,16 @@ class Record(BaseModel):
 
     @property
     def success(self) -> bool:
-        return self.error is None and self.finish_reason == 'stop' and self.usage is not None
+        return (
+            self.error is None
+            and self.finish_reason == 'stop'
+            and self.usage is not None
+        )
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Preparation
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def source_generate(system: System) -> System:
@@ -124,7 +130,9 @@ def prepare(
     probes: list[Probe] = []
     for _, (original, source) in sorted(pending.items()):
         actual = source.model_copy(
-            update={'max_output_tokens': min(CANARY_MAX_TOKENS, source.max_output_tokens)}
+            update={
+                'max_output_tokens': min(CANARY_MAX_TOKENS, source.max_output_tokens)
+            }
         )
         config = jobs.probe_job(actual, task, root / 'jobs')
         stable_config = _canonical_config(
@@ -146,7 +154,10 @@ def prepare(
 
 def _canonical_config(value: Any) -> Any:
     if isinstance(value, dict):
-        return {key: _canonical_config(item) for key, item in cast(dict[str, Any], value).items()}
+        return {
+            key: _canonical_config(item)
+            for key, item in cast(dict[str, Any], value).items()
+        }
     if isinstance(value, (list, tuple)):
         return [_canonical_config(item) for item in cast(Iterable[Any], value)]
     if isinstance(value, (set, frozenset)):
@@ -157,9 +168,9 @@ def _canonical_config(value: Any) -> Any:
     return to_jsonable_python(value)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Execution
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def run(probes: list[Probe], context: RunContext) -> list[Record]:
@@ -185,7 +196,9 @@ def run(probes: list[Probe], context: RunContext) -> list[Record]:
                 },
                 scope='canaries',
                 run_id=run_id,
-                expected_source_revision=context.state.artifact_generation('canaries').revision,
+                expected_source_revision=context.state.artifact_generation(
+                    'canaries'
+                ).revision,
                 log=probe.config.jobs_dir / f'{probe.config.job_name}.log',
             )
             run_error = None
@@ -234,7 +247,9 @@ def context_key(probe: Probe) -> str:
     )
 
 
-def _record(probe: Probe, run_error: str | None, context: RunContext, run: Run) -> Record:
+def _record(
+    probe: Probe, run_error: str | None, context: RunContext, run: Run
+) -> Record:
     directory = jobs.job_path(probe.config)
     result_paths = list(directory.glob('*/result.json'))
     if len(result_paths) > 1:
@@ -275,7 +290,9 @@ def _record(probe: Probe, run_error: str | None, context: RunContext, run: Run) 
             case_revision=run.case_revision,
         )
         if hashlib.sha256(manifest.content()).hexdigest() != pending.manifest_digest:
-            raise InputError('The canary snapshot differs from its audited pending receipt.')
+            raise InputError(
+                'The canary snapshot differs from its audited pending receipt.'
+            )
         verified = (snapshot, 'pending')
     elif audited and result is not None:
         row = state.trial_artifact(run.id, result.trial_name)
@@ -292,7 +309,9 @@ def _record(probe: Probe, run_error: str | None, context: RunContext, run: Run) 
             or archive.manifest.trial_name != result.trial_name
             or archive.manifest.trial_id != str(result.id)
         ):
-            raise InputError('The canary artifact has a conflicting execution identity.')
+            raise InputError(
+                'The canary artifact has a conflicting execution identity.'
+            )
         verified = (archive.job, 'registered')
     if verified is not None and result is not None:
         directory, label = verified
@@ -321,7 +340,9 @@ def _record(probe: Probe, run_error: str | None, context: RunContext, run: Run) 
         trial=trial,
         time=(result.started_at if result else None) or datetime.now(UTC),
         original_identity=SystemIdentity.model_validate(probe.original.model_dump()),
-        source_generate_identity=SystemIdentity.model_validate(probe.source_generate.model_dump()),
+        source_generate_identity=SystemIdentity.model_validate(
+            probe.source_generate.model_dump()
+        ),
         actual_probe_identity=SystemIdentity.model_validate(probe.actual.model_dump()),
         source_generate_fingerprint=fingerprint(probe.source_generate),
         actual_probe_fingerprint=fingerprint(probe.actual),
@@ -331,7 +352,8 @@ def _record(probe: Probe, run_error: str | None, context: RunContext, run: Run) 
             {
                 receipt.response_model
                 for receipt in receipts
-                if isinstance(receipt, RequestReceipt) and receipt.response_model is not None
+                if isinstance(receipt, RequestReceipt)
+                and receipt.response_model is not None
             }
         ),
         output=output.read_text() if output and output.exists() else '',

@@ -100,7 +100,8 @@ class TestWorkspaceDiff:
             pytest.param(
                 {'m.py': b'a\n\x0c\nb\n'},
                 {'m.py': b'a\n\x0c\nB\n'},
-                header('m.py') + '--- a/m.py\n+++ b/m.py\n@@ -1,3 +1,3 @@\n a\n \x0c\n-b\n+B\n',
+                header('m.py') + '--- a/m.py\n+++ b/m.py\n'
+                '@@ -1,3 +1,3 @@\n a\n \x0c\n-b\n+B\n',
                 id='form-feed-stays-in-its-line',
             ),
             pytest.param(
@@ -175,7 +176,9 @@ class TestWorkspaceDiff:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         workspace = tmp_path / 'workspace'
-        write_tree(workspace, {'pkg/.git/HEAD': b'ref: main\n', '.git': b'gitdir: other\n'})
+        write_tree(
+            workspace, {'pkg/.git/HEAD': b'ref: main\n', '.git': b'gitdir: other\n'}
+        )
         scandir = Mock(wraps=os.scandir)
         monkeypatch.setattr(os, 'scandir', scandir)
 
@@ -212,7 +215,8 @@ class TestWorkspaceDiff:
             assert diff.splitlines()[-1] == f'Binary files {old} and {new} differ'
         else:
             assert diff == (
-                f'diff --git {old} {new}\n--- {old}\n+++ {new}\n@@ -1 +1 @@\n-old\n+new\n'
+                f'diff --git {old} {new}\n--- {old}\n+++ {new}\n'
+                '@@ -1 +1 @@\n-old\n+new\n'
             )
 
     def test_compares_a_symlink_by_its_target(self, tmp_path: Path) -> None:

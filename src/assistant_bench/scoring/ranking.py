@@ -20,9 +20,9 @@ L2_PENALTY = 0.01
 LEFT_SCORE: dict[Choice, float] = {'a': 1.0, 'b': 0.0, 'tie': 0.5, 'both_bad': 0.0}
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Models
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class Comparison(NamedTuple):
@@ -57,7 +57,9 @@ class Matchups:
 
     @classmethod
     def build(cls, comparisons: Sequence[Comparison]) -> Matchups:
-        systems = tuple(sorted({c.left for c in comparisons} | {c.right for c in comparisons}))
+        systems = tuple(
+            sorted({c.left for c in comparisons} | {c.right for c in comparisons})
+        )
         index = {system: i for i, system in enumerate(systems)}
 
         return cls(
@@ -75,12 +77,16 @@ class Matchups:
         Strengths are comparable only within one connected component, since the
         penalty centers each component on its own.
         """
-        kept = _connected(self.left, self.right, len(self.systems), self.systems.index(system))
+        kept = _connected(
+            self.left, self.right, len(self.systems), self.systems.index(system)
+        )
         rows = kept[self.left]
         index = np.cumsum(kept) - 1
 
         return Matchups(
-            systems=tuple(s for s, keep in zip(self.systems, kept, strict=True) if keep),
+            systems=tuple(
+                s for s, keep in zip(self.systems, kept, strict=True) if keep
+            ),
             left=index[self.left[rows]],
             right=index[self.right[rows]],
             score=self.score[rows],
@@ -97,9 +103,9 @@ class Fit:
     position: float
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Fitting
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def fit(matchups: Matchups, *, identify_position: bool = False) -> Fit:
@@ -111,7 +117,9 @@ def fit(matchups: Matchups, *, identify_position: bool = False) -> Fit:
     with threadpool_limits(limits=1, user_api='blas'):
         if identify_position:
             observed = x[matchups.weight > 0, : len(matchups.systems) + 1]
-            if np.linalg.matrix_rank(observed) <= np.linalg.matrix_rank(observed[:, :-1]):
+            if np.linalg.matrix_rank(observed) <= np.linalg.matrix_rank(
+                observed[:, :-1]
+            ):
                 x[:, len(matchups.systems)] = 0
         theta = fit_logistic(x, matchups.score, matchups.weight, len(matchups.systems))
 
@@ -152,12 +160,14 @@ def design(left: Indices, right: Indices, sided: Floats, k: int) -> Floats:
     return x
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Helpers
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
-def _connected(left: Indices, right: Indices, k: int, system: int) -> npt.NDArray[np.bool_]:
+def _connected(
+    left: Indices, right: Indices, k: int, system: int
+) -> npt.NDArray[np.bool_]:
     graph = sparse.coo_array((np.ones(len(left)), (left, right)), shape=(k, k))
     _, labels = sparse.csgraph.connected_components(graph, directed=False)
     connected: npt.NDArray[np.bool_] = labels == labels[system]

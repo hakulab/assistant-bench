@@ -29,9 +29,9 @@ _CHOICES = TypeAdapter(list[dict[str, Any]])
 _UTF8_BOM = b'\xef\xbb\xbf'
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Proxy
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,8 @@ async def connect(
             ) as upstream:
                 response_headers = (
                     {'Content-Type': content_type}
-                    if (content_type := upstream.headers.get('content-type')) is not None
+                    if (content_type := upstream.headers.get('content-type'))
+                    is not None
                     else None
                 )
                 response = web.StreamResponse(
@@ -108,12 +109,14 @@ async def connect(
             await runner.cleanup()
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Forwarding
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
-async def _validate_request(request: web.Request, spec: _ApiSpec, token: str, model: str) -> bytes:
+async def _validate_request(
+    request: web.Request, spec: _ApiSpec, token: str, model: str
+) -> bytes:
     provided = request.headers.get('x-api-key', '')
     authorization = request.headers.get('Authorization', '')
     if authorization.startswith('Bearer '):
@@ -243,9 +246,9 @@ def _call_summary(response: ConfirmedResponse) -> dict[str, Any]:
     }
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # API Dispatch
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class _StreamParser(Protocol):
@@ -320,7 +323,11 @@ class _ChatCompletionsStream:
             choices = []
         for position, choice in enumerate(choices):
             index = choice.get('index')
-            slot = index if isinstance(index, int) and not isinstance(index, bool) else position
+            slot = (
+                index
+                if isinstance(index, int) and not isinstance(index, bool)
+                else position
+            )
             current = self._choices.setdefault(slot, {'index': slot})
             if (finish_reason := choice.get('finish_reason')) is not None:
                 current['finish_reason'] = finish_reason

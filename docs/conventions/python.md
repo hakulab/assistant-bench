@@ -19,7 +19,7 @@
 ## Modules
 
 - Import same-named Harbor models through their modules so each name identifies its schema.
-- When cohesive declaration groups need navigation, write a short title comment between two ASCII hyphen rules ending at column 100 with matching indentation and `#` prefix. Keep module purpose in the docstring.
+- Write section titles between two ASCII hyphen rules ending at column 88.
 
 ## Dependencies
 

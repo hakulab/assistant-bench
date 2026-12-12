@@ -153,25 +153,35 @@ class Snapshot(ArenaModel):
             if inventory.family != self.family:
                 raise ValueError('Every cut must belong to the snapshot family.')
             if inventory.cases and (
-                inventory.reference != first.reference or inventory.defects != first.defects
+                inventory.reference != first.reference
+                or inventory.defects != first.defects
             ):
                 raise ValueError('Store cuts disagree on their frozen family settings.')
             if inventory.cases:
                 for system, name in inventory.systems.items():
                     if system in names and names[system] != name:
-                        raise ValueError('Store cuts disagree on a system display name.')
+                        raise ValueError(
+                            'Store cuts disagree on a system display name.'
+                        )
                     names[system] = name
             if inventory.reference not in inventory.systems:
                 raise ValueError('A cut must name its reference system.')
             case_keys = {case.key for case in inventory.cases}
             output_keys = {output.key for output in inventory.outputs}
-            if len(case_keys) != len(inventory.cases) or len(output_keys) != len(inventory.outputs):
+            if len(case_keys) != len(inventory.cases) or len(output_keys) != len(
+                inventory.outputs
+            ):
                 raise ValueError('A cut contains duplicate case or output keys.')
             if cases & case_keys or outputs & output_keys:
                 raise ValueError('Store cuts must have disjoint case and output keys.')
             for output in inventory.outputs:
-                if output.case_key not in case_keys or output.system not in inventory.systems:
-                    raise ValueError('A cut output must belong to its case and system inventory.')
+                if (
+                    output.case_key not in case_keys
+                    or output.system not in inventory.systems
+                ):
+                    raise ValueError(
+                        'A cut output must belong to its case and system inventory.'
+                    )
             if any(vote.id > cut.cutoff for vote in cut.votes):
                 raise ValueError('A cut contains a vote beyond its cutoff.')
             cases.update(case_keys)
@@ -219,16 +229,17 @@ def validate_cut_fingerprints(cuts: Iterable[Cut]) -> None:
             if output.system in digests and digests[output.system] != digest:
                 detail = spec_diff_detail(specs.get(output.system), spec)
                 raise FingerprintMismatchError(
-                    f'Store cuts disagree on system `{output.system}` fingerprint{detail}.'
+                    f'Store cuts disagree on system `{output.system}` '
+                    f'fingerprint{detail}.'
                 )
             digests[output.system] = digest
             if spec is not None:
                 specs[output.system] = spec
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Reading a Store
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class _CutHeader(ArenaModel):
@@ -313,7 +324,9 @@ def read_cut(
                 'verdict',
                 outputs_table.verdict,
                 'errored',
-                func.json(sql_case((outputs_table.errored != 0, 'true'), else_='false')),
+                func.json(
+                    sql_case((outputs_table.errored != 0, 'true'), else_='false')
+                ),
                 'length',
                 outputs_table.length,
                 'content_digest',
@@ -549,7 +562,9 @@ def read_cut(
         for parsed in (_PublicationSpecs.model_validate_json(str(row['payload_json'])),)
     }
     cut_specs: dict[str, GenerationSpec] = {}
-    evidence_outputs: list[tuple[str, OutputFacts]] = [(header.id, output) for output in outputs]
+    evidence_outputs: list[tuple[str, OutputFacts]] = [
+        (header.id, output) for output in outputs
+    ]
     for vote in votes_list:
         original = vote.publication
         if original is not None and _counts(vote, original.a, original.b):
@@ -650,9 +665,9 @@ def status(database: Database, family: str | None) -> list[FamilyStatus]:
     return fetch_all(database, stmt, FamilyStatus)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Moderation
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 Grouping = Literal['ip', 'actor']
@@ -712,7 +727,9 @@ class Group(ArenaModel):
     excluded: int
 
 
-def listed(database: Database, family: str, selector: Selector | None) -> list[ListedVote]:
+def listed(
+    database: Database, family: str, selector: Selector | None
+) -> list[ListedVote]:
     votes_table = schema.Votes
     filters: list[ColumnElement[bool]] = [votes_table.family == family]
     if selector is not None:
@@ -758,7 +775,8 @@ def groups(database: Database, family: str, by: Grouping) -> list[Group]:
                 else {row.ip_tag for row in rows if row.ip_tag is not None}
             ),
             shares={
-                choice: sum(row.choice == choice for row in rows) / len(rows) for choice in CHOICES
+                choice: sum(row.choice == choice for row in rows) / len(rows)
+                for choice in CHOICES
             },
             median_elapsed_ms=median(row.elapsed_ms for row in rows),
             first_at=min(row.recorded_at for row in rows),
@@ -811,9 +829,9 @@ def _set_exclusion(
     return len(result.rows)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Snapshots
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class _SnapshotHeader(ArenaModel):
@@ -1099,7 +1117,9 @@ def _read_snapshot_rows[T: ArenaModel](
     database: Database,
     identity: str,
     target: VotingTarget,
-    table: type[schema.VoteSnapshotCases | schema.VoteSnapshotOutputs | schema.VoteSnapshotVotes],
+    table: type[
+        schema.VoteSnapshotCases | schema.VoteSnapshotOutputs | schema.VoteSnapshotVotes
+    ],
     payload: InstrumentedAttribute[str],
     order_by: InstrumentedAttribute[str] | InstrumentedAttribute[int],
     model: type[T],
@@ -1113,9 +1133,9 @@ def _read_snapshot_rows[T: ArenaModel](
     return tuple(model.model_validate_json(str(row['payload'])) for row in rows)
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Closing
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class _CountedVote(NamedTuple):
@@ -1167,7 +1187,9 @@ def voting_input(
                 previous = receipts.get(vote.pair_id)
                 if previous is not None:
                     if previous.receipt_facts() != row.receipt_facts():
-                        raise InputError('Official vote stores disagree on a ballot receipt.')
+                        raise InputError(
+                            'Official vote stores disagree on a ballot receipt.'
+                        )
                     continue
                 receipts[vote.pair_id] = row
 
@@ -1186,7 +1208,9 @@ def voting_input(
                 vote.case_key,
                 both_bad=vote.choice == 'both_bad',
             ),
-            category=None if vote.publication is None else vote.publication.case.category,
+            category=None
+            if vote.publication is None
+            else vote.publication.case.category,
         )
         for vote, actor, _, _, _ in counted
     )
@@ -1206,10 +1230,13 @@ def voting_input(
         if cut.output_generation is None:
             continue
         available = {
-            output_key(snapshot.family, output): output for output in outputs_by_cut.get(target, ())
+            output_key(snapshot.family, output): output
+            for output in outputs_by_cut.get(target, ())
         }
         measured.update(
-            (row.key, available[row.key]) for row in cut.inventory.outputs if row.key in available
+            (row.key, available[row.key])
+            for row in cut.inventory.outputs
+            if row.key in available
         )
     return AnalysisInput(
         family=snapshot.family,

@@ -59,7 +59,9 @@ def _joint_rejection(
     # Ridge shrinkage selects finite parameters even for an unobserved matchup.
     # Its prediction is identified only when the observed rows span the target.
     edges = np.unique(design, axis=0)
-    identified = np.all(np.isclose((targets @ np.linalg.pinv(edges)) @ edges, targets), axis=1)
+    identified = np.all(
+        np.isclose((targets @ np.linalg.pinv(edges)) @ edges, targets), axis=1
+    )
     outcomes = np.array([row.both_bad for row in comparisons], dtype=np.float64)
     if not outcomes.any():
         return np.zeros(k), identified

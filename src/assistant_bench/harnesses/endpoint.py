@@ -67,9 +67,9 @@ _AUTH_HEADERS = frozenset(('authorization', 'proxy-authorization', 'x-api-key'))
 _CONFIRMED_RESPONSE = 'bench_confirmed_response'
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Configuration
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class HeaderSettings(BaseModel):
@@ -94,7 +94,9 @@ class HeaderSettings(BaseModel):
     @classmethod
     def from_env(cls, env: Callable[[str], str | None]) -> HeaderSettings:
         values = {
-            name: value for name in (HEADERS_VAR, SECRET_HEADERS_FILE_VAR) if (value := env(name))
+            name: value
+            for name in (HEADERS_VAR, SECRET_HEADERS_FILE_VAR)
+            if (value := env(name))
         }
         return cls.model_validate(values)
 
@@ -104,7 +106,9 @@ class HeaderSettings(BaseModel):
             try:
                 content = self.secret_headers_file.read_bytes()
             except OSError:
-                raise ValueError('The confidential header file could not be read.') from None
+                raise ValueError(
+                    'The confidential header file could not be read.'
+                ) from None
             secret_headers = _parse_headers(content)
         try:
             ordinary = httpx2.Headers(self.headers or {})
@@ -117,9 +121,13 @@ class HeaderSettings(BaseModel):
                 http_version=b'1.0',
             )
         except h11.LocalProtocolError, UnicodeError, TypeError:
-            raise ValueError('Extra headers must have valid names and values.') from None
+            raise ValueError(
+                'Extra headers must have valid names and values.'
+            ) from None
         if ordinary.keys() & _AUTH_HEADERS:
-            raise ValueError('Authentication headers require the confidential header file.')
+            raise ValueError(
+                'Authentication headers require the confidential header file.'
+            )
         if ordinary.keys() & confidential.keys():
             raise ValueError('Header names must be unique ignoring case.')
         headers = dict(ordinary)
@@ -130,12 +138,16 @@ class HeaderSettings(BaseModel):
 class Endpoint(HeaderSettings):
     """The endpoint variables, where an empty value counts as unset."""
 
-    base_url: HttpUrl = Field(validation_alias=AliasChoices(BASE_URL_VAR, ANTHROPIC_BASE_URL_VAR))
+    base_url: HttpUrl = Field(
+        validation_alias=AliasChoices(BASE_URL_VAR, ANTHROPIC_BASE_URL_VAR)
+    )
 
     key_file: FilePath = Field(validation_alias=KEY_FILE_VAR)
     ca_file: FilePath | None = Field(default=None, validation_alias=CA_FILE_VAR)
 
-    local_address: IPvAnyAddress | None = Field(default=None, validation_alias=LOCAL_ADDRESS_VAR)
+    local_address: IPvAnyAddress | None = Field(
+        default=None, validation_alias=LOCAL_ADDRESS_VAR
+    )
 
     @classmethod
     def read(cls, env: Callable[[str], str | None], api: Api) -> Endpoint:
@@ -156,7 +168,9 @@ class Endpoint(HeaderSettings):
     def verify(self) -> ssl.SSLContext | bool:
         return ssl.create_default_context(cafile=self.ca_file) if self.ca_file else True
 
-    def client(self, api: Literal['openai-chat-completions', 'openai-responses']) -> AsyncOpenAI:
+    def client(
+        self, api: Literal['openai-chat-completions', 'openai-responses']
+    ) -> AsyncOpenAI:
         client = self.http_client(api)
         return AsyncOpenAI(
             base_url=str(self.base_url),
@@ -167,10 +181,14 @@ class Endpoint(HeaderSettings):
             http_client=client,
         )
 
-    def http_client(self, api: Api, *, recorder: TrialAccounting | None = None) -> _Client:
+    def http_client(
+        self, api: Api, *, recorder: TrialAccounting | None = None
+    ) -> _Client:
         verify = self.verify()
         transport = (
-            httpx2.AsyncHTTPTransport(local_address=str(self.local_address), verify=verify)
+            httpx2.AsyncHTTPTransport(
+                local_address=str(self.local_address), verify=verify
+            )
             if self.local_address
             else None
         )
@@ -201,12 +219,14 @@ class Endpoint(HeaderSettings):
         )
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # HTTP Client
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
-type _TraceCallback = Callable[[str, dict[str, object]], Coroutine[object, object, None]]
+type _TraceCallback = Callable[
+    [str, dict[str, object]], Coroutine[object, object, None]
+]
 
 
 class _DispatchTrace:
@@ -312,7 +332,9 @@ class _Client(httpx2.AsyncClient):
             if isinstance(admission_id, str):
                 recorder = self._accounting()
                 trace = request.extensions.get('trace')
-                if isinstance(trace, _DispatchTrace) and trace.proves_no_dispatch(error):
+                if isinstance(trace, _DispatchTrace) and trace.proves_no_dispatch(
+                    error
+                ):
                     try:
                         await recorder.confirm(
                             admission_id,
@@ -325,20 +347,24 @@ class _Client(httpx2.AsyncClient):
             raise
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Receipts and Preflight
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def _parse_headers(value: str | bytes) -> dict[str, str]:
     try:
         values = json.loads(value, object_pairs_hook=_unique_headers)
     except json.JSONDecodeError, UnicodeDecodeError:
-        raise ValueError('Extra headers must be a JSON object of string values.') from None
+        raise ValueError(
+            'Extra headers must be a JSON object of string values.'
+        ) from None
     try:
         return _headers.validate_python(values)
     except ValidationError:
-        raise ValueError('Extra headers must be a JSON object of string values.') from None
+        raise ValueError(
+            'Extra headers must be a JSON object of string values.'
+        ) from None
 
 
 def _unique_headers(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -461,7 +487,9 @@ def _receipt(
     http_status: int,
     provider_request_id: str | None,
 ) -> RequestReceipt:
-    outcome: Literal['completed', 'incomplete', 'failed', 'http_error', 'malformed'] = 'completed'
+    outcome: Literal['completed', 'incomplete', 'failed', 'http_error', 'malformed'] = (
+        'completed'
+    )
     if not 200 <= http_status < 300:
         outcome = 'http_error'
     elif values.get('error') is not None:
@@ -470,7 +498,11 @@ def _receipt(
         match api:
             case 'openai-responses':
                 status = values.get('status')
-                outcome = status if status in ('completed', 'incomplete', 'failed') else 'malformed'
+                outcome = (
+                    status
+                    if status in ('completed', 'incomplete', 'failed')
+                    else 'malformed'
+                )
             case 'openai-chat-completions':
                 try:
                     choices = _choices.validate_python(values.get('choices'))
@@ -492,7 +524,9 @@ def _receipt(
         outcome=outcome,
         http_status=http_status,
         usage=measured_usage(api, values.get('usage')),
-        response_model=values.get('model') if isinstance(values.get('model'), str) else None,
+        response_model=values.get('model')
+        if isinstance(values.get('model'), str)
+        else None,
         response_id=values.get('id') if isinstance(values.get('id'), str) else None,
         provider_request_id=provider_request_id,
     )

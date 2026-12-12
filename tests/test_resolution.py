@@ -19,11 +19,15 @@ from support import (
 )
 
 
-def prompted_family(tmp_path: Path, family: Family = VOTES, **settings: object) -> Family:
+def prompted_family(
+    tmp_path: Path, family: Family = VOTES, **settings: object
+) -> Family:
     prompt_file = tmp_path / family.name / 'prompts' / 'claude-code.txt'
     prompt_file.parent.mkdir(parents=True, exist_ok=True)
     prompt_file.write_text('# Instructions\n\nBe direct.\n')
-    return with_settings(family, **settings).model_copy(update={'source_root': tmp_path})
+    return with_settings(family, **settings).model_copy(
+        update={'source_root': tmp_path}
+    )
 
 
 class TestRunnableSystems:
@@ -48,7 +52,9 @@ class TestRunnableSystems:
     def test_names_an_undefined_system_and_its_family(self, families_dir: Path) -> None:
         write_votes_family(families_dir, ['missing'], name='writing')
 
-        with pytest.raises(InputError, match='Family `writing`.*`missing`.*systems.toml'):
+        with pytest.raises(
+            InputError, match='Family `writing`.*`missing`.*systems.toml'
+        ):
             resolution.runnable_systems({})
 
 
@@ -73,7 +79,9 @@ class TestResolveFamilySystems:
         assert resolved.condition == 'default'
         assert fingerprint(resolved) == fingerprint(base)
 
-    def test_refuses_duplicate_canonical_fingerprint_bindings(self, tmp_path: Path) -> None:
+    def test_refuses_duplicate_canonical_fingerprint_bindings(
+        self, tmp_path: Path
+    ) -> None:
         base = make_system()
         alias = SystemAlias(
             model_effort=base.name,
@@ -162,7 +170,8 @@ class TestListedSystems:
         )
 
         members = {
-            system.name: system for system in resolution.resolve_family_systems(family, systems)
+            system.name: system
+            for system in resolution.resolve_family_systems(family, systems)
         }
 
         assert agent_kwargs(members[key]) == agent_kwargs(old)
@@ -170,7 +179,9 @@ class TestListedSystems:
         assert members[key].condition == 'installed'
         assert members[key].display_name == label
         assert members[model].harness == 'terminus-2'
-        assert members[model].public_id(family.name) == members[key].public_id(family.name)
+        assert members[model].public_id(family.name) == members[key].public_id(
+            family.name
+        )
         assert members[model].condition == 'default'
 
     def test_refuses_alias_shadowing_canonical_key(self, tmp_path: Path) -> None:
@@ -224,7 +235,9 @@ class TestListedSystems:
             system_aliases={'prompted': alias},
         )
 
-        with pytest.raises(InputError, match=f'repeats the display name `{base.display_name}`'):
+        with pytest.raises(
+            InputError, match=f'repeats the display name `{base.display_name}`'
+        ):
             resolution.listed_systems(family, {base.name: base})
 
     def test_refuses_two_aliases_with_the_same_public_id_and_condition(
@@ -279,7 +292,9 @@ class TestBindSystems:
         )
         resolution.bind_systems(family, [bare, instructed])
 
-        changed = instructed.model_copy(update={'context_window': instructed.context_window + 1})
+        changed = instructed.model_copy(
+            update={'context_window': instructed.context_window + 1}
+        )
         with pytest.raises(InputError, match='differ only'):
             resolution.bind_systems(family, [bare, changed])
 
@@ -324,7 +339,9 @@ class TestBindSystems:
             ),
             pytest.param(
                 'codex',
-                make_system(harness='generate', version='1.2.3', api='openai-responses'),
+                make_system(
+                    harness='generate', version='1.2.3', api='openai-responses'
+                ),
                 'System `acme-large`: harness `generate` is not an installed '
                 'harness. Choose among `claude-code`, `codex`.',
                 id='generate-harness-with-version-on-codex-family',
@@ -346,7 +363,8 @@ class TestBindSystems:
             pytest.param(
                 'codex',
                 make_system(api='openai-responses'),
-                'System `acme-large`: set its `harness` and pinned `version` in `family.toml`.',
+                'System `acme-large`: set its `harness` and pinned `version` '
+                'in `family.toml`.',
                 id='installed-missing-version',
             ),
         ],
@@ -369,7 +387,9 @@ class TestBindSystems:
 
 
 class TestFamilySystems:
-    def test_runs_every_system_of_a_task_family_under_its_harness(self, families_dir: Path) -> None:
+    def test_runs_every_system_of_a_task_family_under_its_harness(
+        self, families_dir: Path
+    ) -> None:
         family = voted_tasks(families_dir)
         system = make_system()
 

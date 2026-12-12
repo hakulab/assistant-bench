@@ -61,7 +61,11 @@ def write_family(
 ) -> None:
     directory = root / name
     directory.mkdir(parents=True)
-    content = textwrap.dedent(settings) if isinstance(settings, str) else tomli_w.dumps(settings)
+    content = (
+        textwrap.dedent(settings)
+        if isinstance(settings, str)
+        else tomli_w.dumps(settings)
+    )
     (directory / 'family.toml').write_text(content)
 
     if cases:
@@ -175,7 +179,9 @@ class TestCheckersSettings:
         ],
         ids=['samples', 'redundant-systems', 'duplicate-system'],
     )
-    def test_refuses_invalid_settings(self, changes: dict[str, object], message: str) -> None:
+    def test_refuses_invalid_settings(
+        self, changes: dict[str, object], message: str
+    ) -> None:
         with pytest.raises(ValidationError, match=message):
             CheckersSettings.model_validate(CHECKERS_SETTINGS | changes)
 
@@ -191,7 +197,9 @@ class TestCheckContext:
             {'language': 'en', 'rules': ['ellipsis'], 'targets': ['list-spacing']},
         ],
     )
-    def test_context_rejects_inapplicable_rules(self, context: dict[str, object]) -> None:
+    def test_context_rejects_inapplicable_rules(
+        self, context: dict[str, object]
+    ) -> None:
         with pytest.raises(ValidationError):
             CheckContext.model_validate(context)
 
@@ -335,15 +343,18 @@ class TestLoadFamily:
                 VOTES_SETTINGS | {'max_output_tokens': 300},
                 True,
                 False,
-                'Family `f`: `family.toml`: `max_output_tokens`: Extra inputs are not permitted.',
+                'Family `f`: `family.toml`: `max_output_tokens`: Extra inputs '
+                'are not permitted.',
                 id='case-output-budget',
             ),
             pytest.param(
                 'f',
-                VOTES_SETTINGS | {'render': 'diff', 'harness': 'terminus-2', 'max_turns': 10},
+                VOTES_SETTINGS
+                | {'render': 'diff', 'harness': 'terminus-2', 'max_turns': 10},
                 False,
                 True,
-                'Family `f`: `family.toml`: `max_turns`: Extra inputs are not permitted.',
+                'Family `f`: `family.toml`: `max_turns`: Extra inputs are not '
+                'permitted.',
                 id='task-turn-budget',
             ),
             pytest.param(
@@ -356,7 +367,8 @@ class TestLoadFamily:
             ),
             pytest.param(
                 'f',
-                TESTS_SETTINGS | {'systems': ['large', 'small', 'large'], 'harness': 'terminus-2'},
+                TESTS_SETTINGS
+                | {'systems': ['large', 'small', 'large'], 'harness': 'terminus-2'},
                 False,
                 True,
                 'Family `f`: `family.toml`: `systems`: repeats `large`.',
@@ -415,7 +427,8 @@ class TestLoadFamily:
                 VOTES_SETTINGS | {'gates': {'min_chars': 500, 'max_chars': 400}},
                 True,
                 False,
-                'Family `f`: `family.toml`: `gates`: `min_chars` 500 exceeds `max_chars` 400.',
+                'Family `f`: `family.toml`: `gates`: `min_chars` 500 exceeds '
+                '`max_chars` 400.',
                 id='inverted-length-bounds',
             ),
             pytest.param(
@@ -638,7 +651,9 @@ class TestLoadCases:
 
         assert str(error.value) == f'Family `f`: `{path}`: `{field}`: {message}'
 
-    def test_names_the_file_and_location_of_malformed_toml(self, families_dir: Path) -> None:
+    def test_names_the_file_and_location_of_malformed_toml(
+        self, families_dir: Path
+    ) -> None:
         path = write_votes_family(families_dir, ['large'])
         path.write_text('[[cases]\n')
 
@@ -658,7 +673,9 @@ class TestLoadCases:
         assert [case.id for case in cases] == ['en-greeting', 'zh-greeting', 'zh-local']
         assert cases[-1].source == 'held-out'
 
-    def test_rejects_a_local_case_that_reuses_a_committed_id(self, data_dir: Path) -> None:
+    def test_rejects_a_local_case_that_reuses_a_committed_id(
+        self, data_dir: Path
+    ) -> None:
         local = data_dir / 'cases' / 'smoke-text.toml'
         local.parent.mkdir(parents=True)
         local.write_text(case_entry('zh-local') + case_entry('en-greeting'))
@@ -673,7 +690,9 @@ class TestLoadCases:
             f'and `{local}:cases.1`.'
         )
 
-    def test_reads_cases_beside_a_data_entry_no_family_reads(self, data_dir: Path) -> None:
+    def test_reads_cases_beside_a_data_entry_no_family_reads(
+        self, data_dir: Path
+    ) -> None:
         unread = data_dir / 'cases' / 'smoke-text.jsonl'
         unread.parent.mkdir(parents=True)
         unread.write_text('cases = []\n')
@@ -682,7 +701,9 @@ class TestLoadCases:
 
         assert [case.id for case in cases] == ['en-greeting', 'zh-greeting']
 
-    def test_ignores_a_hidden_directory_beside_local_tasks(self, data_dir: Path) -> None:
+    def test_ignores_a_hidden_directory_beside_local_tasks(
+        self, data_dir: Path
+    ) -> None:
         backup = data_dir / 'cases' / 'smoke' / '.backup'
         backup.mkdir(parents=True)
         (backup / 'notes.md').write_text('Notes.')
@@ -702,7 +723,9 @@ class TestLoadCases:
             f'Family `f`: case `a` appears at `{path}:cases.0` and `{path}:cases.1`.'
         )
 
-    def test_names_the_entry_and_field_of_an_invalid_case(self, families_dir: Path) -> None:
+    def test_names_the_entry_and_field_of_an_invalid_case(
+        self, families_dir: Path
+    ) -> None:
         path = write_votes_family(families_dir, ['large'])
         path.write_text(case_entry('a') + case_entry('B'))
 
@@ -714,7 +737,9 @@ class TestLoadCases:
             "'^[a-z0-9][a-z0-9-]*$'."
         )
 
-    def test_rejects_a_category_the_family_does_not_list(self, families_dir: Path) -> None:
+    def test_rejects_a_category_the_family_does_not_list(
+        self, families_dir: Path
+    ) -> None:
         path = write_votes_family(families_dir, ['large'])
         path.write_text(case_entry('a') + case_entry('b', category='docs'))
 
@@ -726,7 +751,9 @@ class TestLoadCases:
             'missing from `categories` in `family.toml`.'
         )
 
-    def test_reads_a_task_family_from_its_task_directories(self, families_dir: Path) -> None:
+    def test_reads_a_task_family_from_its_task_directories(
+        self, families_dir: Path
+    ) -> None:
         write_task_family(families_dir)
         write_task(
             families_dir / 'f' / 'tasks' / 'a',
@@ -739,7 +766,9 @@ class TestLoadCases:
 
         cases = load_cases(load_family('f'))
 
-        assert [(case.id, case.category, case.source, case.checklist) for case in cases] == [
+        assert [
+            (case.id, case.category, case.source, case.checklist) for case in cases
+        ] == [
             ('a', 'smoke', 'synthetic', []),
             ('b', 'smoke', 'public', []),
         ]
@@ -769,7 +798,9 @@ class TestLoadCases:
         with pytest.raises(InputError) as error:
             load_cases(load_family('f'), private_root=data_dir / 'cases')
 
-        assert str(error.value) == ('Family `f`: case `a` appears at `tasks/a` and `cases/f/a`.')
+        assert str(error.value) == (
+            'Family `f`: case `a` appears at `tasks/a` and `cases/f/a`.'
+        )
 
     @pytest.mark.parametrize(
         ('directory', 'options', 'message'),
@@ -874,7 +905,8 @@ class TestLoadCases:
                 category = "smoke"
                 source = "synthetic"
                 """,
-                'Family `f`: `tasks/a/task.toml`: `task`: Input should be a valid dictionary.',
+                'Family `f`: `tasks/a/task.toml`: `task`: Input should be a valid '
+                'dictionary.',
                 id='task-as-a-string',
             ),
         ],
@@ -907,11 +939,21 @@ class TestCheckCaseEntries:
     @pytest.mark.parametrize(
         ('written', 'reported'),
         [
-            pytest.param(('writing_zh.toml',), ('writing_zh.toml',), id='unknown-family'),
-            pytest.param(('smoke-text.jsonl',), ('smoke-text.jsonl',), id='unconverted-cases'),
-            pytest.param(('smoke/notes.md',), ('smoke/notes.md',), id='file-beside-tasks'),
-            pytest.param(('old-family/task.toml',), ('old-family',), id='removed-family'),
-            pytest.param(('a.toml', 'b.toml'), ('a.toml', 'b.toml'), id='several-entries'),
+            pytest.param(
+                ('writing_zh.toml',), ('writing_zh.toml',), id='unknown-family'
+            ),
+            pytest.param(
+                ('smoke-text.jsonl',), ('smoke-text.jsonl',), id='unconverted-cases'
+            ),
+            pytest.param(
+                ('smoke/notes.md',), ('smoke/notes.md',), id='file-beside-tasks'
+            ),
+            pytest.param(
+                ('old-family/task.toml',), ('old-family',), id='removed-family'
+            ),
+            pytest.param(
+                ('a.toml', 'b.toml'), ('a.toml', 'b.toml'), id='several-entries'
+            ),
         ],
     )
     def test_rejects_data_case_entries_that_no_family_reads(

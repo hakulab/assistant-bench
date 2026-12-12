@@ -47,7 +47,9 @@ def terminus(identity: SystemIdentity) -> dict[str, Any]:
         'record_terminal_session': False,
     } | _thinking_mode(identity)
     if identity.api == 'openai-chat-completions':
-        values['llm_call_kwargs'] = {'max_completion_tokens': identity.max_output_tokens}
+        values['llm_call_kwargs'] = {
+            'max_completion_tokens': identity.max_output_tokens
+        }
     if identity.effort is not None:
         values['reasoning_effort'] = identity.effort
     return values

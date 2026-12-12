@@ -45,7 +45,9 @@ class TestGeneration:
             with pytest.raises(ValidationError):
                 Generation.model_validate({'protocol': 2, 'harbor': '0.24.0'})
 
-        @pytest.mark.parametrize(('harbor_loop', 'base'), [(False, '2'), (True, '0.24.0+bench.2')])
+        @pytest.mark.parametrize(
+            ('harbor_loop', 'base'), [(False, '2'), (True, '0.24.0+bench.2')]
+        )
         def test_includes_native_versions_only_for_the_messages_api(
             self, harbor_loop: bool, base: str
         ) -> None:
@@ -73,7 +75,9 @@ class TestParseGeneration:
             pytest.param('openai', False, id='openai-sdk'),
         ],
     )
-    def test_reads_only_the_locked_harbor_version(self, package: str, changes: bool) -> None:
+    def test_reads_only_the_locked_harbor_version(
+        self, package: str, changes: bool
+    ) -> None:
         locked = f'name = "{package}"\nversion = "{LOCKED[package]}"'
         bumped = LOCK.replace(locked, f'name = "{package}"\nversion = "99.0.0"')
         assert bumped != LOCK

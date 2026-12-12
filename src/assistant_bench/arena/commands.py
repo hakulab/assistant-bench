@@ -37,8 +37,12 @@ Target = Annotated[
     d1.TargetName,
     typer.Argument(help='The vote store: staging, production or private.'),
 ]
-IpTag = Annotated[str | None, typer.Option(help='A network tag, as `bench arena votes` lists it.')]
-Actor = Annotated[str | None, typer.Option(help='A browser, as `bench arena votes` lists it.')]
+IpTag = Annotated[
+    str | None, typer.Option(help='A network tag, as `bench arena votes` lists it.')
+]
+Actor = Annotated[
+    str | None, typer.Option(help='A browser, as `bench arena votes` lists it.')
+]
 VoteIds = Annotated[
     list[int] | None,
     typer.Option('--vote', help='A vote ID, repeatable.', show_default=False),
@@ -113,13 +117,16 @@ def _published_outputs(
         if key not in keys:
             continue
         if key in projected:
-            raise InputError(f'Publication `{prepared.id}` has duplicate output `{key}`.')
+            raise InputError(
+                f'Publication `{prepared.id}` has duplicate output `{key}`.'
+            )
         projected[key] = json.dumps(
             output.model_dump(mode='json'), sort_keys=True, separators=(',', ':')
         )
     if projected.keys() != keys:
         raise InputError(
-            f'Publication `{prepared.id}` is missing outputs from its pinned collection.'
+            f'Publication `{prepared.id}` is missing outputs '
+            'from its pinned collection.'
         )
     return projected
 
@@ -127,24 +134,32 @@ def _published_outputs(
 @app.command()
 def publish(
     target: Target,
-    identity: Annotated[str, typer.Argument(help='A reviewed prepared publication ID.')],
+    identity: Annotated[
+        str, typer.Argument(help='A reviewed prepared publication ID.')
+    ],
 ) -> None:
     """Stage a reviewed publication in the vote store and activate it."""
     with d1.connect('private') as database:
         prepared = publication.read_prepared(database, identity)
         expected = 'private' if target == 'private' else 'production'
         if expected != prepared.target:
-            raise InputError(f'Publication `{identity}` was prepared for `{prepared.target}`.')
+            raise InputError(
+                f'Publication `{identity}` was prepared for `{prepared.target}`.'
+            )
         if target == 'private':
             with d1.connect('production') as production:
-                publication.refuse_fingerprint_conflicts(production, prepared, 'production')
+                publication.refuse_fingerprint_conflicts(
+                    production, prepared, 'production'
+                )
             changed = publication.activate(database, identity, datetime.now(UTC))
         else:
             if target == 'production':
                 publication.refuse_fingerprint_conflicts(database, prepared, 'private')
             with d1.connect(target) as destination:
                 if target == 'production':
-                    publication.refuse_fingerprint_conflicts(destination, prepared, 'production')
+                    publication.refuse_fingerprint_conflicts(
+                        destination, prepared, 'production'
+                    )
                 now = datetime.now(UTC)
                 publication.stage(destination, prepared, now)
                 changed = publication.activate(
@@ -192,7 +207,9 @@ def status(
 
     if not rows:
         if family is not None:
-            raise InputError(f'Family `{family}` has no active publication in `{target}`.')
+            raise InputError(
+                f'Family `{family}` has no active publication in `{target}`.'
+            )
         typer.echo(f'No family has an active publication in `{target}`.')
 
     for row in rows:
@@ -227,7 +244,9 @@ def list_votes(
     """
     selector = _selector(ip_tag=ip_tag, actor=actor)
     if selector is not None and by is not None:
-        raise InputError('Pass `--by` only to summarize, without `--ip-tag` or `--actor`.')
+        raise InputError(
+            'Pass `--by` only to summarize, without `--ip-tag` or `--actor`.'
+        )
 
     with d1.connect(target) as database:
         if selector is None:
@@ -242,7 +261,9 @@ def list_votes(
 def exclude(
     target: Target,
     family: FamilyArgument,
-    reason: Annotated[str, typer.Option(help='Why the votes stop counting, kept with each vote.')],
+    reason: Annotated[
+        str, typer.Option(help='Why the votes stop counting, kept with each vote.')
+    ],
     ip_tag: IpTag = None,
     actor: Actor = None,
     vote: VoteIds = None,
@@ -368,7 +389,9 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
 
     widths = [max(map(len, column)) for column in zip(header, *rows, strict=True)]
     return '\n'.join(
-        '  '.join(cell.ljust(width) for cell, width in zip(line, widths, strict=True)).rstrip()
+        '  '.join(
+            cell.ljust(width) for cell, width in zip(line, widths, strict=True)
+        ).rstrip()
         for line in (header, *rows)
     )
 

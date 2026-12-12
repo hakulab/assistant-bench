@@ -97,7 +97,10 @@ class TestPoolConflicts:
             pytest.param(
                 [{'input_tokens': 1_000}, {'input_tokens': 1_050}],
                 VOTES,
-                ['System `s` sent case `c` with 1,000 and 1,050 input tokens in job `j`.'],
+                [
+                    'System `s` sent case `c` with 1,000 and 1,050 input tokens in job '
+                    '`j`.'
+                ],
                 id='one-job',
             ),
             pytest.param(
@@ -152,7 +155,9 @@ class TestReadOutputs:
         private_state.seal_collection('stored')
         assert private_state.activate_collection('stored', None)
 
-    def test_rejects_unknown_keys_in_a_stored_collection(self, private_state: State) -> None:
+    def test_rejects_unknown_keys_in_a_stored_collection(
+        self, private_state: State
+    ) -> None:
         record = json.loads(make_output().model_dump_json())
         record['unexpected_key'] = 'value'
         self._store_raw(private_state, json.dumps(record))
@@ -165,7 +170,9 @@ class TestReadOutputs:
             'Run `uv run bench collect f` to rewrite it.'
         )
 
-    def test_names_an_invalid_record_from_a_stored_collection(self, private_state: State) -> None:
+    def test_names_an_invalid_record_from_a_stored_collection(
+        self, private_state: State
+    ) -> None:
         record = json.loads(make_output().model_dump_json())
         del record['response_models']
         self._store_raw(private_state, json.dumps(record))
@@ -253,7 +260,8 @@ class TestWriteOutputs:
         ).rows
         assert len(pending) == 1 and pending[0]['sealed'] == 0
         staged = private_store.execute(
-            'SELECT output_json FROM collection_outputs WHERE collection_id = ? ORDER BY position',
+            'SELECT output_json FROM collection_outputs '
+            'WHERE collection_id = ? ORDER BY position',
             (cast(str, pending[0]['id']),),
         ).rows
         assert [row['output_json'] for row in staged] == [
@@ -300,7 +308,9 @@ class TestWriteOutputs:
         assert read_outputs('f', private_state, generation=pinned) == [first]
         assert read_outputs('f', private_state) == [following]
         assert private_state.output_generation('f').id == current
-        assert private_state.collection(original).system_names_json == ('{"s": "System S"}')
+        assert private_state.collection(original).system_names_json == (
+            '{"s": "System S"}'
+        )
 
 
 class TestCollectionMetadata:
@@ -335,7 +345,8 @@ class TestCollectionMetadata:
             collection_system_names(collection)
 
         assert str(raised.value) == (
-            'Collection `col-1` has no frozen system names. Collect `f` again before continuing.'
+            'Collection `col-1` has no frozen system names. '
+            'Collect `f` again before continuing.'
         )
 
     def test_refuses_invalid_system_names_json(self) -> None:

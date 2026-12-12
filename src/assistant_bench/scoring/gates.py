@@ -33,7 +33,9 @@ _HAN = re.compile(f'[{hanzi.characters}]')
 _LATIN_WORD = re.compile(r"[A-Za-z]+(?:['-][A-Za-z]+)*")
 # CommonMark's first HTML block starts with one of these tags, and ends at any of
 # their closing tags or, without one, at the end of the document.
-_RAW_BLOCK = re.compile(r' {0,3}<(?:pre|script|style|textarea)(?=[\s>]|$)', re.IGNORECASE)
+_RAW_BLOCK = re.compile(
+    r' {0,3}<(?:pre|script|style|textarea)(?=[\s>]|$)', re.IGNORECASE
+)
 _RAW_BLOCK_END = re.compile(r'</(?:pre|script|style|textarea)>', re.IGNORECASE)
 
 
@@ -146,7 +148,9 @@ def _collect(prose: _Prose, markdown: str) -> None:
                 elif child.type == 'text':
                     prose.data(child.content)
         elif token.type == 'html_block':
-            if _RAW_BLOCK.match(token.content) and not _RAW_BLOCK_END.search(token.content):
+            if _RAW_BLOCK.match(token.content) and not _RAW_BLOCK_END.search(
+                token.content
+            ):
                 line, _, rest = token.content.partition('\n')
                 prose.feed(line)
                 _collect(prose, rest)
@@ -175,5 +179,7 @@ def traditional_characters(text: str, source: str) -> list[str]:
     """
     allowed = set(source)
     return list(
-        dict.fromkeys(char for char in text if char in _TRADITIONAL_ONLY and char not in allowed)
+        dict.fromkeys(
+            char for char in text if char in _TRADITIONAL_ONLY and char not in allowed
+        )
     )

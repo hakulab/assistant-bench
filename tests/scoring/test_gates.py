@@ -68,7 +68,9 @@ class TestFailedGates:
 
         assert failed_gates(ZH, text, 'stop', '') == [Gate.LANGUAGE]
 
-    @pytest.mark.parametrize('tag', [None, 'p', 'div'], ids=['plain', 'paragraph', 'block'])
+    @pytest.mark.parametrize(
+        'tag', [None, 'p', 'div'], ids=['plain', 'paragraph', 'block']
+    )
     def test_rejects_another_language_in_visible_html(self, tag: str | None) -> None:
         settings = EN.model_copy(update={'gates': Gates(min_chars=80)})
         prose = '构建已经通过，部署前还需要检查服务状态和配置文件。' * 4
@@ -82,7 +84,9 @@ class TestFailedGates:
         text = '這個改動已經構建過了，但還沒有提交。'
 
         assert failed_gates(ZH, text, 'stop', '') == [Gate.SCRIPT]
-        assert failed_gates(ZH, text, 'stop', '這個改動已經構建過了，但還沒有提交') == []
+        assert (
+            failed_gates(ZH, text, 'stop', '這個改動已經構建過了，但還沒有提交') == []
+        )
 
     def test_checks_only_the_gates_the_family_sets(self) -> None:
         text = 'The sign read 這個 in Traditional script. ' * 10
@@ -197,7 +201,8 @@ class TestDetectLanguage:
             ('<!-- English words inside a markup comment --><p>构建通过</p>', 'zh'),
             ('<p>&lt;widget&gt; 构建通过</p>', 'zh'),
             (
-                '构建通过 &lt;script&gt;English visible words in escaped markup&lt;/script&gt;',
+                '构建通过 &lt;script&gt;English visible words in escaped markup'
+                '&lt;/script&gt;',
                 'en',
             ),
             (
@@ -398,7 +403,9 @@ class TestDetectLanguage:
         ('fence', 'nested'), [('````', '```'), ('```', '```')], ids=['valid', 'broken']
     )
     def test_reads_a_markdown_fence_as_markdown(self, fence: str, nested: str) -> None:
-        commands = 'pnpm run lint --fix --cache --max-warnings 0 src tests scripts\n' * 4
+        commands = (
+            'pnpm run lint --fix --cache --max-warnings 0 src tests scripts\n' * 4
+        )
         text = (
             f'{fence}markdown\n'
             '## 本地开发\n\n'

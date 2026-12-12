@@ -117,7 +117,9 @@ def admitted(
     *,
     terminal: bool = True,
 ) -> None:
-    request = RequestAdmission(id=identifier, attempt_id=start.id, created_at=start.started_at)
+    request = RequestAdmission(
+        id=identifier, attempt_id=start.id, created_at=start.started_at
+    )
     assert state.admit_request(request)
     if terminal:
         state.record_receipt(
@@ -142,7 +144,9 @@ class TestReadLedger:
     ) -> None:
         historical = entry(
             job='old-job',
-            priced_as=LARGE.model_copy(update={'price': Price(input=7, output=30, cache_read=1)}),
+            priced_as=LARGE.model_copy(
+                update={'price': Price(input=7, output=30, cache_read=1)}
+            ),
         )
         raw = historical.model_dump_json(indent=2)
         insert_attempt_entry(private_store, 'f', historical, raw_json=raw)
@@ -192,7 +196,9 @@ class TestReadLedger:
         admitted(private_state, start, 'unknown', None)
         admitted(private_state, start, 'unfinished', None, terminal=False)
         assert private_state.admit_request(
-            RequestAdmission(id='before-dispatch', attempt_id=start.id, created_at=start.started_at)
+            RequestAdmission(
+                id='before-dispatch', attempt_id=start.id, created_at=start.started_at
+            )
         )
         private_state.record_receipt(
             'before-dispatch',
@@ -222,7 +228,9 @@ class TestReadLedger:
         second = AttemptStart(
             id='attempt-second',
             claim_id=owner.id,
-            started_at=(START + timedelta(seconds=2)).isoformat().replace('+00:00', 'Z'),
+            started_at=(START + timedelta(seconds=2))
+            .isoformat()
+            .replace('+00:00', 'Z'),
         )
         assert private_state.begin_attempt(second)
         later_usage = MeasuredUsage(20, 0, 0, 10, None)
@@ -278,7 +286,9 @@ class TestSummarize:
     @pytest.mark.parametrize(
         ('system', 'responses', 'expected'),
         [
-            pytest.param(LARGE, (USAGE,), (True, 0, 3.0, NOTHING_IMPUTED, 0.0), id='known'),
+            pytest.param(
+                LARGE, (USAGE,), (True, 0, 3.0, NOTHING_IMPUTED, 0.0), id='known'
+            ),
             pytest.param(
                 LARGE,
                 (USAGE, None),
@@ -297,7 +307,9 @@ class TestSummarize:
                 (True, 1, 3.0, {'own': Share(1, 3.0)}, 0.0),
                 id='undeclared-cache-write-price',
             ),
-            pytest.param(LARGE, (None, None), (True, 2, 0.0, NOTHING_IMPUTED, 0.7), id='ceiling'),
+            pytest.param(
+                LARGE, (None, None), (True, 2, 0.0, NOTHING_IMPUTED, 0.7), id='ceiling'
+            ),
             pytest.param(
                 make_system(
                     price=Price(input=2, output=10, cache_read=4, cache_write=2.5),
@@ -438,8 +450,12 @@ class TestProject:
     @pytest.mark.parametrize(
         ('price', 'expected'),
         [
-            pytest.param(Price(input=1.0, output=100.0, cache_read=0.1), 20.0, id='output-heavy'),
-            pytest.param(Price(input=10.0, output=1.0, cache_read=0.1), 20.0, id='input-heavy'),
+            pytest.param(
+                Price(input=1.0, output=100.0, cache_read=0.1), 20.0, id='output-heavy'
+            ),
+            pytest.param(
+                Price(input=10.0, output=1.0, cache_read=0.1), 20.0, id='input-heavy'
+            ),
             pytest.param(None, None, id='unpriced'),
         ],
     )
@@ -452,7 +468,9 @@ class TestProject:
                     system='reader',
                     responses=(MeasuredUsage(2_000_000, 0, 0, 0, None),),
                 ),
-                entry(system='writer', responses=(MeasuredUsage(0, 0, 0, 200_000, None),)),
+                entry(
+                    system='writer', responses=(MeasuredUsage(0, 0, 0, 200_000, None),)
+                ),
             ]
         )
         target = make_system(name='new', price=price)

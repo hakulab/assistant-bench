@@ -14,9 +14,9 @@ from assistant_bench.harnesses.usage import Attempt, MeasuredUsage
 from assistant_bench.state import State
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Ledger
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 class Entry(Attempt):
@@ -47,7 +47,9 @@ class Accounting(BaseModel):
             system=system.name,
             price=price,
             ceiling_usd=(
-                price.full_context_ceiling(system.context_window, system.max_output_tokens)
+                price.full_context_ceiling(
+                    system.context_window, system.max_output_tokens
+                )
                 if price is not None
                 else None
             ),
@@ -79,7 +81,9 @@ def read_ledger(scope: str, state: State) -> list[AccountedAttempt]:
             continue
         attempt_id = cast(str, row['attempt_id'])
         if attempt_id not in pending:
-            accounting = Accounting.model_validate_json(cast(str, row['accounting_json']))
+            accounting = Accounting.model_validate_json(
+                cast(str, row['accounting_json'])
+            )
             pending[attempt_id] = PendingAttempt(
                 job=cast(str, row['job']),
                 trial=cast(str, row['trial']),
@@ -93,9 +97,9 @@ def read_ledger(scope: str, state: State) -> list[AccountedAttempt]:
     return entries + list(pending.values())
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Summary
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -288,7 +292,9 @@ def _spend(
         name,
         priced=any(attempt.price is not None for attempt in attempts),
         trials=len({(attempt.job, attempt.trial) for attempt in attempts}),
-        answered=len({(attempt.job, attempt.trial) for attempt in attempts if attempt.responses}),
+        answered=len(
+            {(attempt.job, attempt.trial) for attempt in attempts if attempt.responses}
+        ),
         responses=sum(len(attempt.responses) for attempt in attempts),
         measured=len(measured),
         tokens=Tokens.total(measured),
@@ -298,7 +304,9 @@ def _spend(
     )
 
 
-def _imputed(own: Tokens | None, others: list[Tokens], price: Price) -> tuple[Basis, float] | None:
+def _imputed(
+    own: Tokens | None, others: list[Tokens], price: Price
+) -> tuple[Basis, float] | None:
     """Return the basis and cost of each response without a known cost, if any."""
     if own is not None:
         return 'own', own.estimate(price)
@@ -307,9 +315,9 @@ def _imputed(own: Tokens | None, others: list[Tokens], price: Price) -> tuple[Ba
     return None
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Projection
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -336,7 +344,9 @@ class Projection:
         return self.pending * self.per_trial_usd
 
 
-def project(pending: Counter[str], spend: list[Spend], systems: list[System]) -> list[Projection]:
+def project(
+    pending: Counter[str], spend: list[Spend], systems: list[System]
+) -> list[Projection]:
     """Estimate each system's pending trials from the family's ledger.
 
     A system with valid usage of its own uses its mean tokens per answered trial,
@@ -386,9 +396,9 @@ def _rank(price: Price | None) -> Callable[[Tokens], float]:
     return rank
 
 
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Budget
-# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 
 
 def total_usd(spend: list[Spend], projections: list[Projection]) -> float:

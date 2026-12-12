@@ -24,7 +24,10 @@ class InstalledDocker(DockerEnvironment):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         initialize = cast(Callable[..., None], super().__init__)
         initialize(*args, **kwargs)
-        if self._enable_egress_control and HOST_OVERLAY in self.extra_docker_compose_paths:
+        if (
+            self._enable_egress_control
+            and HOST_OVERLAY in self.extra_docker_compose_paths
+        ):
             index = self.extra_docker_compose_paths.index(HOST_OVERLAY)
             self.extra_docker_compose_paths[index] = CONTROLLED_HOST_OVERLAY
 

@@ -107,9 +107,9 @@ class TestFit:
         assert dropped.position == pytest.approx(0.0)
 
     def test_keeps_a_system_that_wins_every_vote_finite(self) -> None:
-        comparisons = [Comparison('large', 'small', 1.0, f'case-{i}') for i in range(20)] + [
-            Comparison('small', 'large', 0.0, f'case-{i}') for i in range(20)
-        ]
+        comparisons = [
+            Comparison('large', 'small', 1.0, f'case-{i}') for i in range(20)
+        ] + [Comparison('small', 'large', 0.0, f'case-{i}') for i in range(20)]
 
         result = fit(Matchups.build(comparisons))
 

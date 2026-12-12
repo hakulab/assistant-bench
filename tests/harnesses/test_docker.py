@@ -55,7 +55,9 @@ class TestInstalledDocker:
         def supported(cls: type[DockerEnvironment]) -> bool:
             return True
 
-        monkeypatch.setattr(installed, '_egress_control_kernel_support', classmethod(supported))
+        monkeypatch.setattr(
+            installed, '_egress_control_kernel_support', classmethod(supported)
+        )
         existing = tmp_path / 'task.yaml'
         existing.write_text('services: {}\n')
         policy = NetworkPolicy(network_mode=mode)
@@ -71,7 +73,9 @@ class TestInstalledDocker:
 
         overlays = environment.extra_docker_compose_paths
         overlay_name = (
-            'docker-controlled.json' if mode == NetworkMode.NO_NETWORK else 'docker-public.json'
+            'docker-controlled.json'
+            if mode == NetworkMode.NO_NETWORK
+            else 'docker-public.json'
         )
 
         assert overlays == [
@@ -80,7 +84,9 @@ class TestInstalledDocker:
             existing.resolve(),
         ]
         assert json.loads(overlays[1].read_text()) == {
-            'services': {owner: {'extra_hosts': {'host.docker.internal': 'host-gateway'}}}
+            'services': {
+                owner: {'extra_hosts': {'host.docker.internal': 'host-gateway'}}
+            }
         }
         assert environment.network_policy == policy
 
