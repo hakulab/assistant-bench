@@ -49,21 +49,21 @@ def _entries(root: Path) -> dict[str, Entry]:
         return {}
 
     entries: dict[str, Entry] = {}
-    for path in root.rglob('*'):
-        relative = path.relative_to(root)
-        if LEFT_OUT.intersection(relative.parts):
-            continue
-        if path.is_symlink():
-            entries[relative.as_posix()] = (
-                SYMLINK_MODE,
-                os.fsencode(os.readlink(path)),
-            )
-        elif path.is_file():
-            executable = path.stat().st_mode & stat.S_IXUSR
-            entries[relative.as_posix()] = (
-                EXECUTABLE_MODE if executable else FILE_MODE,
-                path.read_bytes(),
-            )
+    for directory, subdirs, filenames in root.walk():
+        subdirs[:] = [name for name in subdirs if name not in LEFT_OUT]
+        for name in filenames:
+            if name in LEFT_OUT:
+                continue
+            path = directory / name
+            relative = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                entries[relative] = (SYMLINK_MODE, os.fsencode(os.readlink(path)))
+            elif path.is_file():
+                executable = path.stat().st_mode & stat.S_IXUSR
+                entries[relative] = (
+                    EXECUTABLE_MODE if executable else FILE_MODE,
+                    path.read_bytes(),
+                )
 
     return entries
 

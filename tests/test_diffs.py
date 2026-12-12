@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -169,6 +171,24 @@ class TestWorkspaceDiff:
         diff = workspace_diff(tmp_path / 'base', tmp_path / 'workspace')
 
         assert diff == expected
+
+    def test_prunes_excluded_directories_and_omits_excluded_files(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        workspace = tmp_path / 'workspace'
+        write_tree(
+            workspace, {'pkg/.git/HEAD': b'ref: main\n', '.git': b'gitdir: other\n'}
+        )
+        scandir = Mock(wraps=os.scandir)
+        monkeypatch.setattr(os, 'scandir', scandir)
+
+        diff = workspace_diff(tmp_path / 'base', workspace)
+
+        assert diff == ''
+        assert {Path(call.args[0]) for call in scandir.call_args_list} == {
+            workspace,
+            workspace / 'pkg',
+        }
 
     @pytest.mark.parametrize(
         ('path', 'old', 'new'),
