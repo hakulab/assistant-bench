@@ -525,12 +525,6 @@ def _capture_snapshot(family: Family, revision: str) -> str:
     taken_at = datetime.now(UTC)
     with connect('private') as database, connect('production') as production:
         snapshot = settlement.capture(family, database, production, taken_at, revision)
-        if snapshot is None:
-            raise InputError(
-                f'Family `{family.name}` has no active voting publication '
-                'or eligible voting history. '
-                'Prepare and publish a production or private voting round first.'
-            )
         identity = votes.save_snapshot(database, snapshot)
     typer.echo(f'Votes sealed as snapshot `{identity}`.')
     return identity

@@ -166,7 +166,7 @@ export interface BoardLink {
   current: boolean;
 }
 
-/** Links the current board and its closed rounds, marking the page on screen. */
+/** Links the family's closed rounds, marking the page on screen. */
 export function roundLinks(family: Family, named?: string): BoardLink[] {
   return family.rounds.toReversed().map(({ round }, index) => {
     const latest = index === 0;

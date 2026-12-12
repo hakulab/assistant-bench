@@ -29,7 +29,7 @@ Set each project's job timeout to several times its measured successful duration
 
 ### Production
 
-After CI Result passes on `main`, Deploy Voting applies the production voting D1 migrations and deploys the Worker with the static site built from committed reports. The deployment uses the `production` environment's Cloudflare credential for the Worker and its voting database. [Closing a round](../guide/running.md#closing-a-round) describes how to publish a report.
+When CI Result passes on the current `main` head, Deploy Voting applies voting D1 migrations and deploys the Worker with Web Check's static site artifact. The job authenticates to Cloudflare for the Worker and its voting database using the `production` environment's credential. [Closing a round](../guide/running.md#closing-a-round) describes how to publish a report.
 
 ### GitHub previews
 

@@ -116,11 +116,12 @@ test('uses the latest closed report across the site and retains earlier rounds',
   const board = 'writing/zh';
   const earlierRound = `${board}/rounds/2026-10-07`;
   const latestRound = `${board}/rounds/2026-10-21`;
-  const [home, current, archived, system, newSystem, retired] = await Promise.all(
+  const [home, current, archived, latest, system, newSystem, retired] = await Promise.all(
     [
       '',
       board,
       earlierRound,
+      latestRound,
       `${board}/acme-large`,
       `${board}/acme-edge`,
       `${board}/acme-tiny`,
@@ -136,6 +137,9 @@ test('uses the latest closed report across the site and retains earlier rounds',
     'Acme Renamed',
   );
   expect(archived.querySelector('main time')?.getAttribute('datetime')).toBe(archivedAt);
+  expect(archived.querySelector('main')?.textContent).toContain('This is an earlier round.');
+  expect(latest.querySelector('main time')?.getAttribute('datetime')).toBe(latestAt);
+  expect(latest.querySelector('main')?.textContent).not.toContain('This is an earlier round.');
   expect(
     archived.querySelector(`nav[aria-label="Rounds"] a[href="/${board}/"]`)?.textContent?.trim(),
   ).toBe('2026-10-21 (latest)');

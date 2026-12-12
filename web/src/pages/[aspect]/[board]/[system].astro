@@ -52,21 +52,23 @@ interface Props {
 const { family, system, boards } = Astro.props;
 const { rounds } = family;
 const { usage } = boardLabels(family.config);
-const appearances = rounds.flatMap(({ round, systems, results: canonical }) => {
+const matches = rounds.flatMap(({ round, systems, results: canonical }) => {
   const results = displayVoteScores(canonical);
   const standing = results.standings.find((item) => item.system === system);
-  const { reference, method } = results;
-  return standing ? [{ round, systems, reference, method, standing }] : [];
+  return standing ? [{ round, systems, results, standing }] : [];
 });
-const latest = rounds.findLast((report) =>
-  report.results.standings.some((item) => item.system === system),
-);
-const results = latest === undefined ? undefined : displayVoteScores(latest.results);
-const standing = results?.standings.find((item) => item.system === system);
-if (latest === undefined || results === undefined || standing === undefined) {
+const latest = matches.at(-1);
+if (latest === undefined) {
   throw new Error(`${system} has no standing on ${family.config.display_name}`);
 }
-const { round, systems } = latest;
+const { round, systems, results, standing } = latest;
+const appearances = matches.map(({ round, systems, results: { reference, method }, standing }) => ({
+  round,
+  systems,
+  reference,
+  method,
+  standing,
+}));
 const names = reportNames(systems);
 const name = (item: string) => systemName(names, item);
 const standings = results.standings;
@@ -185,10 +187,8 @@ const latencyRows = distributionRows((item) => item.latency_sec);
       </Section>
     )}
 
-    {appearances.length > 0 && (
-      <Section title="Rounds">
-        <RoundsTable client:visible appearances={appearances} />
-      </Section>
-    )}
+    <Section title="Rounds">
+      <RoundsTable client:visible appearances={appearances} />
+    </Section>
   </div>
 </Base>
