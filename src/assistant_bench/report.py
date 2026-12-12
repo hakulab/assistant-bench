@@ -382,10 +382,6 @@ class CheckersResults(_Model):
 # ── Reports ──
 
 
-class PublishedFingerprintError(FingerprintMismatchError):
-    """A conflict with a system fingerprint frozen in a dated report."""
-
-
 type Results = Annotated[
     VotesResults | TestsResults | CheckersResults, Field(discriminator='scorer')
 ]
@@ -724,7 +720,7 @@ def _report(
         known_digest, known_spec = frozen.get(system, (None, None))
         if known_digest is not None and digest is not None and known_digest != digest:
             detail = spec_diff_detail(known_spec, spec)
-            raise PublishedFingerprintError(
+            raise FingerprintMismatchError(
                 f'System `{system}` changed its published fingerprint{detail}.'
             )
 
@@ -756,7 +752,7 @@ def reported_fingerprints(
 
     Raises
     ------
-    PublishedFingerprintError
+    FingerprintMismatchError
         Two closed reports froze different fingerprints under one system.
     """
     return {
@@ -779,7 +775,7 @@ def _reported_identities(
                 frozen.setdefault(system, (None, None))
             elif known is not None and known[0] is not None and known[0] != digest:
                 detail = spec_diff_detail(known[1], metadata.spec)
-                raise PublishedFingerprintError(
+                raise FingerprintMismatchError(
                     f'System `{system}` reuses an identifier across '
                     f'fingerprints{detail}.'
                 )
