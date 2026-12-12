@@ -417,6 +417,7 @@ class TestLoadSystems:
             'gpt-6-luna-high': 'GPT-6 Luna · High',
             'gpt-6.1-terra-high': 'GPT-6.1 Terra · High',
             'gpt-6.2-astra-high': 'GPT-6.2 Astra · High',
+            'gpt-6.3-astra-high': 'GPT-6.3 Astra · High',
             'gpt-6.2-sol-high': 'GPT-6.2 Sol · High',
             'gemini-4-neon-high': 'Gemini 4 Neon · High',
             'gemini-4-hydrogen-high': 'Gemini 4 Hydrogen · High',
@@ -430,6 +431,7 @@ class TestLoadSystems:
             'gpt-6-luna-high',
             'gpt-6.1-terra-high',
             'gpt-6.2-astra-high',
+            'gpt-6.3-astra-high',
             'gpt-6.2-sol-high',
         }
         native = systems['opus-5.5-high']

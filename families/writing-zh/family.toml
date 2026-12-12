@@ -10,6 +10,7 @@ systems = [
   "gpt-6-luna-high",
   "gpt-6.1-terra-high",
   "gpt-6.2-astra-high",
+  "gpt-6.3-astra-high",
   "gpt-6.2-sol-high",
   "gemini-4-neon-high",
   "gemini-4-hydrogen-high",
