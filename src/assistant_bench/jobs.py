@@ -27,7 +27,7 @@ from harbor.job_diff import (
 from harbor.job_plan import JobPlan
 from harbor.models.environment_type import EnvironmentType
 from harbor.models.job.config import JobConfig, RetryConfig, SourceJobConfig
-from harbor.models.job.lock import ExtraDockerComposeLock
+from harbor.models.job.lock import ExtraDockerComposeLock, TrialLock
 from harbor.models.trial import config as trial_config
 from harbor.models.trial.result import TrialResult
 
@@ -316,8 +316,10 @@ def materialize_sources(
     *,
     private_root: Path,
     generation: ArtifactGeneration,
+    systems: Iterable[System] = (),
 ) -> list[tuple[SourceJobConfig, Path]]:
-    """Restore registered trials and prepare separate portable Harbor views."""
+    """Restore verified trials and prepare portable Harbor views for `systems`."""
+    agents = {system.name: _agent_config(system) for system in systems}
     tasks = {
         f'{family.name}/{case.id}': (
             root / 'tasks' / family.name / case.id
@@ -381,6 +383,8 @@ def materialize_sources(
         )
         view_dir = Path(tempfile.mkdtemp(prefix='view-', dir=directory)) / run.job
         shutil.copytree(archive.job, view_dir, symlinks=True)
+        if agents:
+            _align_source_route(view_dir / manifest.trial_name / 'lock.json', agents)
         views[result.id] = _SourceView(job, result, config, view_dir)
         jobs.setdefault(result.config.trials_dir, []).append(view_dir)
 
@@ -391,6 +395,25 @@ def materialize_sources(
     for view in views.values():
         _relocate_source(view, tasks[view.result.task_name], paths, jobs)
     return [job_source(view.directory) for view in views.values()]
+
+
+def _align_source_route(
+    path: Path, agents: Mapping[str, trial_config.AgentConfig]
+) -> None:
+    lock = TrialLock.model_validate_json(path.read_bytes())
+    system = lock.agent.kwargs.get('system')
+    if not isinstance(system, str) or (agent := agents.get(system)) is None:
+        return
+
+    aligned = lock.agent.model_copy(
+        update={
+            'model_name': agent.model_name,
+            'concurrency_group': agent.concurrency_group,
+        }
+    )
+    if aligned == agent and aligned != lock.agent:
+        lock.agent = aligned
+        path.write_text(lock.model_dump_json(indent=2))
 
 
 def _relocate_source(

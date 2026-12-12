@@ -1429,6 +1429,53 @@ class TestRun:
             HOST_OVERLAY.name
         ]
 
+    @pytest.mark.parametrize(
+        ('change', 'expected'),
+        [
+            ('route', DiffAction.REUSE),
+            ('tests', DiffAction.REGRADE),
+            ('generation', DiffAction.RERUN),
+        ],
+    )
+    def test_plans_a_task_after_its_route_changes(
+        self,
+        families_dir: Path,
+        resolved: dict[str, System],
+        submitted: list[JobConfig],
+        cloud: RunContext,
+        private_store: SQLiteDatabase,
+        change: str,
+        expected: DiffAction,
+    ) -> None:
+        system = make_system(route='acme/old', vendor='openai')
+        write_task_family(
+            families_dir, 'echo', systems=(system.name,), author_vendor='openai'
+        )
+        resolved[system.name] = system
+        first = invoke('run', 'f')
+        assert first.exit_code == 0, first.output
+        archive_job(cloud, submitted.pop(), private_store)
+        if change == 'tests':
+            task = families_dir / 'f' / 'tasks' / 'echo'
+            verifier = task / 'tests' / 'test.sh'
+            verifier.write_text(verifier.read_text() + '# A tests-only edit.\n')
+            break_setting(task, ('task', 'version'), '1.1.0')
+        resolved[system.name] = system.model_copy(
+            update={
+                'route': 'acme/new',
+                'max_output_tokens': system.max_output_tokens + 128
+                if change == 'generation'
+                else system.max_output_tokens,
+            }
+        )
+
+        rerun = invoke('run', 'f')
+        assert rerun.exit_code == 0, rerun.output
+
+        (job,) = submitted
+        assert job.agents[0].model_name == 'acme/new'
+        assert planned_actions(job) == {system.name: {expected}}
+
     @pytest.mark.parametrize('minor_bump', [False, True], ids=['same-version', 'minor'])
     def test_reruns_a_task_system_under_the_same_name_after_a_harbor_upgrade(
         self,

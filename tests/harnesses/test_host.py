@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from harbor.models.job.lock import TrialLock
 from harbor.models.task import config as task_config
 from harbor.models.trial.paths import TrialPaths
 from harbor.models.trial.result import TrialResult
@@ -14,6 +15,7 @@ from openai import AsyncOpenAI
 
 import assistant_bench.collection as collection
 from assistant_bench import execution, jobs
+from assistant_bench.artifacts import ArtifactRef
 from assistant_bench.families import load_cases, load_family
 from assistant_bench.harnesses.endpoint import HEADERS_VAR
 from assistant_bench.harnesses.host import HostEnvironment
@@ -115,7 +117,7 @@ class TestHostEnvironment:
         }
 
     @pytest.mark.parametrize('api', ['openai-chat-completions', 'openai-responses'])
-    def test_runs_generate_on_each_case_once_across_reruns(
+    def test_runs_generate_on_each_case_once_across_a_route_change(
         self,
         endpoint: StubEndpoint,
         monkeypatch: pytest.MonkeyPatch,
@@ -155,9 +157,12 @@ class TestHostEnvironment:
             expected_source_revision=run_context.source_revision(family),
         )
         review_publications(run_context)
+        assert len(endpoint.requests) == len(cases)
+        routed = system.model_copy(update={'route': 'acme/new'})
+        run_context.refresh_sources(family, systems=[routed])
         rerun = jobs.job(
             family,
-            [system],
+            [routed],
             render_tasks(family, cases, root=run_context.root),
             root=run_context.root,
             sources=run_context.sources(family),
@@ -165,7 +170,7 @@ class TestHostEnvironment:
         execution.execute(
             run_context,
             rerun,
-            {system.name: Accounting.of(system)},
+            {routed.name: Accounting.of(routed)},
             scope=family.name,
             run_id='second-run',
             expected_source_revision=run_context.source_revision(family),
@@ -177,7 +182,7 @@ class TestHostEnvironment:
         ]
         assert logs
         assert not any('starts no container' in log for log in logs)
-        outputs = collection.collect(family, [system], run_context).outputs
+        outputs = collection.collect(family, [routed], run_context).outputs
         assert [
             (output.case, output.error, output.text, output.output_tokens)
             for output in outputs
@@ -193,6 +198,20 @@ class TestHostEnvironment:
             for request in endpoint.requests
         ]
         assert sorted(prompts) == sorted(case.instruction for case in cases)
+
+        artifact = run_context.state.artifact_generation(family.name).artifacts[0]
+        original = run_context.artifacts.materialize(
+            ArtifactRef(
+                commit_sha=artifact.commit_sha,
+                path=artifact.path,
+                manifest_digest=artifact.manifest_digest,
+            ),
+            run_context.root / 'original',
+        )
+        lock = TrialLock.model_validate_json(
+            (original.job / original.manifest.trial_name / 'lock.json').read_text()
+        )
+        assert lock.agent.model_name == system.route
 
     @pytest.mark.parametrize(
         'operation',
