@@ -1,7 +1,6 @@
 """A trial-scoped inference proxy that keeps endpoint credentials on the host."""
 
 import hmac
-import re
 import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
@@ -27,7 +26,6 @@ from assistant_bench.harnesses.usage import MessagesUsage, usage_details
 
 _REQUEST = TypeAdapter(dict[str, Any])
 _CHOICES = TypeAdapter(list[dict[str, Any]])
-_EOL = re.compile(rb'[\r\n]')
 _UTF8_BOM = b'\xef\xbb\xbf'
 
 
@@ -195,40 +193,33 @@ async def _forward_body(
 async def _sse_frames(
     chunks: AsyncIterator[bytes],
 ) -> AsyncIterator[tuple[bytes, bool]]:
-    buffer = bytearray()
     frame = bytearray()
+    line_has_data = False
+    pending_cr = False
+
     async for chunk in chunks:
-        buffer.extend(chunk)
-        for completed in _drain_frames(buffer, frame, eof=False):
-            yield completed, True
-    for completed in _drain_frames(buffer, frame, eof=True):
-        yield completed, True
-    if frame or buffer:
-        frame.extend(buffer)
+        if not chunk:
+            continue
+        if pending_cr:
+            chunk = b'\r' + chunk
+        pending_cr = chunk.endswith(b'\r')
+        if pending_cr:
+            chunk = chunk[:-1]
+
+        for line in chunk.splitlines(keepends=True):
+            frame.extend(line)
+            if line in (b'\r', b'\n', b'\r\n') and not line_has_data:
+                yield bytes(frame), True
+                frame.clear()
+            line_has_data = not line.endswith((b'\r', b'\n'))
+
+    if pending_cr:
+        frame.extend(b'\r')
+        if not line_has_data:
+            yield bytes(frame), True
+            return
+    if frame:
         yield bytes(frame), False
-
-
-def _drain_frames(buffer: bytearray, frame: bytearray, *, eof: bool) -> list[bytes]:
-    completed: list[bytes] = []
-    while match := _EOL.search(buffer):
-        pos = match.start()
-        if buffer[pos] == 0x0D:
-            if pos + 1 == len(buffer):
-                if not eof:
-                    break
-                end = pos + 1
-            elif buffer[pos + 1] == 0x0A:
-                end = pos + 2
-            else:
-                end = pos + 1
-        else:
-            end = pos + 1
-        frame.extend(buffer[:end])
-        del buffer[:end]
-        if pos == 0:
-            completed.append(bytes(frame))
-            frame.clear()
-    return completed
 
 
 def _sse_data(frame: bytes) -> str | None:
