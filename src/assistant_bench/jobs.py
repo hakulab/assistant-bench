@@ -84,7 +84,7 @@ def drifted_systems(
 ) -> list[tuple[str, str, str]]:
     """Return each selected system whose earlier trials recorded another fingerprint.
 
-    The systems are as `resolution.family_systems` returns them. An entry names
+    The systems are as `resolution.resolve_family_systems` returns them. An entry names
     the system, the fingerprint an earlier trial recorded, and the fingerprint
     the system resolves to now. A system can contribute one entry per recorded
     fingerprint, and the list is sorted by system name.
@@ -139,7 +139,7 @@ def job(
 ) -> JobConfig:
     """Build a job for the selected systems, defaulting to the whole roster.
 
-    The roster is as `resolution.family_systems` returns it and determines the
+    The roster is as `resolution.resolve_family_systems` returns it and determines the
     environment for both filtered and full jobs. Harbor reuses trials from
     earlier jobs with the same task version, agent config, and environment. A
     task's tests grade its trials whatever the scorer, while a rendered case has
@@ -253,7 +253,7 @@ def current_inputs(
 ) -> dict[str, tuple[AgentBehavior, EnvironmentInputs, bool]]:
     """Map each system in the family's roster to the inputs a current trial records.
 
-    The roster is as `resolution.family_systems` returns it. The inputs are the
+    The roster is as `resolution.resolve_family_systems` returns it. The inputs are the
     behavioral agent config and pool digest, the environment config, and
     whether the verifier is disabled.
     """

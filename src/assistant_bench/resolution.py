@@ -43,9 +43,7 @@ def resolve_family_systems(
         fails, or two conditions of the same canonical system resolve to the
         same fingerprint.
     """
-    listed = listed_systems(family, systems)
-    check_systems(family, listed)
-    resolved = family_systems(family, listed)
+    resolved = bind_systems(family, listed_systems(family, systems))
     bindings: dict[tuple[str, str], System] = {}
     for system in resolved:
         binding = (system.canonical_name, fingerprint(system))
@@ -115,8 +113,8 @@ def listed_systems(
     return listed
 
 
-def check_systems(family: Family, systems: list[System]) -> None:
-    """Check the family's harness, checker pairs, and each system's compatibility.
+def bind_systems(family: Family, systems: list[System]) -> list[System]:
+    """Check the family and checker pairs, then bind and validate its systems.
 
     Raises
     ------
@@ -147,7 +145,8 @@ def check_systems(family: Family, systems: list[System]) -> None:
             pass
         case _:
             assert_never(family.settings)
-    for system in family_systems(family, systems):
+    resolved = family_systems(family, systems)
+    for system in resolved:
         harness = HARNESSES.get(system.harness)
         if harness is None:
             raise InputError(
@@ -180,6 +179,7 @@ def check_systems(family: Family, systems: list[System]) -> None:
                 f'Family `{family.name}` lists {code([system.name])}, whose prompt the '
                 f'`{system.harness}` harness cannot send. Remove them from `systems`.'
             )
+    return resolved
 
 
 def check_harness(family: Family) -> None:

@@ -177,7 +177,7 @@ class TestHostEnvironment:
         ]
         assert logs
         assert not any('starts no container' in log for log in logs)
-        outputs = collection.collect(family, {system.name: system}, run_context).outputs
+        outputs = collection.collect(family, [system], run_context).outputs
         assert [
             (output.case, output.error, output.text, output.output_tokens)
             for output in outputs

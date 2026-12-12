@@ -176,7 +176,7 @@ class TestExecute:
             == run_context.state.source_revision(family.name)
             == 1
         )
-        first = collection.collect(family, {system.name: system}, run_context)
+        first = collection.collect(family, [system], run_context)
         ledger = read_ledger(family.name, run_context.state)
         assert first.outputs[0].text == 'Hello there.'
         assert isinstance(ledger[0], Entry)
@@ -197,7 +197,7 @@ class TestExecute:
             state=State(private_store),
             artifacts=run_context.artifacts,
         )
-        recovered = collection.collect(family, {system.name: system}, fresh)
+        recovered = collection.collect(family, [system], fresh)
         replay = planned(fresh, family, system).model_copy(
             update={'job_name': 'replay'}
         )

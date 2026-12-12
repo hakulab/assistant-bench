@@ -116,8 +116,7 @@ class TestListedSystems:
             .strip()
         )
 
-        members = resolution.listed_systems(family, systems)
-        resolution.check_systems(family, members)
+        members = resolution.resolve_family_systems(family, systems)
 
         assert {member.name for member in members} == set(systems) | {
             f'{name}-nixos' for name in systems
@@ -169,9 +168,10 @@ class TestListedSystems:
             update={'name': key, 'api': api, 'harness': harness, 'version': version}
         )
 
-        listed = resolution.listed_systems(family, systems)
-        resolution.check_systems(family, listed)
-        members = {s.name: s for s in resolution.family_systems(family, listed)}
+        members = {
+            system.name: system
+            for system in resolution.resolve_family_systems(family, systems)
+        }
 
         assert agent_kwargs(members[key]) == agent_kwargs(old)
         assert members[key].public_id(family.name) == f'coding-repo/{model}'
@@ -264,7 +264,7 @@ class TestListedSystems:
             resolution.listed_systems(family, {base.name: base})
 
 
-class TestCheckSystems:
+class TestBindSystems:
     @pytest.mark.parametrize(
         ('family', 'system'),
         [
@@ -277,7 +277,7 @@ class TestCheckSystems:
     ) -> None:
         family = family or voted_tasks(families_dir)
 
-        resolution.check_systems(family, [system])
+        resolution.bind_systems(family, [system])
 
     def test_pair_generation_and_scoring_identity(self, families_dir: Path) -> None:
         write_checkers_family(families_dir)
@@ -290,13 +290,13 @@ class TestCheckSystems:
                 'prompt': 'Follow rules.',
             }
         )
-        resolution.check_systems(family, [bare, instructed])
+        resolution.bind_systems(family, [bare, instructed])
 
         changed = instructed.model_copy(
             update={'context_window': instructed.context_window + 1}
         )
         with pytest.raises(InputError, match='differ only'):
-            resolution.check_systems(family, [bare, changed])
+            resolution.bind_systems(family, [bare, changed])
 
     @pytest.mark.parametrize(
         ('harness', 'system', 'message'),
@@ -375,7 +375,7 @@ class TestCheckSystems:
         family = with_settings(voted_tasks(families_dir), harness=harness)
 
         with pytest.raises(InputError) as error:
-            resolution.check_systems(family, [system])
+            resolution.bind_systems(family, [system])
 
         assert str(error.value) == message
 
@@ -383,7 +383,7 @@ class TestCheckSystems:
         system = make_system(harness='codex', version='1.2.3', api='openai-responses')
 
         with pytest.raises(InputError, match='requires a task environment'):
-            resolution.check_systems(VOTES, [system])
+            resolution.bind_systems(VOTES, [system])
 
 
 class TestFamilySystems:

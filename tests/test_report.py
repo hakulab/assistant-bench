@@ -26,6 +26,7 @@ from assistant_bench.families import (
     CheckRule,
     Choice,
     Defect,
+    Family,
     load_cases,
     load_family,
 )
@@ -46,6 +47,7 @@ from support import (
     REPORT_FIXTURE,
     START,
     make_output,
+    with_settings,
     write_checkers_family,
     write_task_family,
 )
@@ -979,6 +981,39 @@ class TestCloseTests:
             report.close_tests(
                 load_family('f'),
                 load_cases(load_family('f'), private_root=None),
+                outputs,
+                AT,
+                system_names={'large': 'Public large', 'small': 'Public small'},
+            )
+
+    @pytest.fixture
+    def configured_family(self, families_dir: Path) -> Family:
+        write_task_family(families_dir, 'a')
+        return with_settings(
+            load_family('f'), systems=['large', 'small'], harness='terminus-2'
+        )
+
+    def test_ignores_a_retired_system(self, configured_family: Family) -> None:
+        cases = load_cases(configured_family, private_root=None)
+        names = {'large': 'Large', 'small': 'Small', 'retired': 'Retired'}
+        outputs = [make_output(case='a', system=system, reward=1.0) for system in names]
+
+        closed = report.close_tests(
+            configured_family, cases, outputs, AT, system_names=names
+        )
+
+        assert set(closed.systems) == {'large', 'small'}
+
+    def test_refuses_a_round_with_a_wholly_missing_configured_system(
+        self, configured_family: Family
+    ) -> None:
+        cases = load_cases(configured_family, private_root=None)
+        outputs = [make_output(case='a', system='large', reward=1.0)]
+
+        with pytest.raises(InputError, match='`small` on `a`'):
+            report.close_tests(
+                configured_family,
+                cases,
                 outputs,
                 AT,
                 system_names={'large': 'Public large', 'small': 'Public small'},

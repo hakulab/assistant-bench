@@ -1468,7 +1468,8 @@ class TestRun:
         ]
         assert planned_actions(job) == {name: {DiffAction.RERUN}}
         family = load_family('f')
-        assert collection.collect(family, resolved, cloud).outputs == []
+        roster = resolution.resolve_family_systems(family, resolved)
+        assert collection.collect(family, roster, cloud).outputs == []
 
         current_job = archive_job(cloud, submitted.pop(), private_store)
         (agent,) = job.agents
@@ -1481,7 +1482,7 @@ class TestRun:
 
         assert result.exit_code == 0, result.output
         assert planned_actions(submitted[0]) == {name: {DiffAction.REUSE}}
-        (output,) = collection.collect(family, resolved, cloud).outputs
+        (output,) = collection.collect(family, roster, cloud).outputs
         assert (output.system, output.job) == (name, current_job.name)
         assert old_artifact in cloud.state.artifact_generation('f').artifacts
 
@@ -2653,7 +2654,7 @@ class TestCollect:
         )
 
         def collect(
-            family: Family, systems: dict[str, System], context: RunContext
+            family: Family, roster: list[System], context: RunContext
         ) -> Collection:
             return collected_outputs(family, [], context)
 
@@ -2699,7 +2700,7 @@ class TestCollect:
         ]
 
         def collect(
-            family: Family, systems: dict[str, System], context: RunContext
+            family: Family, roster: list[System], context: RunContext
         ) -> Collection:
             return collected_outputs(family, outputs, context)
 
@@ -2729,7 +2730,7 @@ class TestCollect:
         )
 
         def collect(
-            family: Family, systems: dict[str, System], context: RunContext
+            family: Family, roster: list[System], context: RunContext
         ) -> Collection:
             return collected_outputs(
                 family,
@@ -2819,7 +2820,7 @@ class TestCollect:
         ]
 
         def collect(
-            family: Family, systems: dict[str, System], context: RunContext
+            family: Family, roster: list[System], context: RunContext
         ) -> Collection:
             return collected_outputs(family, outputs, context)
 

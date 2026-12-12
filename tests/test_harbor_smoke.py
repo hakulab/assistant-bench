@@ -226,7 +226,7 @@ def test_terminus_runs_a_voted_task_family_once_and_regrades_a_tests_edit(
     )
 
     assert len(endpoint.requests) == requests > 0
-    (output,) = collection.collect(family, {system.name: system}, run_context).outputs
+    (output,) = collection.collect(family, systems, run_context).outputs
     assert output.model_dump(
         include={'case', 'system', 'error', 'reward', 'gate_failures', 'text'}
     ) == {
@@ -322,7 +322,7 @@ def test_terminus_runs_a_voted_task_family_once_and_regrades_a_tests_edit(
     review_publications(run_context)
 
     assert len(endpoint.requests) == requests
-    (regraded,) = collection.collect(family, {system.name: system}, run_context).outputs
+    (regraded,) = collection.collect(family, systems, run_context).outputs
     assert regraded == output
 
 
@@ -443,7 +443,7 @@ def test_installed_cli_preserves_native_trace_usage_and_task_diff(
 
     job_dir = jobs.job_path(config)
     review_publications(run_context)
-    (output,) = collection.collect(family, {system.name: system}, run_context).outputs
+    (output,) = collection.collect(family, selected, run_context).outputs
     if cancelled:
         assert output.error == 'AgentTimeoutError'
         assert endpoint.response_waiting.is_set()

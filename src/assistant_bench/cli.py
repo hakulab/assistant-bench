@@ -254,13 +254,12 @@ def run(
             condition=condition,
             root=context.public_root / 'families',
         )
-        _run_families(targets, models, systems, context)
+        _run_families(targets, models, context)
 
 
 def _run_families(
     targets: list[_RunTarget],
     models: Mapping[str, CatalogModel],
-    systems: dict[str, System],
     context: RunContext,
 ) -> None:
     pending = context.reconcile_publications(
@@ -339,7 +338,7 @@ def _run_families(
                 ):
                     context.refresh_sources(family)
                     _echo_conflicts(
-                        family, _collect(family, systems, models, context).outputs
+                        family, _collect(family, target.roster, models, context).outputs
                     )
             except Exception:
                 if failure is None:
@@ -475,8 +474,9 @@ def collect(families: FamilyArguments = None) -> None:
         models, systems = _catalog(context.public_root)
         for name in names:
             selected = load_family(name, root=context.public_root / 'families')
+            roster = resolution.resolve_family_systems(selected, systems)
             _echo_conflicts(
-                selected, _collect(selected, systems, models, context).outputs
+                selected, _collect(selected, roster, models, context).outputs
             )
 
 
@@ -555,7 +555,8 @@ def _close_tests(family: Family) -> report.Report:
             )
         family = load_family(family.name, root=context.public_root / 'families')
         models, systems = _catalog(context.public_root)
-        collected = _collect(family, systems, models, context)
+        roster = resolution.resolve_family_systems(family, systems)
+        collected = _collect(family, roster, models, context)
         sources = context.closing_sources(collected.generation)
         metadata = context.state.collection(collected.generation)
         names = collection_system_names(metadata)
@@ -944,15 +945,12 @@ def _moved_line(family: str, system: System, recorded: str, current: str) -> str
 
 def _collect(
     family: Family,
-    systems: dict[str, System],
+    roster: list[System],
     models: Mapping[str, CatalogModel],
     context: RunContext,
 ) -> collection.Collection:
-    resolved = resolution.resolve_family_systems(family, systems)
-    labels = {system.name: system_label(system, family.name) for system in resolved}
-    collected = collection.collect(
-        family, {system.name: system for system in resolved}, context
-    )
+    labels = {system.name: system_label(system, family.name) for system in roster}
+    collected = collection.collect(family, roster, context)
     outputs = collected.outputs
     errors = Counter(output.error for output in outputs if output.error)
     typer.echo(
@@ -989,7 +987,7 @@ def _collect(
         _author_rates(
             family,
             outputs,
-            resolved,
+            roster,
             models,
             private_root=context.private_root,
         )
