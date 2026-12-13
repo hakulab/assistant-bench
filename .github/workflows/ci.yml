@@ -15,32 +15,32 @@ concurrency:
 
 jobs:
   nix:
+    permissions:
+      contents: read
+      id-token: write
     uses: hakulab/devkit/.github/workflows/nix.yml@v7
     with:
       macos: ${{ github.event_name != 'pull_request' }}
-    secrets:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   python:
     permissions:
       contents: read
       id-token: write
     uses: hakulab/devkit/.github/workflows/python.yml@v7
-    secrets:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   node:
     permissions:
       contents: read
       id-token: write
     uses: hakulab/devkit/.github/workflows/node.yml@v7
-    secrets:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   bench:
     name: Bench Check
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - name: Checkout
@@ -82,6 +82,9 @@ jobs:
     name: Web Check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - name: Checkout
@@ -156,6 +159,9 @@ jobs:
     needs: result
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
     # Deploys queue in the order their checks finish, so cancelling one could stop a newer deploy.
     concurrency:
       group: production
