@@ -8,7 +8,6 @@ BFGS
 Bhatia
 binomtest
 blas
-Cachix
 cafile
 capfd
 capsys

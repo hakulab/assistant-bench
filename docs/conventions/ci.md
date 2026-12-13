@@ -21,7 +21,7 @@ The coding-task selector compares the current tree with the PR base or previous 
 
 `main` requires CI Result, `codecov/patch` (`src/`), and `codecov/patch/web` (`web/`). Each patch status requires 80% changed-line coverage in its scope. [Codecov](../../codecov.yml) waits for both uploads.
 
-Python and Node use `id-token: write` for OIDC uploads. Fork PRs upload without a token. Shared workflows accept `CACHIX_AUTH_TOKEN` for caching.
+Jobs that set up Nix or upload coverage use `id-token: write` for OIDC authentication. Fork PRs upload without a token.
 
 List every check and Deploy Preview in CI Result's `needs`. The result action queries the Actions API to catch matrix jobs cancelled before they start. Fork and Dependabot PRs skip previews because they lack deploy secrets.
 
