@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   nix:
-    uses: hakulab/devkit/.github/workflows/nix.yml@v6
+    uses: hakulab/devkit/.github/workflows/nix.yml@v7
     with:
       macos: ${{ github.event_name != 'pull_request' }}
     secrets:
@@ -25,7 +25,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: hakulab/devkit/.github/workflows/python.yml@v6
+    uses: hakulab/devkit/.github/workflows/python.yml@v7
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
@@ -33,7 +33,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: hakulab/devkit/.github/workflows/node.yml@v6
+    uses: hakulab/devkit/.github/workflows/node.yml@v7
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v6
+        uses: hakulab/devkit/.github/actions/setup-nix@v7
 
       - name: Check editor types
         run: nix develop -c uv run --locked basedpyright
@@ -90,7 +90,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v6
+        uses: hakulab/devkit/.github/actions/setup-nix@v7
 
       - name: Install dependencies
         run: nix develop -c pnpm install --frozen-lockfile
@@ -122,7 +122,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: hakulab/devkit/.github/workflows/workers-preview.yml@v6
+    uses: hakulab/devkit/.github/workflows/workers-preview.yml@v7
     with:
       directory: web
       artifact-name: site-dist
@@ -147,7 +147,7 @@ jobs:
 
     steps:
       - name: Check results
-        uses: hakulab/devkit/.github/actions/ci-result@v6
+        uses: hakulab/devkit/.github/actions/ci-result@v7
 
   deploy:
     name: Deploy Voting
@@ -172,7 +172,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v6
+        uses: hakulab/devkit/.github/actions/setup-nix@v7
 
       - name: Download site artifact
         uses: actions/download-artifact@v8
@@ -181,7 +181,7 @@ jobs:
           path: web/dist/
 
       - name: Deploy to Cloudflare Workers
-        uses: hakulab/devkit/.github/actions/workers@v6
+        uses: hakulab/devkit/.github/actions/workers@v7
         with:
           directory: web
           install: 'true'
