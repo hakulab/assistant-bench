@@ -5,7 +5,6 @@ import unicodedata
 from collections.abc import Sequence, Set as AbstractSet
 
 from markdown_it import MarkdownIt
-from markdown_it.rules_core.normalize import NEWLINES_RE
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 from markdown_it.tree import SyntaxTreeNode
@@ -17,6 +16,7 @@ from assistant_bench.scoring.gates import MARKDOWN_FENCES, PROSE_FENCES, is_pros
 
 REVISION = 'format-3'
 _MARKDOWN = MarkdownIt('commonmark', {'html': False})
+_LINE_ENDING = re.compile(r'\r\n?|\n')
 _TREE_COMMENT = re.compile(r'\S([ \t]+)(#.*)$')
 
 
@@ -166,7 +166,7 @@ def _han_punctuation(span: str) -> bool:
 
 
 def _list_spacing(source: str, tokens: Sequence[Token]) -> bool:
-    lines = NEWLINES_RE.split(source)
+    lines = _LINE_ENDING.split(source)
     tree = SyntaxTreeNode([token for token in tokens if token.type != 'inline'])
     for listing in tree.walk(include_self=False):
         if listing.type not in {'bullet_list', 'ordered_list'}:
