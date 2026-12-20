@@ -10,7 +10,7 @@ Host and authored task code share strict typing in `pyproject.toml`. Missing lib
 
 ## Pre-Commit Hooks
 
-`flake.nix` enables devkit's [pre-commit hooks](https://github.com/hakulab/devkit/blob/v8/docs/hooks.md). [AGENTS.md](../../AGENTS.md#verification) lists other checks. Leave deliberately broken regression patches unformatted and untyped so the verifier tests their failure. Other authored task code follows host formatting and spelling.
+`flake.nix` enables devkit's [pre-commit hooks](https://github.com/hakulab/devkit/blob/v9/docs/hooks.md). [AGENTS.md](../../AGENTS.md#verification) lists other checks. Leave deliberately broken regression patches unformatted and untyped so the verifier tests their failure. Other authored task code follows host formatting and spelling.
 
 ## Where Settings Live
 
