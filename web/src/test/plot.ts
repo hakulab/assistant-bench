@@ -10,8 +10,9 @@ export function stubPlotFrame(width = 600) {
     class {
       constructor(private readonly callback: ResizeObserverCallback) {}
       observe() {
-        this.callback([{ contentRect: { width } } as ResizeObserverEntry], this as never);
+        this.callback([{ contentRect: { width } } as ResizeObserverEntry], this);
       }
+      unobserve = vi.fn();
       disconnect = vi.fn();
     },
   );
