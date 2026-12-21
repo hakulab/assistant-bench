@@ -12,7 +12,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
     devkit = {
-      url = "github:hakulab/devkit/v9";
+      url = "github:hakulab/devkit/v11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -39,7 +39,6 @@
           src = ./.;
           hooks = {
             lychee.enable = true;
-            markdownlint-cli2.settings.configPath = ".markdownlint-cli2.jsonc";
             mypy.enable = true;
             ruff.enable = true;
             ruff-format.enable = true;
