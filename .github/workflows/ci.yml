@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: hakulab/devkit/.github/workflows/nix.yml@v11
+    uses: hakulab/devkit/.github/workflows/nix.yml@v12
     with:
       macos: non-pr
 
@@ -26,13 +26,13 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: hakulab/devkit/.github/workflows/python.yml@v11
+    uses: hakulab/devkit/.github/workflows/python.yml@v12
 
   node:
     permissions:
       contents: read
       id-token: write
-    uses: hakulab/devkit/.github/workflows/node.yml@v11
+    uses: hakulab/devkit/.github/workflows/node.yml@v12
 
   bench:
     name: Bench Check
@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v11
+        uses: hakulab/devkit/.github/actions/setup-nix@v12
 
       - name: Check editor types
         run: nix develop -c uv run --locked basedpyright
@@ -93,7 +93,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v11
+        uses: hakulab/devkit/.github/actions/setup-nix@v12
 
       - name: Install dependencies
         run: nix develop -c pnpm install --frozen-lockfile
@@ -125,7 +125,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: hakulab/devkit/.github/workflows/workers-preview.yml@v11
+    uses: hakulab/devkit/.github/workflows/workers-preview.yml@v12
     with:
       directory: web
       artifact-name: site-dist
@@ -150,7 +150,7 @@ jobs:
 
     steps:
       - name: Check results
-        uses: hakulab/devkit/.github/actions/ci-result@v11
+        uses: hakulab/devkit/.github/actions/ci-result@v12
 
   deploy:
     name: Deploy Voting
@@ -178,7 +178,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Nix
-        uses: hakulab/devkit/.github/actions/setup-nix@v11
+        uses: hakulab/devkit/.github/actions/setup-nix@v12
 
       - name: Download site artifact
         uses: actions/download-artifact@v8
@@ -187,7 +187,7 @@ jobs:
           path: web/dist/
 
       - name: Deploy to Cloudflare Workers
-        uses: hakulab/devkit/.github/actions/workers@v11
+        uses: hakulab/devkit/.github/actions/workers@v12
         with:
           directory: web
           install: 'true'
