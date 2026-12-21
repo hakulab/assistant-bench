@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>hakulab/devkit#v11"],
+  "extends": ["github>hakulab/devkit#v12"],
   "packageRules": [
     {
       "description": "Harbor is pinned to an exact version and upgraded manually per benchmark generation with --update-fixtures and Docker trials",
