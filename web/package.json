@@ -14,8 +14,8 @@
   },
   "dependencies": {
     "@astrojs/react": "^7.1.0",
-    "@fontsource-variable/ibm-plex-sans": "^5.3.0",
-    "@fontsource/maple-mono": "^5.3.0",
+    "@fontsource-variable/ibm-plex-sans": "^6.0.0",
+    "@fontsource/maple-mono": "^6.0.0",
     "@hono/standard-validator": "^0.4.1",
     "@marsidev/react-turnstile": "^1.6.3",
     "@mdit/plugin-tasklist": "^1.2.0",
