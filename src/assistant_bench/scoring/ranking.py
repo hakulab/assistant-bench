@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-import numpy.typing as npt
 from scipy import optimize, sparse, special
 from threadpoolctl import threadpool_limits
 
@@ -15,6 +14,7 @@ from assistant_bench.families import Choice
 type Floats = np.ndarray[tuple[int], np.dtype[np.float64]]
 type Matrix = np.ndarray[tuple[int, int], np.dtype[np.float64]]
 type Indices = np.ndarray[tuple[int], np.dtype[np.intp]]
+type Mask = np.ndarray[tuple[int], np.dtype[np.bool_]]
 
 # Keeps the strength of a system that wins every vote finite.
 L2_PENALTY = 0.01
@@ -166,12 +166,10 @@ def design(left: Indices, right: Indices, sided: Floats, k: int) -> Matrix:
 # --------------------------------------------------------------------------------------
 
 
-def _connected(
-    left: Indices, right: Indices, k: int, system: int
-) -> npt.NDArray[np.bool_]:
+def _connected(left: Indices, right: Indices, k: int, system: int) -> Mask:
     graph = sparse.coo_array((np.ones(len(left)), (left, right)), shape=(k, k))
     _, labels = sparse.csgraph.connected_components(graph, directed=False)
-    connected: npt.NDArray[np.bool_] = labels == labels[system]
+    connected: Mask = labels == labels[system]
     return connected
 
 

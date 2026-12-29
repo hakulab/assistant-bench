@@ -3,7 +3,6 @@
 from collections.abc import Sequence
 
 import numpy as np
-import numpy.typing as npt
 from scipy.special import expit
 from threadpoolctl import threadpool_limits
 
@@ -46,7 +45,7 @@ def rate(comparisons: Sequence[ranking.Comparison], reference: str) -> dict[str,
 
 def _joint_rejection(
     comparisons: Sequence[ranking.Comparison], index: dict[str, int], reference: int
-) -> tuple[ranking.Floats, npt.NDArray[np.bool_]]:
+) -> tuple[ranking.Floats, ranking.Mask]:
     k = len(index)
     design = np.zeros((len(comparisons), k + 1))
     rows = np.arange(len(comparisons))
