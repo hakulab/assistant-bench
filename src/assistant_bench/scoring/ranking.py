@@ -12,8 +12,9 @@ from threadpoolctl import threadpool_limits
 from assistant_bench.families import Choice
 
 
-type Floats = npt.NDArray[np.float64]
-type Indices = npt.NDArray[np.intp]
+type Floats = np.ndarray[tuple[int], np.dtype[np.float64]]
+type Matrix = np.ndarray[tuple[int, int], np.dtype[np.float64]]
+type Indices = np.ndarray[tuple[int], np.dtype[np.intp]]
 
 # Keeps the strength of a system that wins every vote finite.
 L2_PENALTY = 0.01
@@ -126,7 +127,7 @@ def fit(matchups: Matchups, *, identify_position: bool = False) -> Fit:
     return _fit(theta, len(matchups.systems))
 
 
-def fit_logistic(x: Floats, score: Floats, weights: Floats, k: int) -> Floats:
+def fit_logistic(x: Matrix, score: Floats, weights: Floats, k: int) -> Floats:
     """Fit a logistic predictor with L2 shrinkage on its first `k` columns."""
     penalty = np.zeros(x.shape[1])
     penalty[:k] = L2_PENALTY
@@ -150,7 +151,7 @@ def fit_logistic(x: Floats, score: Floats, weights: Floats, k: int) -> Floats:
     return theta
 
 
-def design(left: Indices, right: Indices, sided: Floats, k: int) -> Floats:
+def design(left: Indices, right: Indices, sided: Floats, k: int) -> Matrix:
     """Build the Bradley-Terry design matrix with a sided column."""
     rows = np.arange(len(left))
     x = np.zeros((len(left), k + 1))
