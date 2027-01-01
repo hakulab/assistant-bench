@@ -202,22 +202,22 @@ importers:
     dependencies:
       '@astrojs/react':
         specifier: ^7.1.0
-        version: 7.1.11(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(astro@7.5.5(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 7.1.12(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(astro@7.5.7(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@fontsource-variable/ibm-plex-sans':
         specifier: ^6.0.0
-        version: 6.0.1
+        version: 6.0.2
       '@fontsource/maple-mono':
         specifier: ^6.0.0
-        version: 6.0.1
+        version: 6.0.3
       '@hono/standard-validator':
         specifier: ^0.4.1
-        version: 0.4.3(@standard-schema/spec@1.1.0)(hono@5.0.6)
+        version: 0.4.3(@standard-schema/spec@1.1.0)(hono@5.0.7)
       '@marsidev/react-turnstile':
         specifier: ^1.6.3
         version: 1.8.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@mdit/plugin-tasklist':
         specifier: ^1.2.0
-        version: 1.3.1(markdown-it@15.2.2)
+        version: 1.3.1(markdown-it@15.3.0)
       '@observablehq/plot':
         specifier: ^0.6.19
         version: 0.6.19
@@ -229,7 +229,7 @@ importers:
         version: 9.3.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       astro:
         specifier: ^7.4.1
-        version: 7.5.5(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+        version: 7.5.7(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -241,7 +241,7 @@ importers:
         version: 3.2.5
       hono:
         specifier: ^5.0.0
-        version: 5.0.6
+        version: 5.0.7
       jose:
         specifier: ^6.2.15
         version: 6.3.1
@@ -250,10 +250,10 @@ importers:
         version: 0.29.10
       lucide-react:
         specifier: ^1.60.0
-        version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.98.0(@types/react@19.3.4)(react@19.3.1)
       markdown-it:
         specifier: ^15.0.3
-        version: 15.2.2
+        version: 15.3.0
       radix-ui:
         specifier: ^1.8.1
         version: 1.10.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -287,7 +287,7 @@ importers:
         version: 1.13.2(@types/node@26.6.12)(vitest@5.1.2)
       '@hakula139/eslint-config':
         specifier: ^2.0.0
-        version: 2.0.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript-eslint@8.79.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(typescript@6.0.3)
+        version: 2.0.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(typescript-eslint@8.79.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(typescript@6.0.3)
       '@tailwindcss/typography':
         specifier: ^0.5.20
         version: 0.5.20(tailwindcss@4.3.5)
@@ -509,8 +509,8 @@ packages:
     resolution: {integrity: sha512-OB7vQEBJeSg0qDokeIoDw46FZel383uu8HWC165zhZnEzD/id2fLrIlL7L57KIasGSKmNlTeiKixoWVoRvgVKg==}
     engines: {node: '>=22.12.0'}
 
-  '@astrojs/internal-helpers@0.14.1':
-    resolution: {integrity: sha512-Rwzc8NdRBQAaL+G2W9NyyT6BYrVuaBUPrjSF8hKCr3EG2W/74ALLy6hByL59t8XqJ4if9p1gYr8VITX6Cdtzxw==}
+  '@astrojs/internal-helpers@0.14.2':
+    resolution: {integrity: sha512-d/qsqQs4sg4jgWD8sRhNOYm/tLt6UNFPHR/+AL2gsZnYibPwYHeyWroPNAI+Qar5FSlsBRTFlWDQbPwZmlnpfA==}
 
   '@astrojs/language-server@2.17.5':
     resolution: {integrity: sha512-6AECEfQr5XuOz/Kv2SCO3bRUDijlUK0qrv9Ti//+st76Z7Qqx1zvM8jpz2zi+pQPZhE9MIwkuXIUp2LCsnzDjA==}
@@ -531,16 +531,16 @@ packages:
     resolution: {integrity: sha512-jMrUEpFDarDO1KWPvVc9eSa8DSfwBlwEOHwX+8zvZQpiqXRGDxFnOXHsYqV6DP7w+0qIgTr98gS1GdQlm8ypWg==}
     engines: {node: '>=22.23.4'}
 
-  '@astrojs/react-renderer@0.1.6':
-    resolution: {integrity: sha512-g8b18PEW2qnt6bXXG9hNehzRflYOI1qRKMSEgBEBlu9cQh/9ZCkIPZM7VgKbuIj0rw7HtAsAzykCIYrlRHb6rQ==}
+  '@astrojs/react-renderer@0.1.7':
+    resolution: {integrity: sha512-y+198MSY4I02mZcorh3Wws+gnxoitDppEdtztOdgJKz4U9VaMjGrMOAKOZSx+A+SoMiJLFIvHJ2rCh5HgZ2Wjg==}
     peerDependencies:
       '@types/react': ^17.0.50 || ^18.0.21 || ^19.0.0
       '@types/react-dom': ^17.0.17 || ^18.0.6 || ^19.0.0
       react: ^17.0.2 || ^18.0.0 || ^19.0.0
       react-dom: ^17.0.2 || ^18.0.0 || ^19.0.0
 
-  '@astrojs/react@7.1.11':
-    resolution: {integrity: sha512-1Jb+QqIj5IB+UohBYnsrnPknp6JcS9Wm/U2a/b8wDrDM9bU4zhtJ0QLRxQgqxdO89qf9WT3zLdX+V2q6baZ5SQ==}
+  '@astrojs/react@7.1.12':
+    resolution: {integrity: sha512-G3DIiMK/YIbhvndooTHuKP4KykzFV3sFcV/zhJhuosIWab14PvlrNASb6S2RdTcuPUz5hldfVpmbcRx7v7j8GQ==}
     engines: {node: '>=22.23.4'}
     peerDependencies:
       '@types/react': ^17.0.50 || ^18.0.21 || ^19.0.0
@@ -553,15 +553,15 @@ packages:
       oxc-transform-react:
         optional: true
 
-  '@astrojs/runtime@0.1.7':
-    resolution: {integrity: sha512-soDcf4W4YUNhbH1v5KnDvIacVBVWOI1hfnsKxUhdVlD6Nq+JepvVJg4AYp4Yfj9Re49UtWQcIl3lTEPzWfJa2Q==}
+  '@astrojs/runtime@0.1.8':
+    resolution: {integrity: sha512-H7No7i5EKCByhHET7d4fTYH0D/2n5DuI8zP6PMKtvTUWJG7i9uPti0qRcO3SEkGPhsihzhz0jI2MLWPqOtlFaQ==}
 
   '@astrojs/telemetry@3.4.2':
     resolution: {integrity: sha512-2JOMRUxJrBSfiVDfeKLv1wBmvSIx1Y6u2YEO8awZ9qSq3u/rNAiUyFdOYi8dHv91kHrmYEQX7pRDw0J4xyj3UA==}
     engines: {node: '>=22.23.4'}
 
-  '@astrojs/vite-plugin-astro@0.1.9':
-    resolution: {integrity: sha512-X3OPR5eJ4wrJYO7DmCMGBBd8BwpDJdgle25q+meh0dRl7R+UDvmasF3AWLNDZVHggFYfscOTyEm14nSF+cGzgg==}
+  '@astrojs/vite-plugin-astro@0.1.10':
+    resolution: {integrity: sha512-lgKNjQsvbKpO1kfAY99/AkqsJlBD80nE9mcDtSq61Q286kZJhd6FOCmZrN3xrpuDdc+n4F6TADMTeq+R0Okq0g==}
     peerDependencies:
       vite: ^8.3.3
 
@@ -1122,11 +1122,11 @@ packages:
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
-  '@fontsource-variable/ibm-plex-sans@6.0.1':
-    resolution: {integrity: sha512-1JKylNcfUTqACAuvHqRrbdDrBOzDWximB7Ja8hkjTccIbOTi71I98LIet5qVmV0UO7HZ7D3r+lc7Yyy+Wo0WCQ==}
+  '@fontsource-variable/ibm-plex-sans@6.0.2':
+    resolution: {integrity: sha512-wfWqqQ5O27vEkAUZedy5Nt50RHG07lzC+kM9fKwfjx+CUNEYEfiVmg1/2yFMyRod/EHsZnRn2RFqhFV7qvFgdw==}
 
-  '@fontsource/maple-mono@6.0.1':
-    resolution: {integrity: sha512-K6gVSNsSe+j0JkOIxSBn0wqTI0IUazohdgGrVAxbo+OoZB10zx3gmx1/bkmj8bY4btGK54LkiD6FSfWSn6GzSg==}
+  '@fontsource/maple-mono@6.0.3':
+    resolution: {integrity: sha512-ZgjFj9PcZxCZfv2C6zMMQmaHHNWQkLb/F5m26s9667PaRLzmRuoPjYEEKokK0Xju0OEtK8r9y+pVDwPqeJ0NcA==}
 
   '@hakula139/eslint-config@2.0.0':
     resolution: {integrity: sha512-0qOtC3Nwjl/4InqOA/fq0Wi+n5Ceqp/eTJm+LEASJ+V+PWsfWkV0SenrFqohO6qpMvpIiN6wJlNVO30lwcnFnQ==}
@@ -1483,8 +1483,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@isaacs/nonrecursive-glob-match@1.1.14':
-    resolution: {integrity: sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==}
+  '@isaacs/nonrecursive-glob-match@1.1.15':
+    resolution: {integrity: sha512-k5L4bTNYePBv0vodIwXOLYyhJRHKI+V0imNgqVNZSAPf7m7Lsrt+4LwmiPAUAkFeNl/d5/V9c59S/IPSreedNg==}
 
   '@istanbuljs/schema@0.1.6':
     resolution: {integrity: sha512-+Sg6GCR/wy1oSmQDFq4LQDAhm3ETKnorxN+y5nbLULOR3P0c14f2Wurzj3/xqPXtasLFfHd5iRFQ7AJt4KH2cw==}
@@ -3037,8 +3037,8 @@ packages:
     resolution: {integrity: sha512-WavQUarfgwSbpCq4xsdcIBdX5KArfI2d6DD8EIloJIMthnB1508iNpx4C77EhUyMd03LpEt8HAPzwF/cG0V39g==}
     engines: {node: ^22.22.3 || ^24.16.0 || >=26.3.0}
 
-  astro@7.5.5:
-    resolution: {integrity: sha512-vPxGQhnruSR17WgLkh49xVuyiJsj6FIhF/QYocqws2H4yK1I5td9LVAUOeVPORxXkw7s4qtsnzr9n7IXk6vgsw==}
+  astro@7.5.7:
+    resolution: {integrity: sha512-6O4vmBzAU9rIXatNIRrmiwBp/YF68GQbfL083IZesS6YkBugKlY2k85HYDKmQTmEk4ryIa/Dv+JpzhKSpuCZeQ==}
     engines: {node: '>=22.23.4', npm: '>=9.6.5', pnpm: '>=7.1.0'}
     hasBin: true
     peerDependencies:
@@ -3487,8 +3487,8 @@ packages:
     resolution: {integrity: sha512-2QF/g9/zTaPDc3BjNcVTGoBbXBgYfMTTceLaYcFJ/W9kggFUkhxD/hMEeuLKbugyef9SqAx8cpgwlIP/jinUTA==}
     engines: {node: '>=4'}
 
-  electron-to-chromium@1.5.515:
-    resolution: {integrity: sha512-WF3ablRiaduQgpJUG2CaaZE/mE9KoJJoe7vbcZ8SgxD1eo3iSEANlgo7UOl34qFxhsFjxq+/9AISR3ySEnrdqw==}
+  electron-to-chromium@1.5.517:
+    resolution: {integrity: sha512-xLabu7/GolFWpERFLb/RNIVTAsOEmMfWHcCwFnv0I5yqs9O5FMpMxrmSiceqan+qmqLP9JxM9BLVB0TCzVGAqw==}
 
   emmet@2.4.11:
     resolution: {integrity: sha512-23QPJB3moh/U9sT4rQzGgeyyGIrcM+GH5uVYg2C6wZIxAIJq7Ng3QLT79tl8FUwDXhyq9SusfknOrofAKqvgyQ==}
@@ -3526,8 +3526,8 @@ packages:
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==}
 
-  es-module-lexer@3.0.6:
-    resolution: {integrity: sha512-dxejjGGOnn4W1HOwgTTXHJS6aFcjtxe78wgC5RqzukY/OtlU7xkXmWN0EwNfYvMO1obVaWVrghLsyqm8ego/qw==}
+  es-module-lexer@3.0.7:
+    resolution: {integrity: sha512-Kuqmt53ASbEqxgVwuD4KIXA45mXzUFVl4s1/f1B9ppVFaiM/BFmURiIoKi17E08NzRf6voUcRZQyYJ/faJcnBw==}
 
   esbuild@0.28.2:
     resolution: {integrity: sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==}
@@ -3561,13 +3561,16 @@ packages:
       typescript-eslint:
         optional: true
 
-  eslint-plugin-perfectionist@5.14.0:
-    resolution: {integrity: sha512-z8mINHD3a4lMwtCuBJ5d5oZjfKwFjWF1gVKXxnUr04beCFwFYQP4TWd+182Mnk038n5Wc+LtSuvQMpbnPvdVSg==}
+  eslint-plugin-perfectionist@5.15.0:
+    resolution: {integrity: sha512-8bx06yCbkL7DZVZSCK3mCMAZsDsWQxSTwJuX/apLWGXL1HN9c8hn6vynfvqUrvDl92xUFmxKSxTOTWnNYTY5mw==}
     engines: {node: ^20.0.0 || >=22.0.0}
     peerDependencies:
       eslint: ^8.45.0 || ^9.0.0 || ^10.0.0
+      typescript: '>=4.8.4'
     peerDependenciesMeta:
       eslint:
+        optional: true
+      typescript:
         optional: true
 
   eslint-plugin-react-hooks@7.1.1:
@@ -3806,8 +3809,8 @@ packages:
   hermes-parser@0.25.1:
     resolution: {integrity: sha512-6pEjquH3rqaI6cYAXYPcz9MS4rY6R4ngRgrgfDshRptUZIc3lw0MCIJIGDj9++mfySOuPTHB4nrSW99BCvOPIA==}
 
-  hono@5.0.6:
-    resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
+  hono@5.0.7:
+    resolution: {integrity: sha512-YZ0M/t5liB3gN9ik2qzVucEixBVRT/Yv3RL4WrQH+LHD1Bkxk3GKaHJ+eAj+4LtLq+2rA1Ce2tsaO2pNW3e5nQ==}
     engines: {node: '>=22.12.0'}
 
   hookified@1.15.1:
@@ -3865,8 +3868,8 @@ packages:
     resolution: {integrity: sha512-+8FnKCMojco38ZaIPeXH3tuGvPugGeu9qn3047/yst8m7wfd4B9H4rXTi9rD3hRTIQqYEj8EAea0MpBHR0m6Lg==}
     engines: {node: '>= 12'}
 
-  iron-webcrypto@1.2.3:
-    resolution: {integrity: sha512-dZacR3tmhpKsChz9Z5DFzCohLaFFao2cLrzMKbQ2kcPdbzKqH36w6MOBEC0IqHqjWcYZ8Fk2PVxetBNW20cC6A==}
+  iron-webcrypto@1.2.4:
+    resolution: {integrity: sha512-8lJqWR3UxnP52SVxGKVeHJsjt7SrOL8qXWcIAIj0zv3Z2YownVBwbUs2KfxhDiklngcxf40YH2tsfSBJ74utSA==}
 
   is-alphabetical@2.0.1:
     resolution: {integrity: sha512-FWyyY60MeTNyeSRpkM2Iry0G9hpr7/9kD40mD/cGQEuilcZYS4okz8SN2Q6rLCJ8gbCt6fN+rC+6tMGS99LaxQ==}
@@ -4135,8 +4138,8 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
-  lucide-react@1.96.0:
-    resolution: {integrity: sha512-ctA7nWIg+xWPGZZDZbvoQuwelmaE0jFLu4NDujKRCLvIH49gV7K/IC0ed+B45YeKo3Gxkd7cEnbups/9k07hhw==}
+  lucide-react@1.98.0:
+    resolution: {integrity: sha512-jqgXiyPvRkzU3rubWiLkUdxKnpbqINIL7CEFJVgky/uXlGtWDwKNkWsDgFF06ZrLmOSSDoQoxDkt/VtMtnk1xQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -4154,8 +4157,8 @@ packages:
   magicast@0.5.5:
     resolution: {integrity: sha512-UicdXN8zQ3JHlxVq+28afMXPr1z7WNY6+7EJnzTdQWkTAlMLF5fNCCKxJHBQwGaNGR11581EiQmQzx73+MvszA==}
 
-  markdown-it@15.2.2:
-    resolution: {integrity: sha512-pGN/uzpFJntXypDJ9SCeQaeDqppePXLyoXEjLWG1d0M5HEkMWCXyAG41SDoWZN80alIzb7HnbURo4ixRWiV32A==}
+  markdown-it@15.3.0:
+    resolution: {integrity: sha512-phuQb7yf3trNLSuYOVjh21ELavvwouTD9jFqxvgY4VzYdWbcv0v2icOe4ewmcmTvl4phVxDFJorfIZBa7mMjlQ==}
     hasBin: true
 
   mdast-util-to-hast@13.2.2:
@@ -4270,8 +4273,8 @@ packages:
   node-mock-http@1.0.5:
     resolution: {integrity: sha512-KQyt/wLjG3TAc7DOUhpqWzgd4ERxR80JOlTK5VE5R1S12IaPVN5qkj4klBce9HPG1Njuup4Sb5bljaT34lIyjw==}
 
-  node-releases@2.0.71:
-    resolution: {integrity: sha512-cStaBkGexA4a3nKGgUOEwSMTmRkRtj6KQGFAPpa/erYWTA72Hkc63mAP1pAC+TA96cdXdGbX5mKDojzdqRR1Kg==}
+  node-releases@2.0.72:
+    resolution: {integrity: sha512-DfKVDIpTT6idibqkOHHrgDpjY30KNm2NDr1i4pTFwDxkhS4C+9ydkx0IAV9WVMYc5kBtCsNTgTc2BXPcdRELDw==}
     engines: {node: '>=18'}
 
   normalize-path@3.0.0:
@@ -4829,8 +4832,8 @@ packages:
     resolution: {integrity: sha512-Z1YecCftKMEqT0teqsrVHY7NmPbpzf9kS5Jtxg+iVsCvf7QEXAZV26kEeiH5XWx4bmUwnHyN3mBEy8IDTq7h8g==}
     engines: {node: ^14.18.0 || >=16.0.0}
 
-  systeminformation@5.33.44:
-    resolution: {integrity: sha512-Yy3EuYXaWFza3MlJMNKEMqBc+bRfutw0md+oEx6NMDKPRvubxDunhTCg4HZyoyD67ctMwxdVLQAF+l1pY6k5vQ==}
+  systeminformation@5.33.47:
+    resolution: {integrity: sha512-R+z397LyktrWevfplrKROit2DyX2UNcRf+C0+NiBL+8V9KsTB8089b5zmSOzts623GLPK/uqIRwTdYU71hQ07Q==}
     engines: {node: '>=10.0.0'}
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
@@ -4978,14 +4981,14 @@ packages:
     resolution: {integrity: sha512-+QBBXBCvifc56fsbuxZQ6Sic3wqqc3WWaqxs58gvJrcOuN83HGTCwz3oS5phzU9LthRNE9VrJCFCLUgHeeFnfA==}
     engines: {node: '>=18'}
 
-  unified@11.0.5:
-    resolution: {integrity: sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==}
+  unified@11.0.6:
+    resolution: {integrity: sha512-lOd0yuWW8+Z9XBZBARv6Oy2ShiE6vno8aGMpDHZpoaTaaWlX1DvtkaE8y3bgxmeZQ4RBPMpN5vLNFvyO60MaaQ==}
 
   unifont@1.1.0:
     resolution: {integrity: sha512-fWARrC4E8FNwJWtoWTPiJl8+xWkTaGS7FzZtBXePKe1bVg2gpNF8xVK09565lS+HznP6fWCX0l4KRg0uexD5AA==}
 
-  unist-util-is@6.0.1:
-    resolution: {integrity: sha512-LsiILbtBETkDz8I9p1dQ0uyRUWuaQzd/cuEeS1hoRSyW5E5XGmTzlwY1OrNzzakGowI9Dr/I8HVaw4hTtnxy8g==}
+  unist-util-is@6.0.2:
+    resolution: {integrity: sha512-HVCAXUlyOkFxf2ep5B0ynE6lrmMpC0KJnlmc2tbmFnDyVRJF27n9LObAN+7IBI9ku+7vgiYwBOnp0666gH5RnA==}
 
   unist-util-position@5.0.0:
     resolution: {integrity: sha512-fucsC7HjXvkB5R3kTCO7kUjRdrS0BJt3M/FPxmHMBOm8JQi2BsHAHFsy27E0EolP8rp0NzXsJ+jNPyDWvOJZPA==}
@@ -5113,8 +5116,8 @@ packages:
   vfile-message@4.0.4:
     resolution: {integrity: sha512-66ycRswIkNmHH9PHku7ADtv5RVwgIrOcuv3J8Svz6h4qgGRrKVa+9/neuKyJZUXyOpYwLTvS+whZ4R2urHHgQg==}
 
-  vfile@6.0.3:
-    resolution: {integrity: sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q==}
+  vfile@6.0.4:
+    resolution: {integrity: sha512-bNnhcuoou15B37zccgE6qQcJBYx2mD0MRz7znHDXF7OjBMwPN3Gk5O2o3l8qMDK+7ZzjqbUme53dwhNIUklcBw==}
 
   vite@8.4.6:
     resolution: {integrity: sha512-b1z0zEJbkB03Zew5iB1JBhEDjfukt/W8pSMyfe+nkXt6H5Etws8QMNrupnu2+sbvy8zwHmW7He47DrYXSgpdAw==}
@@ -5577,7 +5580,7 @@ snapshots:
     transitivePeerDependencies:
       - '@typescript-eslint/types'
 
-  '@astrojs/internal-helpers@0.14.1':
+  '@astrojs/internal-helpers@0.14.2':
     dependencies:
       '@types/hast': 3.0.5
       '@types/mdast': 4.0.4
@@ -5585,7 +5588,7 @@ snapshots:
       retext-smartypants: 6.2.0
       shiki: 4.8.3
       smol-toml: 1.9.1
-      unified: 11.0.5
+      unified: 11.0.6
       yaml: 2.9.1
 
   '@astrojs/language-server@2.17.5(prettier-plugin-astro@1.1.2(prettier@3.10.3))(prettier@3.10.3)(typescript@6.0.3)':
@@ -5615,7 +5618,7 @@ snapshots:
 
   '@astrojs/markdown-satteri@0.5.1':
     dependencies:
-      '@astrojs/internal-helpers': 0.14.1
+      '@astrojs/internal-helpers': 0.14.2
       '@astrojs/prism': 4.1.2
       github-slugger: 2.0.0
       satteri: 0.11.7
@@ -5624,10 +5627,10 @@ snapshots:
     dependencies:
       prismjs: 1.30.0
 
-  '@astrojs/react-renderer@0.1.6(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@astrojs/react-renderer@0.1.7(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
-      '@astrojs/internal-helpers': 0.14.1
-      '@astrojs/runtime': 0.1.7
+      '@astrojs/internal-helpers': 0.14.2
+      '@astrojs/runtime': 0.1.8
       '@types/react': 19.3.4
       '@types/react-dom': 19.3.0(@types/react@19.3.4)
       '@vitejs/plugin-react': 6.4.0(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -5641,14 +5644,14 @@ snapshots:
       - oxc-transform-react
       - vite
 
-  '@astrojs/react@7.1.11(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(astro@7.5.5(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@astrojs/react@7.1.12(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(astro@7.5.7(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
-      '@astrojs/internal-helpers': 0.14.1
-      '@astrojs/react-renderer': 0.1.6(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      '@astrojs/internal-helpers': 0.14.2
+      '@astrojs/react-renderer': 0.1.7(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@types/react': 19.3.4
       '@types/react-dom': 19.3.0(@types/react@19.3.4)
       '@vitejs/plugin-react': 6.4.0(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-      astro: 7.5.5(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      astro: 7.5.7(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     transitivePeerDependencies:
@@ -5656,7 +5659,7 @@ snapshots:
       - babel-plugin-react-compiler
       - vite
 
-  '@astrojs/runtime@0.1.7':
+  '@astrojs/runtime@0.1.8':
     dependencies:
       '@oslojs/encoding': 1.1.0
       clsx: 2.1.1
@@ -5668,11 +5671,11 @@ snapshots:
       is-docker: 4.0.0
       package-manager-detector: 1.11.0
 
-  '@astrojs/vite-plugin-astro@0.1.9(@typescript-eslint/types@8.79.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@astrojs/vite-plugin-astro@0.1.10(@typescript-eslint/types@8.79.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
       '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.79.0)
-      '@astrojs/internal-helpers': 0.14.1
-      '@astrojs/runtime': 0.1.7
+      '@astrojs/internal-helpers': 0.14.2
+      '@astrojs/runtime': 0.1.8
       common-ancestor-path: 2.0.0
       devalue: 6.0.4
       magic-string: 1.5.4
@@ -6012,7 +6015,7 @@ snapshots:
       object-treeify: 1.1.33
       open: 8.4.2
       picomatch: 4.0.7
-      systeminformation: 5.33.44
+      systeminformation: 5.33.47
       undici: 7.30.5
       which: 4.0.0
       yocto-spinner: 1.2.2
@@ -6218,27 +6221,24 @@ snapshots:
 
   '@floating-ui/utils@0.2.13': {}
 
-  '@fontsource-variable/ibm-plex-sans@6.0.1': {}
+  '@fontsource-variable/ibm-plex-sans@6.0.2': {}
 
-  '@fontsource/maple-mono@6.0.1': {}
+  '@fontsource/maple-mono@6.0.3': {}
 
-  '@hakula139/eslint-config@2.0.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript-eslint@8.79.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(typescript@6.0.3)':
+  '@hakula139/eslint-config@2.0.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(typescript-eslint@8.79.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(typescript@6.0.3)':
     dependencies:
       '@eslint/js': 10.0.1(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))
       eslint: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
-      eslint-plugin-perfectionist: 5.14.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
+      eslint-plugin-perfectionist: 5.15.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(typescript@6.0.3)
     optionalDependencies:
       typescript-eslint: 8.79.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
     transitivePeerDependencies:
-      - '@typescript/native'
-      - supports-color
-      - tsrs
       - typescript
 
-  '@hono/standard-validator@0.4.3(@standard-schema/spec@1.1.0)(hono@5.0.6)':
+  '@hono/standard-validator@0.4.3(@standard-schema/spec@1.1.0)(hono@5.0.7)':
     dependencies:
       '@standard-schema/spec': 1.1.0
-      hono: 5.0.6
+      hono: 5.0.7
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -6466,7 +6466,7 @@ snapshots:
   '@img/sharp-win32-x64@0.35.6':
     optional: true
 
-  '@isaacs/nonrecursive-glob-match@1.1.14': {}
+  '@isaacs/nonrecursive-glob-match@1.1.15': {}
 
   '@istanbuljs/schema@0.1.6': {}
 
@@ -6507,15 +6507,15 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@mdit/helper@1.2.1(markdown-it@15.2.2)':
+  '@mdit/helper@1.2.1(markdown-it@15.3.0)':
     optionalDependencies:
-      markdown-it: 15.2.2
+      markdown-it: 15.3.0
 
-  '@mdit/plugin-tasklist@1.3.1(markdown-it@15.2.2)':
+  '@mdit/plugin-tasklist@1.3.1(markdown-it@15.3.0)':
     dependencies:
-      '@mdit/helper': 1.2.1(markdown-it@15.2.2)
+      '@mdit/helper': 1.2.1(markdown-it@15.3.0)
     optionalDependencies:
-      markdown-it: 15.2.2
+      markdown-it: 15.3.0
 
   '@modelcontextprotocol/core@2.6.0':
     dependencies:
@@ -8051,14 +8051,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  astro@7.5.5(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1):
+  astro@7.5.7(@types/node@26.6.12)(@typescript-eslint/types@8.79.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1):
     dependencies:
       '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.79.0)
-      '@astrojs/internal-helpers': 0.14.1
+      '@astrojs/internal-helpers': 0.14.2
       '@astrojs/markdown-satteri': 0.5.1
-      '@astrojs/runtime': 0.1.7
+      '@astrojs/runtime': 0.1.8
       '@astrojs/telemetry': 3.4.2
-      '@astrojs/vite-plugin-astro': 0.1.9(@typescript-eslint/types@8.79.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      '@astrojs/vite-plugin-astro': 0.1.10(@typescript-eslint/types@8.79.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@capsizecss/unpack': 4.0.1
       '@clack/prompts': 1.9.1
       '@oslojs/encoding': 1.1.0
@@ -8070,7 +8070,7 @@ snapshots:
       devalue: 6.0.4
       diff: 9.0.0
       dset: 3.1.4
-      es-module-lexer: 3.0.6
+      es-module-lexer: 3.0.7
       flattie: 1.1.1
       fontace: 0.4.1
       get-tsconfig: 5.0.0-beta.7
@@ -8177,8 +8177,8 @@ snapshots:
     dependencies:
       baseline-browser-mapping: 2.11.46
       caniuse-lite: 1.0.30001835
-      electron-to-chromium: 1.5.515
-      node-releases: 2.0.71
+      electron-to-chromium: 1.5.517
+      node-releases: 2.0.72
       update-browserslist-db: 1.4.1(browserslist@4.30.0)
 
   bundle-name@4.1.1:
@@ -8553,7 +8553,7 @@ snapshots:
 
   dset@3.1.4: {}
 
-  electron-to-chromium@1.5.515: {}
+  electron-to-chromium@1.5.517: {}
 
   emmet@2.4.11:
     dependencies:
@@ -8584,7 +8584,7 @@ snapshots:
 
   es-module-lexer@2.3.2: {}
 
-  es-module-lexer@3.0.6: {}
+  es-module-lexer@3.0.7: {}
 
   esbuild@0.28.2:
     optionalDependencies:
@@ -8637,18 +8637,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-plugin-perfectionist@5.14.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3):
+  eslint-plugin-perfectionist@5.15.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(typescript@6.0.3):
     dependencies:
       '@typescript-eslint/types': 8.79.0
-      '@typescript-eslint/utils': 8.79.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
       natural-orderby: 5.0.0
     optionalDependencies:
       eslint: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
-    transitivePeerDependencies:
-      - '@typescript/native'
-      - supports-color
-      - tsrs
-      - typescript
+      typescript: 6.0.3
 
   eslint-plugin-react-hooks@7.1.1(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2):
     dependencies:
@@ -8891,7 +8886,7 @@ snapshots:
       crossws: 0.3.5
       defu: 6.1.7
       destr: 2.0.5
-      iron-webcrypto: 1.2.3
+      iron-webcrypto: 1.2.4
       node-mock-http: 1.0.5
       radix3: 1.1.2
       ufo: 1.6.4
@@ -8929,7 +8924,7 @@ snapshots:
     dependencies:
       hermes-estree: 0.25.1
 
-  hono@5.0.6: {}
+  hono@5.0.7: {}
 
   hookified@1.15.1: {}
 
@@ -8969,7 +8964,7 @@ snapshots:
 
   ip-address@10.7.8: {}
 
-  iron-webcrypto@1.2.3: {}
+  iron-webcrypto@1.2.4: {}
 
   is-alphabetical@2.0.1: {}
 
@@ -9174,7 +9169,7 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1):
+  lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
@@ -9192,7 +9187,7 @@ snapshots:
       '@babel/types': 7.29.20
       source-map-js: 1.3.0
 
-  markdown-it@15.2.2:
+  markdown-it@15.3.0:
     dependencies:
       argparse: 3.0.5
       entities: 8.1.0
@@ -9211,7 +9206,7 @@ snapshots:
       trim-lines: 3.0.1
       unist-util-position: 5.0.0
       unist-util-visit: 5.2.0
-      vfile: 6.0.3
+      vfile: 6.0.4
 
   mdn-data@2.0.28: {}
 
@@ -9269,7 +9264,7 @@ snapshots:
 
   minimatch@11.0.31:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.14
+      '@isaacs/nonrecursive-glob-match': 1.1.15
       brace-expansion: 5.1.6
 
   minimist@1.2.8: {}
@@ -9301,7 +9296,7 @@ snapshots:
 
   node-mock-http@1.0.5: {}
 
-  node-releases@2.0.71: {}
+  node-releases@2.0.72: {}
 
   normalize-path@3.0.0: {}
 
@@ -9949,7 +9944,7 @@ snapshots:
     dependencies:
       '@pkgr/core': 0.3.6
 
-  systeminformation@5.33.44: {}
+  systeminformation@5.33.47: {}
 
   tailwindcss@4.3.5: {}
 
@@ -10066,7 +10061,7 @@ snapshots:
 
   unicorn-magic@0.3.0: {}
 
-  unified@11.0.5:
+  unified@11.0.6:
     dependencies:
       '@types/unist': 3.0.3
       bail: 2.0.2
@@ -10074,7 +10069,7 @@ snapshots:
       extend: 3.0.2
       is-plain-obj: 4.1.0
       trough: 2.2.0
-      vfile: 6.0.3
+      vfile: 6.0.4
 
   unifont@1.1.0:
     dependencies:
@@ -10082,7 +10077,7 @@ snapshots:
       fnv1a-64: 0.1.2
       undici: 8.14.1
 
-  unist-util-is@6.0.1:
+  unist-util-is@6.0.2:
     dependencies:
       '@types/unist': 3.0.3
 
@@ -10097,12 +10092,12 @@ snapshots:
   unist-util-visit-parents@6.1.0:
     dependencies:
       '@types/unist': 3.0.3
-      unist-util-is: 6.0.1
+      unist-util-is: 6.0.2
 
   unist-util-visit@5.2.0:
     dependencies:
       '@types/unist': 3.0.3
-      unist-util-is: 6.0.1
+      unist-util-is: 6.0.2
       unist-util-visit-parents: 6.1.0
 
   universalify@2.0.1: {}
@@ -10158,7 +10153,7 @@ snapshots:
       '@types/unist': 3.0.3
       unist-util-stringify-position: 4.0.0
 
-  vfile@6.0.3:
+  vfile@6.0.4:
     dependencies:
       '@types/unist': 3.0.3
       vfile-message: 4.0.4
